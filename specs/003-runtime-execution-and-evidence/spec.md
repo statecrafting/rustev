@@ -602,3 +602,16 @@ Made by the agent within A-03; open to the owner's review.
 Mutation seed copies exclude the managed `.bin` engine directory introduced
 by Statecraft profile revision 13. The earlier `.tooling` exclusion remains
 for existing clones. Seed source, tests, and mutation outcomes are unchanged.
+
+## Toolchain compatibility record (2026-12-01)
+
+The owner directed that the family's repositories build with the newest
+stable Rust, 1.100.1, which deprecates `AtomicU64::fetch_update` in favor of
+`try_update`. `try_update` does not exist at the MSRV 1.88, so the counter
+that bounds acquisition calls in `rustev-runtime` (`acquisition.rs`) is
+written as the compare-and-exchange loop `fetch_update` itself runs, with the
+same orderings: a call is counted unless the count has reached `max_calls`,
+and a refused call still fails with `BudgetExhausted` for
+`acquisition_calls`. Behavior, tests and evidence are unchanged. The edit
+builds at 1.88 and passes clippy under both 1.98.1 and 1.100.1, so it lands
+before `rust-toolchain.toml` moves.

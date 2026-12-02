@@ -70,7 +70,7 @@
     "id": "004-evaluation-and-replay",
     "implementation": "complete",
     "sectionDigests": {
-      "004-evaluation-and-replay": "b1d2e56ef252cb0b5184b1425588b8c0b9f556b3ab35cf3b267165c0d066bbbb",
+      "004-evaluation-and-replay": "c2729afa9acb3aa100869287af7776ec8a72180ce9523b302b60f9d835909557",
       "1-purpose": "178329d16b30401fc67c5b1119f034124706ffbdd940efb5d0ce8c603c690ef9",
       "2-territory": "b78a594ab2b0c36224832d3dc67d8ca53b1dd8cf6c0ce7b36b73bdd3892f17e9",
       "3-1-storage-scope-and-retention": "c7e5104ce7b5d1062adeba542dfb5d4b582a900958627e0f2508b77eda8a908c",
@@ -84,7 +84,8 @@
       "5-amendments-and-compatibility": "d0db5a94fcad29deafc8d1bae4e3ce5c73c85b83abb74407cefe0329849ea269",
       "6-delivery-sequence-and-acceptance": "58f45eb05689e25e0d5978c64f831c978b72071e2329282af53d23d7feb90b62",
       "implementation-record": "0070523f9d81c07e0b48d5d9058aa256b9d92a669876cd31b827f70317c427f4",
-      "tooling-compatibility-record-2026-10-02": "df5997f837cfabe490289269661723e38b09fee6eb3cd16d3d224dc2c0030824",
+      "toolchain-compatibility-record-2026-12-01": "0a4ce7e454132df1c5db2bd427226104e0c4ceca0ee34b0a17d3287f5e70221f",
+      "tooling-compatibility-record-2026-10-02": "782db2d81b0bcecade69b0728875cf711ec26936e3ce4b202c5bfa7950aceb0c",
       "verification": "a2b41375291eb0dec7c87cc3524cf3ec9c218b34bc49a98a2281d4e0ea163ce5"
     },
     "sectionHeadings": [
@@ -103,13 +104,14 @@
       "6. Delivery sequence and acceptance",
       "Verification",
       "Implementation record",
-      "Tooling compatibility record (2026-10-02)"
+      "Tooling compatibility record (2026-10-02)",
+      "Toolchain compatibility record (2026-12-01)"
     ],
     "specPath": "specs/004-evaluation-and-replay/spec.md",
     "status": "approved",
     "summary": "Increment 2: offline reproduction from bounded, host-retained replay bundles; configurable tenant-only or principal-scoped equivalence for candidate comparison; explicit availability, coverage and abstention; named dataset splits and temperature fitting. Amends 002 with replay and request documents and typed loading diagnostics, and 003 with opt-in bounded capture of supplied values. Live re-execution is deferred. Synthetic fixtures establish mechanics only, never empirical quality.\n",
     "title": "Evaluation and replay"
   },
-  "shardHash": "11889f02a0e5c29cc81e5825d941c342aede990578dd697e217c05a6f5f82cff",
+  "shardHash": "3b7536339758147d3c96152ed82c2c018c85f0c0478129732f88b2ec1380af40",
   "specVersion": "1.11.0"
 }

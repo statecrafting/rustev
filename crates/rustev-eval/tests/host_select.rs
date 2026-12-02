@@ -233,9 +233,10 @@ fn reproducibility_at_and_beyond_the_band() {
         FigureDoc::Value(v) => *v,
         other => panic!("{other:?}"),
     };
-    for cohort in 0..3 {
+    assert!(b.cohorts.len() >= 3, "{}", b.cohorts.len());
+    for (cohort, row) in b.cohorts.iter_mut().enumerate().take(3) {
         let delta = (pooled(&other.set.report, cohort) - pooled(&base.set.report, cohort)).abs();
-        let m = b.cohorts[cohort]
+        let m = row
             .metrics
             .iter_mut()
             .find(|m| m.name == "rubric/brevity")
