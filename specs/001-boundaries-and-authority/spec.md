@@ -443,3 +443,13 @@ are unmaintained notices with no safe upgrade; both reach only
 them as ignore entries in the workspace `deny.toml` (A-93, #600), with a
 reason and a revisit date of 2027-02-05; the release family's policy is
 unchanged, and no release-set crate reaches either crate.
+
+## Supply-chain advisory record (2026-12-01)
+
+RUSTSEC-2026-0620 (`curve25519-dalek`, an arithmetic bug in the AVX-512
+backend, patched in 5.1.0) made the `supply-chain` job fail on every pull
+request (seen on #609). The tree holds one copy, 5.0.0, under
+`ed25519-dalek` 3.0.0, reached only through the chassis crates of
+`rustev-aicortex` and `rustev-rahi`. The lockfile moves it to 5.1.0, the
+patched release. No manifest and no `deny.toml` entry changes: the advisory
+is fixed, not accepted.
