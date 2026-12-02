@@ -314,12 +314,25 @@ pub(crate) async fn drive(
             cx.release(reserved);
             return out.fail(Unresolved::DeadlineExceeded);
         }
-        if calls
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
-                (n < max_calls).then_some(n + 1)
-            })
-            .is_err()
-        {
+        // Count this call unless the bound is reached. The loop is written
+        // out because `fetch_update` is deprecated from Rust 1.100 and its
+        // replacement, `try_update`, does not exist at the MSRV.
+        let mut counted = calls.load(Ordering::SeqCst);
+        let admitted = loop {
+            if counted >= max_calls {
+                break false;
+            }
+            match calls.compare_exchange_weak(
+                counted,
+                counted + 1,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            ) {
+                Ok(_) => break true,
+                Err(current) => counted = current,
+            }
+        };
+        if !admitted {
             cx.release(reserved);
             return out.fail(Unresolved::BudgetExhausted {
                 resource: "acquisition_calls".into(),

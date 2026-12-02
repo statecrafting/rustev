@@ -760,3 +760,14 @@ the fixture's new bytes, as `tests/packaged_fixtures.rs` requires. The
 Mutation seed copies exclude the managed `.bin` engine directory introduced
 by Statecraft profile revision 13. The earlier `.tooling` exclusion remains
 for existing clones. Seed source, tests, and mutation outcomes are unchanged.
+
+## Toolchain compatibility record (2026-12-01)
+
+The owner directed that the family's repositories build with the newest
+stable Rust, 1.100.1, whose clippy refuses an index loop
+(`clippy::needless_range_loop`) in `rustev-eval`'s `tests/host_select.rs`.
+The loop over the first three cohorts iterates the cohorts themselves, after
+asserting that at least three exist, which the index form required by
+panicking. The test asserts what it asserted before, and no library code
+changes. The edit passes clippy under both 1.98.1 and 1.100.1, so it lands
+before `rust-toolchain.toml` moves.
