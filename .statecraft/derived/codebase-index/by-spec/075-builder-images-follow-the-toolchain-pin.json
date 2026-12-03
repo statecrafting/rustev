@@ -2,6 +2,8 @@
   "mapping": {
     "amends": [
       "010-integrations",
+      "027-node-and-wasm-bindings",
+      "031-public-api-and-release-family",
       "042-decision-service-and-remote-seams"
     ],
     "dependsOn": [
@@ -100,5 +102,5 @@
     "specStatus": "draft"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "89e86c97a93a4ded0a680ac933e9895a433410a9ec55ed0f94221397f6e8deac"
+  "shardHash": "0a784924d5f80fa645aa7b2a35b188a7a6dd255c70ee4678ef626e67e4b56896"
 }

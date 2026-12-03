@@ -1,13 +1,15 @@
 ---
 id: "075-builder-images-follow-the-toolchain-pin"
-title: "The Linux builder images follow the toolchain pin (amends 010 and 042)"
+title: "The Linux builder images follow the toolchain pin (amends 010, 027, 031 and 042)"
 status: draft
 implementation: pending
 created: "2026-12-03"
 summary: >
   An amendment of approved specs 010 (the `rustev-serve` binding record's
-  base image row, which says the builder stays `rust:1.98.1-bookworm`) and
-  042 (its image record of 2026-11-03, which says the same). The owner
+  base image row, which says the builder stays `rust:1.98.1-bookworm`),
+  042 (its image record of 2026-11-03, which says the same), 027 (the
+  build images of its `bindings` job) and 031 (the pinned base images of
+  3.9.3, in `artifacts.sh`), which gain the rule below. The owner
   directed on 2026-11-29 that the family build with the newest stable
   Rust, and `rust-toolchain.toml` moved to 1.100.1 (#611), but the Linux
   builder images in `bindings.yml`, `artifacts.sh` and the service image's
@@ -21,11 +23,14 @@ summary: >
   distributions, the runtime base and the MSRV are unchanged.
 amends:
   - "010-integrations"
+  - "027-node-and-wasm-bindings"
+  - "031-public-api-and-release-family"
   - "042-decision-service-and-remote-seams"
 extends:
   # The Dockerfile's builder stage and tests/image.rs.
   - { spec: "010-integrations", unit: { kind: directory, path: "integrations/rustev-serve/" }, nature: amending }
-  # artifacts.sh's images, its in-container check and the new test.
+  # artifacts.sh's images and its in-container check (amending); the new
+  # test `builder_images` is an addition to the same unit.
   - { spec: "031-public-api-and-release-family", unit: { kind: directory, path: "tools/rustev-release/" }, nature: amending }
   # Adds 075 to `make verify` once implemented.
   - { spec: "001-boundaries-and-authority", unit: { kind: file, path: "Makefile" }, nature: additive }
@@ -54,12 +59,12 @@ obligations:
     anchor: "3-1-the-rule"
 ---
 
-# 075: The Linux builder images follow the toolchain pin (amends 010 and 042)
+# 075: The Linux builder images follow the toolchain pin (amends 010, 027, 031 and 042)
 
 Draft: a proposal for the owner's ratification, and no claim about code.
 The record paragraphs of specs 010 and 042 that this spec changes are
 edited by the implementing change, as #502 edited them for spec 060
-decision 2.
+decision 2. The texts of specs 027 and 031 are not edited.
 
 ## 1. Purpose
 
@@ -94,8 +99,21 @@ rustup adds at most the components the pin lists and the image lacks.
 ## 2. Territory
 
 The Rust version of the Linux builder images in the three files above,
-and the two record statements in specs 010 and 042. Nothing else: see
-section 4.
+and what four approved specs say about them:
+
+- Specs 010 and 042 name the version; their statements change (3.1.5).
+- Spec 027 says of its `bindings` job only that "Build images are pinned
+  by digest", and spec 031 3.9.3 only that the two builds of each
+  artifact use base images pinned by digest. Both gain the rule of 3.1
+  and the comparison of 3.2.2; neither text is edited.
+
+`.github/workflows/bindings.yml` is spec 027's by its text (increment 7,
+fourth change), but no spec claims a workflow file as an authority unit
+in this corpus (spec 001's record of 2026-10-24), so this spec has no
+unit to extend for it: the `amends` edge to 027 carries that change, and
+the change needs the owner's review-exception approval that every
+workflow edit needs. The other two files are in the units this spec
+extends. Nothing else is in scope: see section 4.
 
 ## 3. Requirements
 
