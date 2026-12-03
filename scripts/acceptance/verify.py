@@ -67,7 +67,8 @@ ROOT = Path(__file__).resolve().parents[2]
 # selection-clauses: about 20 minutes of commands in each group on that
 # run's per-spec seconds. 072 and 074 stay in selection, where their
 # specs place them. selection-clauses restores no cache until a push to
-# main that changes Cargo.lock or the toolchain saves one.
+# main that changes Cargo.lock or the toolchain saves one. A third run,
+# 47051600424 (#613, a lockfile change), was cancelled the same way.
 GROUPS = {
     "evaluation": "004".split(),
     "cli-backends": "006 014 041 073".split(),

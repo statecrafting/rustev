@@ -377,7 +377,9 @@ sh -c 'for d in crates tools; do [ -d "$d" ] || continue; if grep -rnE "(struct|
   commands (1,158 and 1,192 seconds) after about 3 minutes of setup. The
   new group restores no dependency cache until a push to `main` that
   changes `Cargo.lock` or the toolchain saves one. Commands and results
-  are unchanged, and every spec still runs exactly once.
+  are unchanged, and every spec still runs exactly once. The same limit
+  ejected #613, a lockfile change, on 2026-12-03 (run 47051600424,
+  `selection` cancelled at 45 minutes, every other job green).
 
 ## Profile upgrade record (2026-10-02)
 
