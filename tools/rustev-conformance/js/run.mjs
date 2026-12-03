@@ -542,6 +542,8 @@ async function nativeAdapter() {
     const controllers = rt.requests.map(() => new AbortController());
     const running = [];
     let next = 0;
+    // Requests whose `decide` has settled, however it ended.
+    let settledRequests = 0;
     // Bounded by wall time, not by a count of event loop turns, which a
     // loaded runner can exhaust while the engine's threads are still
     // answering; every turn yields with setImmediate, never a timed sleep.
@@ -571,9 +573,21 @@ async function nativeAdapter() {
               .then(
                 (v) => ({ ok: v }),
                 (e) => ({ err: e }),
-              ),
+              )
+              .finally(() => { settledRequests++; }),
           );
-          await new Promise((r) => setImmediate(r));
+          // `decide` reaches the engine on another thread, so the next step
+          // must not run until the engine has taken this request: in
+          // flight, queued, or already answered (a rejection, a refusal or
+          // its end). One event loop turn is not that: on a loaded runner a
+          // later `release_all` freed the queue before a request the case
+          // expects rejected had arrived, the engine admitted it, its gated
+          // attempts were never released and the suite waited until the
+          // job's limit (runtime.admission, 2026-12-02).
+          await until(`the engine to take request ${i + 1}`, () => {
+            const g = engine.gauges();
+            return g.inFlight + g.queued + settledRequests >= next;
+          });
           break;
         }
         case 'wait_gated':

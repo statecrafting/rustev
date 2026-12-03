@@ -1154,6 +1154,33 @@ forever" (#151's `bindings / wasm`). Both waits are now bounded by 120 s
 of wall time, still yielding with `setImmediate` and never sleeping; no
 assertion changed.
 
+**Follow-up, 2026-12-03 (the conformance driver's `start` step).** The
+native conformance suite went silent until the job's 60-minute limit
+three times (`bindings` runs 45522246436, 46815535294 and 46830349785),
+each time in `run.mjs native` over the fresh install. The cause is the
+driver, not the engine. `plan.decide` reaches the engine on another
+thread, and the `start` step waited one event loop turn before the next
+step. In `runtime.admission` the third request is expected to be
+rejected because the queue is full; on a loaded runner the following
+`release_all` ended the first decision and emptied the queue before that
+request arrived, the engine admitted it, nothing released its three
+gated attempts, and `Promise.all` over the requests never settled. The
+gates keep the event loop alive, so the process neither exits nor fails.
+Reproduced with eight copies of the suite running at once in the Debian
+bookworm builder image on linux-arm64 (Node 22.12.0): eight hangs in the
+first runs, every one in `runtime.admission` with the third request's
+attempts gated and all engine threads parked. The `start` step now waits,
+within the 120 s bound above, until the engine has taken the request: in
+flight, queued, or answered. With the change, 480 runs under the same
+load had no hang. No case, golden or assertion changed. The Rust
+runners, which yield once after spawning the request, are not changed:
+no hang of theirs has been observed.
+The same load shows a second, rarer defect that this change does not
+touch: `runtime.retry` failed in 1 of 480 runs with an attempt's
+`ended_ms` 10 instead of 0, because a backend's in-flight gauge can read
+zero before the attempt's end is stamped, so `advance_timer` can move
+the clock first.
+
 **Emission extended, 2026-10-22 (R-46).** Implementing the owner's ruling
 of 2026-10-21, the
 documents specs 019, 026 and 028 added are public document types under
