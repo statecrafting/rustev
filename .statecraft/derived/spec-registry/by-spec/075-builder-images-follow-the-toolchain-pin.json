@@ -1,0 +1,116 @@
+{
+  "record": {
+    "amends": [
+      "010-integrations",
+      "042-decision-service-and-remote-seams"
+    ],
+    "created": "2026-12-03",
+    "declaresAcceptance": true,
+    "dependsOn": [
+      "010-integrations",
+      "027-node-and-wasm-bindings",
+      "031-public-api-and-release-family",
+      "042-decision-service-and-remote-seams",
+      "060-the-service-image-in-the-release"
+    ],
+    "extends": [
+      {
+        "nature": "amending",
+        "spec": "010-integrations",
+        "unit": {
+          "kind": "directory",
+          "path": "integrations/rustev-serve/"
+        }
+      },
+      {
+        "nature": "amending",
+        "spec": "031-public-api-and-release-family",
+        "unit": {
+          "kind": "directory",
+          "path": "tools/rustev-release/"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "001-boundaries-and-authority",
+        "unit": {
+          "kind": "file",
+          "path": "Makefile"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "001-boundaries-and-authority",
+        "unit": {
+          "kind": "directory",
+          "path": "scripts/acceptance/"
+        }
+      }
+    ],
+    "id": "075-builder-images-follow-the-toolchain-pin",
+    "implementation": "pending",
+    "obligations": [
+      {
+        "anchor": "3-1-the-rule",
+        "id": "R-1",
+        "kind": "requirement",
+        "text": "Every Linux builder image named in `.github/workflows/bindings.yml`, `tools/rustev-release/artifacts.sh` and `integrations/rustev-serve/image/Dockerfile` is `rust:<channel>-bookworm` (glibc) or `rust:<channel>-alpine3.22` (musl) pinned by `@sha256:` index digest, where `<channel>` is the `channel` of `rust-toolchain.toml`; the three files name one glibc image and one musl image, and a committed test fails otherwise."
+      },
+      {
+        "anchor": "3-2-the-checks",
+        "id": "R-2",
+        "kind": "requirement",
+        "text": "Each container build in `bindings.yml` and `artifacts.sh` fails before compiling when the image's `RUST_VERSION` differs from the `channel` of the checked-out `rust-toolchain.toml`."
+      },
+      {
+        "anchor": "3-1-the-rule",
+        "id": "I-1",
+        "kind": "invariant",
+        "text": "`rust-toolchain.toml` names a full `X.Y.Z` release, never a moving channel, and no builder image is referenced by tag alone."
+      }
+    ],
+    "references": [
+      {
+        "role": "context",
+        "unit": {
+          "kind": "file",
+          "path": "docs/decisions/00-founding-decisions.md"
+        }
+      }
+    ],
+    "sectionDigests": {
+      "075-the-linux-builder-images-follow-the-toolchain-pin-amends-010-and-042": "1c020a826dd6f56c190bc57b9ca6b2456743ae419ed6d90c8633b5c7e54bf75b",
+      "1-purpose": "cc193f1c3a63b8f934970169ef4d3bb5669a645c663da321a293c3af61efadde",
+      "2-territory": "c27fa2d5434ee1431f26fd88510d1f231f2f63e248448037c2736c0de69c790c",
+      "3-1-the-rule": "5a55742bdae46a66948c295d425d368e8231fbd60b5df5548f6efd787ac5cca9",
+      "3-2-the-checks": "e892f184d97009f37cc0a36cf1a6f5ab323ef771d5c7a51b28e8b04b9810b92e",
+      "3-3-the-first-move": "1efc0c383da5819aaef7c0af176dfd395b53a4b45a62159a241a340a20d49ea7",
+      "3-requirements": "df8a624742fe4bd3651471e2f1f0e1b01d6c4cb9542fb2f818242e7bacb3ced7",
+      "4-out-of-scope": "b9c25e23624a5eb40cc7add4db305c7b28c1fa0218f7216bd38ece05577d25fe",
+      "5-observable-negative-cases": "9b55013f421db081cf65f75187f21e3c62ce8e732a01da927495d0f9a9a50788",
+      "acceptance": "4bc336759255995769077f8e0eff527678736c31c12077854660845cdabb6c97",
+      "decisions-for-the-owner": "b2b399cfd78fe2e89bbc98e105d4aaf093724ba38ade5387f73803a0b7d9e53d",
+      "verification": "087cfc82d0f8fa92e8b32524ef6859ba10814211451558a353c4cdd3bd0d5fca"
+    },
+    "sectionHeadings": [
+      "075: The Linux builder images follow the toolchain pin (amends 010 and 042)",
+      "1. Purpose",
+      "2. Territory",
+      "3. Requirements",
+      "3.1 The rule",
+      "3.2 The checks",
+      "3.3 The first move",
+      "4. Out of scope",
+      "5. Observable negative cases",
+      "Acceptance",
+      "Verification",
+      "Decisions for the owner"
+    ],
+    "specPath": "specs/075-builder-images-follow-the-toolchain-pin/spec.md",
+    "status": "draft",
+    "summary": "An amendment of approved specs 010 (the `rustev-serve` binding record's base image row, which says the builder stays `rust:1.98.1-bookworm`) and 042 (its image record of 2026-11-03, which says the same). The owner directed on 2026-11-29 that the family build with the newest stable Rust, and `rust-toolchain.toml` moved to 1.100.1 (#611), but the Linux builder images in `bindings.yml`, `artifacts.sh` and the service image's Dockerfile still name `rust:1.98.1`. This spec stops naming a Rust version for them: each is the official `rust` image whose version is the `channel` of `rust-toolchain.toml`, on the same distribution as today (Debian bookworm, Alpine 3.22), pinned by index digest. A test fails when an image and the pin disagree, and each container build refuses an image whose own `RUST_VERSION` is not the pin, so a later move of the pin carries the images with it and needs no amendment. The distributions, the runtime base and the MSRV are unchanged.\n",
+    "title": "The Linux builder images follow the toolchain pin (amends 010 and 042)"
+  },
+  "shardHash": "89e86c97a93a4ded0a680ac933e9895a433410a9ec55ed0f94221397f6e8deac",
+  "specVersion": "1.11.0"
+}
