@@ -453,3 +453,15 @@ request (seen on #609). The tree holds one copy, 5.0.0, under
 `rustev-aicortex` and `rustev-rahi`. The lockfile moves it to 5.1.0, the
 patched release. No manifest and no `deny.toml` entry changes: the advisory
 is fixed, not accepted.
+
+## Supply-chain yank record (2026-12-03)
+
+`pin-project-lite` 0.2.17 was yanked on 2026-12-02 with every earlier
+0.2 release, when 0.2.19 fixed parsing bugs that let a pinned type break
+the drop guarantee (upstream changelog, issue 100). cargo-deny refuses a
+yanked crate, so the `supply-chain` job failed on every pull request
+(seen on #612). The tree holds one copy, reached through tokio by
+`rustev-runtime` and the crates above it and through the HTTP stacks of
+the integrations. The lockfile moves it to 0.2.19, published from the
+upstream repository by trusted publishing. No manifest and no `deny.toml`
+entry changes; a consumer of the published crates resolves its own copy.
