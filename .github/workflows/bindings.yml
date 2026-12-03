@@ -205,15 +205,18 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           STACKED_CI: ${{ contains(github.event.pull_request.labels.*.name, 'statecraft:stacked-ci') }}
+          # Spec 075: the two images are the official `rust` image at the
+          # `channel` of rust-toolchain.toml, by index digest; they move with
+          # the pin, in the same change (tools/rustev-release/tests/builder_images.rs).
           # glibc legs build in Debian bookworm (glibc 2.36) so the addon
           # loads on older distributions; musl legs build and test in Alpine
           # 3.22 (its Node 22); darwin-x64 is a native x64 runner, no Rosetta.
           PLATFORMS: |
             [
-              {"platform": "linux-x64-gnu", "runner": "ubuntu-24.04", "image": "rust:1.98.1-bookworm@sha256:93ce27a88655056a51dbdd8f5f2d7ddc071c7b0070fb288a37b5a285fc83971e"},
-              {"platform": "linux-arm64-gnu", "runner": "ubuntu-24.04-arm", "image": "rust:1.98.1-bookworm@sha256:93ce27a88655056a51dbdd8f5f2d7ddc071c7b0070fb288a37b5a285fc83971e"},
-              {"platform": "linux-x64-musl", "runner": "ubuntu-24.04", "image": "rust:1.98.1-alpine3.22@sha256:a1796ca6fa216d6727b5f61c69e4c665b120b1a4dcb969639e2f25f1ed309456"},
-              {"platform": "linux-arm64-musl", "runner": "ubuntu-24.04-arm", "image": "rust:1.98.1-alpine3.22@sha256:a1796ca6fa216d6727b5f61c69e4c665b120b1a4dcb969639e2f25f1ed309456"},
+              {"platform": "linux-x64-gnu", "runner": "ubuntu-24.04", "image": "rust:1.100.1-bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86"},
+              {"platform": "linux-arm64-gnu", "runner": "ubuntu-24.04-arm", "image": "rust:1.100.1-bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86"},
+              {"platform": "linux-x64-musl", "runner": "ubuntu-24.04", "image": "rust:1.100.1-alpine3.22@sha256:419cec9d3164c20ff947f01dc63ac3f0c826d8dadb04946099353b05526ebfb5"},
+              {"platform": "linux-arm64-musl", "runner": "ubuntu-24.04-arm", "image": "rust:1.100.1-alpine3.22@sha256:419cec9d3164c20ff947f01dc63ac3f0c826d8dadb04946099353b05526ebfb5"},
               {"platform": "darwin-arm64", "runner": "macos-15"},
               {"platform": "darwin-x64", "runner": "macos-15-intel"},
               {"platform": "win32-x64-msvc", "runner": "windows-2025"}
@@ -280,6 +283,7 @@ jobs:
         if: endsWith(matrix.platform, '-gnu')
         run: |
           docker run --rm -v "$PWD":/w -w /w "${{ matrix.image }}" sh -euc '
+            sh tools/rustev-release/builder-check.sh
             cargo build -p rustev-node --locked --release
             cargo run -p rustev-fp-corpus --locked --release -- check tools/rustev-conformance/fp-corpus/expected.json
           '
@@ -288,6 +292,7 @@ jobs:
         if: endsWith(matrix.platform, '-musl')
         run: |
           docker run --rm -v "$PWD":/w -w /w -e RUSTFLAGS="-C target-feature=-crt-static" "${{ matrix.image }}" sh -euc '
+            sh tools/rustev-release/builder-check.sh
             apk add --no-cache nodejs npm
             node --version
             cargo build -p rustev-node --locked --release
@@ -327,6 +332,7 @@ jobs:
         if: endsWith(matrix.platform, '-gnu')
         run: |
           docker run --rm -v "$PWD":/w -w /w "${{ matrix.image }}" sh -euc '
+            sh tools/rustev-release/builder-check.sh
             cargo build -p rustev-node --locked --release --features local-embed
           '
           sudo chown -R "$(id -u):$(id -g)" target
@@ -334,6 +340,7 @@ jobs:
         if: endsWith(matrix.platform, '-musl')
         run: |
           docker run --rm -v "$PWD":/w -w /w -e RUSTFLAGS="-C target-feature=-crt-static" "${{ matrix.image }}" sh -euc '
+            sh tools/rustev-release/builder-check.sh
             cargo build -p rustev-node --locked --release --features local-embed
           '
           sudo chown -R "$(id -u):$(id -g)" target
