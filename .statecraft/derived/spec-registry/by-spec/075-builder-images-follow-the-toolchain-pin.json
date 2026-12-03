@@ -50,7 +50,7 @@
       }
     ],
     "id": "075-builder-images-follow-the-toolchain-pin",
-    "implementation": "pending",
+    "implementation": "in-progress",
     "obligations": [
       {
         "anchor": "3-1-the-rule",
@@ -81,7 +81,7 @@
       }
     ],
     "sectionDigests": {
-      "075-the-linux-builder-images-follow-the-toolchain-pin-amends-010-027-031-and-042": "481e51b099b706e4ea9b70bbf61f9c556fbd10f80a55d65c544dc269f22b3745",
+      "075-the-linux-builder-images-follow-the-toolchain-pin-amends-010-027-031-and-042": "cfb83f928bde76d7a1d454548d91ee61a4aeb128b490550c3cfab87eafa2a2da",
       "1-purpose": "cc193f1c3a63b8f934970169ef4d3bb5669a645c663da321a293c3af61efadde",
       "2-territory": "214b3136a71b4bd9070681feee3c3e252296c493a15d382bdd1cacbbc43976ff",
       "3-1-the-rule": "5a55742bdae46a66948c295d425d368e8231fbd60b5df5548f6efd787ac5cca9",
@@ -92,7 +92,8 @@
       "5-observable-negative-cases": "9b55013f421db081cf65f75187f21e3c62ce8e732a01da927495d0f9a9a50788",
       "acceptance": "4bc336759255995769077f8e0eff527678736c31c12077854660845cdabb6c97",
       "decisions-at-approval": "4e4b1a63e0e25c1ff65a95f4def90225fe99734183dc83f71f04bd526a2ef611",
-      "verification": "087cfc82d0f8fa92e8b32524ef6859ba10814211451558a353c4cdd3bd0d5fca"
+      "implementation-record": "7b5cc4554e3e4c623a974d6ba8800fd3c5cc8eac294118032fc9c3a72561a880",
+      "verification": "5e58c07c9f1a41fe5702507c38662fa76fe97dae510c03051d4c1cbc470ae18e"
     },
     "sectionHeadings": [
       "075: The Linux builder images follow the toolchain pin (amends 010, 027, 031 and 042)",
@@ -106,6 +107,7 @@
       "5. Observable negative cases",
       "Acceptance",
       "Verification",
+      "Implementation record",
       "Decisions at approval"
     ],
     "specPath": "specs/075-builder-images-follow-the-toolchain-pin/spec.md",
@@ -113,6 +115,6 @@
     "summary": "An amendment of approved specs 010 (the `rustev-serve` binding record's base image row, which says the builder stays `rust:1.98.1-bookworm`), 042 (its image record of 2026-11-03, which says the same), 027 (the build images of its `bindings` job) and 031 (the pinned base images of 3.9.3, in `artifacts.sh`), which gain the rule below. The owner directed on 2026-11-29 that the family build with the newest stable Rust, and `rust-toolchain.toml` moved to 1.100.1 (#611), but the Linux builder images in `bindings.yml`, `artifacts.sh` and the service image's Dockerfile still name `rust:1.98.1`. This spec stops naming a Rust version for them: each is the official `rust` image whose version is the `channel` of `rust-toolchain.toml`, on the same distribution as today (Debian bookworm, Alpine 3.22), pinned by index digest. A test fails when an image and the pin disagree, and each container build refuses an image whose own `RUST_VERSION` is not the pin, so a later move of the pin carries the images with it and needs no amendment. The distributions, the runtime base and the MSRV are unchanged.\n",
     "title": "The Linux builder images follow the toolchain pin (amends 010, 027, 031 and 042)"
   },
-  "shardHash": "2dafcb4f46964497b45b2cbd0f2bfad2924c1b108bea562d5fd76fb8fd1050d3",
+  "shardHash": "9d2264a924e66709bba9dedade04a6c3a8515b3c150f6b5d2dcaef8b02b61ab0",
   "specVersion": "1.11.0"
 }

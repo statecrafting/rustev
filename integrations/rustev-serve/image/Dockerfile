@@ -6,10 +6,13 @@
 # Both bases are pinned by digest: the builder is the toolchain image spec
 # 031's artifacts.sh builds the Linux CLI with, and the runtime is the base of
 # spec 010's rustev-serve binding record (cc, because the binary links glibc).
+# The builder follows rust-toolchain.toml (spec 075): its version is the
+# pinned channel, and builder-check.sh refuses an image that carries another.
 
-FROM rust:1.98.1-bookworm@sha256:93ce27a88655056a51dbdd8f5f2d7ddc071c7b0070fb288a37b5a285fc83971e AS build
+FROM rust:1.100.1-bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86 AS build
 WORKDIR /src
 COPY . .
+RUN sh tools/rustev-release/builder-check.sh
 RUN cargo build -p rustev-serve --bin rustev-serve --locked --release \
  && install -D -m 0555 target/release/rustev-serve /out/rustev-serve
 

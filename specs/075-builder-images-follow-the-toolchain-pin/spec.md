@@ -2,7 +2,7 @@
 id: "075-builder-images-follow-the-toolchain-pin"
 title: "The Linux builder images follow the toolchain pin (amends 010, 027, 031 and 042)"
 status: approved
-implementation: pending
+implementation: in-progress
 created: "2026-12-03"
 summary: >
   An amendment of approved specs 010 (the `rustev-serve` binding record's
@@ -61,7 +61,8 @@ obligations:
 
 # 075: The Linux builder images follow the toolchain pin (amends 010, 027, 031 and 042)
 
-Approved, and not yet implemented. The record paragraphs of specs 010 and 042 that this spec changes are
+Approved; implemented except for the release dry run (see the
+implementation record). The record paragraphs of specs 010 and 042 that this spec changes are
 edited by the implementing change, as #502 edited them for spec 060
 decision 2. The texts of specs 027 and 031 are not edited.
 
@@ -224,8 +225,9 @@ the registry serves on that day, recording the date.
 
 ## Verification
 
-Run by `make verify` once implemented (075 joins `VERIFIED_SPECS` and an
-acceptance group then). Both commands are offline.
+Run by `make verify` (075 is in `VERIFIED_SPECS`, in CI's
+`integrations-plans` acceptance group beside 031, whose release tooling
+it amends). Both commands are offline.
 
 ```verify:cli
 # 3.1, 3.2.1, section 5: the pin, the references and their agreement.
@@ -237,6 +239,45 @@ cargo test -p rustev-serve --locked --test image
 The container comparison of 3.2.2 runs in the `bindings` job on the
 merge queue and in every release run; it is CI evidence, not declared
 verification.
+
+## Implementation record
+
+**2026-12-03.** One change.
+
+- The references (3.1, 3.3). `.github/workflows/bindings.yml` (four
+  matrix legs), `tools/rustev-release/artifacts.sh` and the builder stage
+  of `integrations/rustev-serve/image/Dockerfile` name
+  `rust:1.100.1-bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86`
+  and
+  `rust:1.100.1-alpine3.22@sha256:419cec9d3164c20ff947f01dc63ac3f0c826d8dadb04946099353b05526ebfb5`,
+  the index digests `docker buildx imagetools inspect` returned for the
+  two tags on 2026-12-03, each index holding `linux/amd64` and
+  `linux/arm64`.
+- The static check (3.2.1). `tools/rustev-release/tests/builder_images.rs`
+  judges the pin and the three files, and its negative cases run the
+  same judgment over altered copies: a moved pin with a file left
+  behind, a moving channel or a short version, a reference without its
+  digest or by a moving tag, another distribution, files that disagree,
+  a file that names no image, and a container build without its check.
+- The container check (3.2.2). `tools/rustev-release/builder-check.sh`
+  compares the image's `RUST_VERSION` with the `channel` of
+  `rust-toolchain.toml`. The four container builds of `bindings.yml`,
+  the one of `artifacts.sh` and the Dockerfile's builder stage run it
+  before the first `cargo`; the Dockerfile runs it as its own `RUN`, so
+  `tests/image.rs` still finds the build instruction unchanged. Run by
+  hand in each new image it passes, and in the 1.98.1 bookworm image it
+  fails with "this image carries Rust 1.98.1; rust-toolchain.toml pins
+  1.100.1".
+- The records (3.1.5). Spec 010's base image row and spec 042's image
+  record no longer name a Rust version; each gained a paragraph dated
+  2026-12-03.
+- 075 is in `VERIFIED_SPECS` and in the `integrations-plans` group.
+
+Open, so `implementation` is `in-progress`: the Acceptance item that
+needs CI. The `bindings` job runs the container builds in the merge
+queue, and a release dry run (`release.yml` by `workflow_dispatch`) has
+not yet built the CLI, the addons and the service image twice with the
+new images.
 
 ## Decisions at approval
 

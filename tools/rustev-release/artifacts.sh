@@ -61,9 +61,11 @@ case "${1:-}" in
     epoch_check "$SOURCE_DATE_EPOCH"
     triple "$p" >/dev/null
     case "$mode" in cli|rebuild) ;; *) fail 'build mode must be cli or rebuild' ;; esac
+    # Spec 075: the official `rust` image at the `channel` of
+    # rust-toolchain.toml, by index digest; both move with the pin.
     case "$p" in
-      *-gnu) image='rust:1.98.1-bookworm@sha256:93ce27a88655056a51dbdd8f5f2d7ddc071c7b0070fb288a37b5a285fc83971e' ;;
-      *-musl) image='rust:1.98.1-alpine3.22@sha256:a1796ca6fa216d6727b5f61c69e4c665b120b1a4dcb969639e2f25f1ed309456' ;;
+      *-gnu) image='rust:1.100.1-bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86' ;;
+      *-musl) image='rust:1.100.1-alpine3.22@sha256:419cec9d3164c20ff947f01dc63ac3f0c826d8dadb04946099353b05526ebfb5' ;;
       *) image='' ;;
     esac
     if [ -n "$image" ]; then
@@ -72,6 +74,7 @@ case "${1:-}" in
       # source date, and `-crt-static` on musl), so each artifact's two
       # builds share one environment (031 3.9.3).
       docker run --rm -v "$PWD":/w -w /w -e SOURCE_DATE_EPOCH -e MODE="$mode" -e PLATFORM="$p" "$image" sh -euc '
+        sh tools/rustev-release/builder-check.sh
         cargo build -p rustev-cli --locked --release
         target/release/rustev --help >/dev/null
         f=tools/rustev-conformance/fixtures/cli/lodging.check

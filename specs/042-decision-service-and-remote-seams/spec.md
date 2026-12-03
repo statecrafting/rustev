@@ -1723,7 +1723,7 @@ of 2026-11-03 (spec 060 decision 2), the runtime stage of
 `sha256:08476c244888bfb425bae1ae4dd7c17f093e972aab8426883d97f3c6f280f7c1`,
 the base of spec 010's amended binding record row; the cc-debian12 tag
 still resolved to the digest pinned since 2026-10-21, whose `libssl3` had
-not taken Debian's fixes. The builder stays `rust:1.98.1-bookworm`: the
+not taken Debian's fixes. The builder stays on Debian bookworm: the
 binary links only `libc.so.6`, `libm.so.6` and `libgcc_s.so.1`, and
 trixie's glibc 2.41 keeps the symbol versions a glibc 2.36 build uses.
 `tests/image.rs` now requires the `cc-debian13:nonroot` prefix and the
@@ -1733,6 +1733,16 @@ with `artifacts.sh build-image` for `linux/arm64` and (emulated)
 entrypoint, no shell, start on a read-only root), and the arm64 image,
 started read-only with no network and a configuration on a Unix socket,
 registered an exact synthetic plan and answered a decision `judged`.
+
+**Builder follows the toolchain pin (2026-12-03).** Spec 075 amends the
+record above, which named the builder `rust:1.98.1-bookworm`: the
+builder stage of `integrations/rustev-serve/image/Dockerfile` is spec
+075's glibc builder image, the official `rust` image at the `channel` of
+`rust-toolchain.toml` on Debian bookworm, by index digest, the same
+reference `artifacts.sh` builds the Linux CLI with (`tests/image.rs`).
+The stage runs `tools/rustev-release/builder-check.sh` before `cargo
+build`, which refuses an image whose `RUST_VERSION` is not the pin. The
+runtime stage is unchanged.
 
 **Image operator note (2026-11-03).** `integrations/rustev-serve/README.md`
 tells operators to keep the container's `/etc/resolv.conf` and
