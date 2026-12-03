@@ -363,6 +363,24 @@ sh -c 'for d in crates tools; do [ -d "$d" ] || continue; if grep -rnE "(struct|
   `integrations-plans` (022, 031, 034, 035). Each group is at most about 21
   minutes against 39 before. Commands and results are unchanged.
 
+- 2026-12-03 (CI only, no claim of this spec changes): the `selection`
+  acceptance group (029, 061, 064, 065, 072, 074) ran 38 to 41 minutes on
+  seven merge-queue runs of 2026-11-25 to 2026-12-02 and was cancelled at
+  the job's 45-minute limit on an eighth (run 46848984126, #611's first
+  queue entry), which ejected the entry. Nothing hung: in that run every
+  command took about 25% longer than in the retry (46857085900, 41
+  minutes), and the limit fell in spec 074's mutation seeds. The seeds,
+  which rebuild after each one-line edit, are about 80% of the group
+  (1,885 of 2,351 seconds in the retry). 061, 064 and 065 move to a new
+  group, `selection-clauses`; 029, 072 and 074 stay in `selection`. On
+  the retry's per-spec seconds each group runs about 20 minutes of
+  commands (1,158 and 1,192 seconds) after about 3 minutes of setup. The
+  new group restores no dependency cache until a push to `main` that
+  changes `Cargo.lock` or the toolchain saves one. Commands and results
+  are unchanged, and every spec still runs exactly once. The same limit
+  ejected #613, a lockfile change, on 2026-12-03 (run 47051600424,
+  `selection` cancelled at 45 minutes, every other job green).
+
 ## Profile upgrade record (2026-10-02)
 
 The Statecraft github-actions-rust profile moves to revision 13 before the

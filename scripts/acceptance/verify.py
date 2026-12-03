@@ -59,11 +59,22 @@ ROOT = Path(__file__).resolve().parents[2]
 # on the merge queue against the job's 45-minute limit and one run was
 # cancelled while compiling; the selection specs 029, 061, 064 and 065
 # move to their own group.
+# 2026-12-03: selection (029 061 064 065 072 074) ran 38 to 41 minutes on
+# seven merge-queue runs and reached the 45-minute limit on an eighth (run
+# 46848984126, every command about 25% slower, cancelled in 074's seeds).
+# About 80% of the group is the mutation seeds, which rebuild per seed
+# (1,885 of 2,351 seconds in run 46857085900). 061, 064 and 065 move to
+# selection-clauses: about 20 minutes of commands in each group on that
+# run's per-spec seconds. 072 and 074 stay in selection, where their
+# specs place them. selection-clauses restores no cache until a push to
+# main that changes Cargo.lock or the toolchain saves one. A third run,
+# 47051600424 (#613, a lockfile change), was cancelled the same way.
 GROUPS = {
     "evaluation": "004".split(),
     "cli-backends": "006 014 041 073".split(),
     "cli-repeat": "001 005 011".split(),
-    "selection": "029 061 064 065 072 074".split(),
+    "selection": "029 072 074".split(),
+    "selection-clauses": "061 064 065".split(),
     "integrations-base": "002 010 033 038 040 042 070".split(),
     "integrations-remote": "012 015 017 019 020 030 059".split(),
     "integrations-core": "021 036 037 045 060".split(),
