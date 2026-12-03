@@ -99,8 +99,8 @@
       }
     ],
     "specId": "075-builder-images-follow-the-toolchain-pin",
-    "specStatus": "draft"
+    "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "0a784924d5f80fa645aa7b2a35b188a7a6dd255c70ee4678ef626e67e4b56896"
+  "shardHash": "2dafcb4f46964497b45b2cbd0f2bfad2924c1b108bea562d5fd76fb8fd1050d3"
 }

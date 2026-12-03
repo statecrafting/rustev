@@ -1,7 +1,7 @@
 ---
 id: "075-builder-images-follow-the-toolchain-pin"
 title: "The Linux builder images follow the toolchain pin (amends 010, 027, 031 and 042)"
-status: draft
+status: approved
 implementation: pending
 created: "2026-12-03"
 summary: >
@@ -61,8 +61,7 @@ obligations:
 
 # 075: The Linux builder images follow the toolchain pin (amends 010, 027, 031 and 042)
 
-Draft: a proposal for the owner's ratification, and no claim about code.
-The record paragraphs of specs 010 and 042 that this spec changes are
+Approved, and not yet implemented. The record paragraphs of specs 010 and 042 that this spec changes are
 edited by the implementing change, as #502 edited them for spec 060
 decision 2. The texts of specs 027 and 031 are not edited.
 
@@ -239,14 +238,17 @@ The container comparison of 3.2.2 runs in the `bindings` job on the
 merge queue and in every release run; it is CI evidence, not declared
 verification.
 
-## Decisions for the owner
+## Decisions at approval
 
-1. **Follow the pin (recommended), or name the new version.** Naming
-   `rust:1.100.1-bookworm` in specs 010 and 042 repeats this amendment at
-   every toolchain move. Following the pin makes the move one change.
-2. **Keep bookworm and Alpine 3.22 (recommended).** The official image is
-   also published for trixie and Alpine 3.23; moving either raises the
-   glibc floor or changes the Node the musl legs test with, and is a
-   separate amendment of spec 027.
-3. **The `RUST_VERSION` comparison (recommended).** Without it the rule
-   is checked by the tag's text only.
+2026-12-03. The choices the draft left open are settled as it
+recommended:
+
+1. **Follow the pin.** Naming `rust:1.100.1-bookworm` in specs 010 and
+   042 would repeat this amendment at every toolchain move; following
+   the pin makes the move one change (3.1).
+2. **Bookworm and Alpine 3.22 are kept.** The official image is also
+   published for trixie and Alpine 3.23; moving either raises the glibc
+   floor or changes the Node the musl legs test with, and is a separate
+   amendment of spec 027 (section 4).
+3. **The `RUST_VERSION` comparison is required.** Without it the rule
+   would be checked by the tag's text only (3.2.2).
