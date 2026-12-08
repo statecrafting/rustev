@@ -385,7 +385,7 @@ first release after 0.8.0, and lists what no step proves. Every command
 was run against `v0.8.0` on 2026-12-08 in an empty directory, `git` with
 no user configuration: the manifest, the downloaded `.crate` and the
 crates.io API agree on `d0ad6b11...20b2`; `gh attestation verify` exits
-0; `git verify-tag` with the tag's `allowed_signers` reports a good
+0, with and without `--bundle` on the downloaded bundle; `git verify-tag` with the tag's `allowed_signers` reports a good
 signature, and the key is among the owner's GitHub signing keys; `cargo
 +1.98.1 package --locked --no-verify -p rustev-contract` at the tag gives
 the same SHA-256. The "Releases" paragraph no longer calls the manifest

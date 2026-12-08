@@ -313,6 +313,7 @@ curl -s -A release-verification "https://crates.io/api/v1/crates/$C/$V" | jq -r 
 
 # 2. The release workflow at the tag produced those bytes.
 gh attestation verify "$C-$V.crate" --repo statecrafting/rustev \
+  --bundle "$C-$V.crate.intoto.jsonl" \
   --signer-workflow statecrafting/rustev/.github/workflows/release.yml \
   --source-ref "refs/tags/v$V"
 
@@ -320,7 +321,7 @@ gh attestation verify "$C-$V.crate" --repo statecrafting/rustev \
 git clone https://github.com/statecrafting/rustev && cd rustev
 git show "v${V}:tools/rustev-release/allowed_signers" > ../allowed_signers
 git -c gpg.ssh.allowedSignersFile=../allowed_signers verify-tag "v$V"
-gh api users/bartekus/ssh_signing_keys --jq '.[].key'   # must list the key in allowed_signers
+gh api users/bartekus/ssh_signing_keys --jq '.[].key'   # the tagger's account; must list the key
 
 # 4. Rebuild with the toolchain the manifest names, and compare.
 jq -r '.toolchain.rustc, .toolchain.cargo' ../release-manifest.json   # e.g. rustc 1.98.1 (...)
@@ -335,12 +336,16 @@ What each step proves, and what it does not:
 1. **Registry checksum.** crates.io serves the bytes the release names. It
    does not show where those bytes came from.
 2. **Attestation.** This repository's `release.yml`, run for the tag,
-   produced the digest (SLSA Build Level 2). It does not show that the
+   produced the digest (SLSA Build Level 2). `--bundle` checks the
+   downloaded bundle, the one the release published; without it `gh`
+   fetches the attestation from GitHub's API. It does not show that the
    build is reproducible or the source sound. Run it for
    `release-manifest.json` too.
 3. **Signed tag.** The tag was signed with the key in `allowed_signers`,
    and GitHub lists that key as a signing key of the owner's account
-   (GitHub also marks the tag *Verified*). Trust in the key rests on that
+   (GitHub also marks the tag *Verified*). The account is the one the
+   tag's GitHub verification names; if ownership ever moves, check the
+   account named there, not this page. Trust in the key rests on that
    account binding and on the file's history. It does not prove the owner
    signed willingly, or that the account was never compromised.
 4. **Rebuild.** The tagged source, packaged with the manifest's `rustc` and
