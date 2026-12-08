@@ -349,7 +349,7 @@ fn field(set: &ReleaseSet, name: &str) -> ExitCode {
                 return ExitCode::from(2);
             }
         },
-        "target" => match target_directory() {
+        "target" => match rustev_release::target_directory() {
             Ok(t) => vec![t],
             Err(e) => {
                 eprintln!("{e}");
@@ -376,24 +376,6 @@ fn field(set: &ReleaseSet, name: &str) -> ExitCode {
         println!("{v}");
     }
     ExitCode::SUCCESS
-}
-
-fn target_directory() -> Result<String, String> {
-    #[derive(serde::Deserialize)]
-    struct Meta {
-        target_directory: String,
-    }
-    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
-    let out = Command::new(cargo)
-        .args(["metadata", "--format-version", "1", "--no-deps", "--locked"])
-        .output()
-        .map_err(|e| format!("could not run cargo metadata: {e}"))?;
-    if !out.status.success() {
-        return Err(String::from_utf8_lossy(&out.stderr).into_owned());
-    }
-    serde_json::from_slice::<Meta>(&out.stdout)
-        .map(|m| m.target_directory)
-        .map_err(|e| format!("unreadable cargo metadata: {e}"))
 }
 
 fn deps(set: &ReleaseSet) -> ExitCode {
