@@ -483,3 +483,14 @@ yanked crate, so the `supply-chain` job failed on every pull request
 the integrations. The lockfile moves it to 0.2.19, published from the
 upstream repository by trusted publishing. No manifest and no `deny.toml`
 entry changes; a consumer of the published crates resolves its own copy.
+
+## Supply-chain advisory record (2026-12-08)
+
+RUSTSEC-2026-0649 (deserializing `RawValue` from a map skips JSON
+validation), RUSTSEC-2026-0650 (parsing a `Value` from untrusted input can
+overflow the stack) and RUSTSEC-2026-0659 (a `bool` map key can produce a
+non-UTF-8 error message), all in `serde_json` and fixed in 1.0.157, made the
+`supply-chain` job fail on every pull request (seen on #617). The lockfile
+moves `serde_json` from 1.0.151 to 1.0.157, its one copy in the tree. No
+manifest and no `deny.toml` entry changes: the advisories are fixed, not
+accepted.
