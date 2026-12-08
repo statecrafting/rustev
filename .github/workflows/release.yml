@@ -39,9 +39,10 @@
 #   bundle staged as `<file>.intoto.jsonl`.
 # - `approve`: the `release` Environment gate (no reviewer, A-61).
 # - `publish-crates`, `publish-npm`: idempotent publication in the release
-#   set's order, through crates.io and npm trusted publishing (OIDC; npm falls
-#   back to a granular token when npm refuses the exchange, A-87), npm with
-#   provenance; `publication.json` records each item.
+#   set's order, through crates.io and npm trusted publishing (OIDC only,
+#   076 3.1), npm with provenance; `publication.json` records each item.
+# - `npm-probe`: npm's trusted-publishing exchange for every npm member,
+#   before any crate is uploaded (076 3.1.3).
 # - `publish-image`: layer 7 (spec 060 3.3), only for a release tag whose
 #   release set names the image: each platform's verified OCI archive pushed
 #   by digest with the pinned oras, then the OCI index the manifest names
@@ -776,9 +777,58 @@ jobs:
           OBJECT: ${{ needs.tag.outputs.tag_object }}
         run: echo "publication of $TAG (tag object $OBJECT) at $COMMIT is authorized"
 
+  # 076 3.1.3: npm's trusted-publishing exchange answers for every npm
+  # member before any crate is uploaded, so a refusal fails the run with
+  # nothing public instead of after every crate. Each token is discarded
+  # unused; its response is never printed.
+  npm-probe:
+    name: npm-probe
+    needs: [tag, approve]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The Environment npm's trusted publishers are bound to (058 3.3.2).
+    environment: npm-publish
+    # id-token: the OIDC token npm's exchange takes; the job writes nothing.
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ needs.tag.outputs.commit }}
+          persist-credentials: false
+      - name: npm accepts trusted publishing for every npm member (076 3.1.3)
+        run: |
+          set -eu
+          # The request npm's CLI makes (lib/utils/oidc.js): the job's OIDC
+          # token for the audience `npm:registry.npmjs.org`, exchanged at
+          # `/-/npm/v1/oidc/token/exchange/package/<escaped name>`.
+          id=$(curl -sSf -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=npm:registry.npmjs.org" | jq -r '.value')
+          echo "::add-mask::$id"
+          answer="$RUNNER_TEMP/npm-exchange.json"
+          trap 'rm -f "$answer"' 0
+          failed=0
+          for name in $(jq -r '.npm[].name' tools/rustev-release/release-set.json); do
+            escaped=$(printf '%s' "$name" | sed 's|/|%2f|')
+            status=$(curl -sS -o "$answer" -w '%{http_code}' -X POST \
+              -H "Authorization: Bearer $id" \
+              "https://registry.npmjs.org/-/npm/v1/oidc/token/exchange/package/$escaped") || status=000
+            if [ "${status#2}" != "$status" ] && jq -e '.token | type == "string" and length > 0' "$answer" >/dev/null 2>&1; then
+              echo "$name: npm accepts trusted publishing"
+            else
+              # Only npm's message is printed; a refusal carries no token.
+              message=$(jq -r '.message // .error // "no message"' "$answer" 2>/dev/null || echo "unreadable answer")
+              echo "076 3.1.3: npm refuses trusted publishing for $name (HTTP $status: $message)" >&2
+              failed=1
+            fi
+            rm -f "$answer"
+          done
+          test "$failed" = 0 || { echo "076 3.1.3: nothing is uploaded" >&2; exit 1; }
+
   publish-crates:
     name: publish-crates
-    needs: [tag, approve]
+    needs: [tag, approve, npm-probe]
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     # Scopes the crates.io trusted publishers; no reviewer (058 3.1.3).
@@ -842,10 +892,10 @@ jobs:
           node-version: 22
       # Trusted publishing authenticates with the job's OIDC token and needs
       # npm 11.5.1 or later; Node 22 bundles npm 10. No registry-url is set.
-      # A-87: when npm refuses the exchange (npm/cli#9969) npm falls back to
-      # the `npm-publish` Environment's granular token, written below only
-      # when that secret exists. Either way `--provenance` signs with the
-      # job's OIDC token, and the publisher refuses a version without it.
+      # 076 3.1: trusted publishing is the only credential (A-87's token
+      # fallback is removed); `npm-probe` proved the exchange before any
+      # crate was uploaded. `--provenance` signs with the job's OIDC token,
+      # and the publisher refuses a version without it.
       - name: Install the pinned npm for trusted publishing
         # Pinned by content: the tarball's SHA-512 must equal the registry's
         # integrity recorded here for npm 11.21.0 before it is installed.
@@ -869,22 +919,8 @@ jobs:
           path: ${{ runner.temp }}
       - name: Build the publisher
         run: cargo build --quiet --locked -p rustev-release
-      - name: Configure the fallback token, used only when npm refuses trusted publishing (A-87)
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          set -eu
-          if [ -n "${NPM_TOKEN:-}" ]; then
-            # npm expands ${NPM_TOKEN} itself; the file never holds the value.
-            # shellcheck disable=SC2016 # npm, not the shell, expands it
-            printf '%s\n' '//registry.npmjs.org/:_authToken=${NPM_TOKEN}' > "$RUNNER_TEMP/.npmrc"
-            echo "NPM_CONFIG_USERCONFIG=$RUNNER_TEMP/.npmrc" >> "$GITHUB_ENV"
-          else
-            echo "::notice title=no fallback token::trusted publishing only"
-          fi
       - name: Publish with provenance in the release set's order, after every crate is public (058 3.3.2, 3.5.2)
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        # 076 3.1: trusted publishing only; a refused exchange fails here.
         run: target/debug/rustev-release publish-npm "$RUNNER_TEMP/release" "$RUNNER_TEMP/publication.json"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()

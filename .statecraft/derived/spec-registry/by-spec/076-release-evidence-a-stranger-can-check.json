@@ -115,7 +115,7 @@
       }
     ],
     "sectionDigests": {
-      "076-release-evidence-a-stranger-can-check-amends-021-031-058-and-068": "a023a4e331a0ac77c2b5e7614988d9e83c18d78df01b189dcb240b4ba1eadc84",
+      "076-release-evidence-a-stranger-can-check-amends-021-031-058-and-068": "0a19e8777ce697ae5514d61ddcef90d118315df21e547b4684e7a4e17bbf3cb6",
       "1-purpose": "370707590610fde6db0b4dc879ebdccf4f37171a5d42ffcef671de7b0e0bddce",
       "2-territory": "feb309f6cdb3e2bb6a73d6d1771b129dcf7320c0720f99799bd2af4fe4ac3b4d",
       "3-1-npm-through-trusted-publishing-only": "7f268d2738c8bd9f8d74a87446830fb70312fdd32271bea8f53b07d5435d56bf",
@@ -129,7 +129,7 @@
       "4-out-of-scope": "804ac3d1fa684575cad78673c9c1aca2f6b07d80888764f02f2e92ec406b6aab",
       "5-observable-negative-cases": "935839f563d534025f9a437a0435e00ff44eb17c7ebfd1c649931b8420fe807d",
       "acceptance": "500e25d7a7b7855615e66ffb7df2f10eb25fa9ff2c548435652c63a127fcb903",
-      "implementation-record": "2fb458d678d8296694983bc83cb16ac0f9fd9d8b3995adddecc5d15941edafa3",
+      "implementation-record": "2980d78c2bffacdb775e270d3266f5bddd23269c55a76d0cfe3d3a0532ffc54a",
       "open-questions-for-the-owner": "4ed0ff91ab6316f831c2eaae89638fc816ead20a5862d9a04004777df5a2750a",
       "verification": "8df0e13722288daa440864fdbacbc4cfcfe6f5b232e5eaa9656e40ee1b844d26"
     },
@@ -157,6 +157,6 @@
     "summary": "An amendment of approved specs 021 (3.8, 3.9), 031 (3.9.3, 3.9.5, 3.9.6), 058 (3.2, 3.3, 3.4) and 068 (3.5) that closes six gaps an assessment of 2026-12-08 found between what a release run checks and what a stranger holding only public data can check. npm publication uses trusted publishing alone and the `NPM_TOKEN` fallback of A-87 is removed, with a probe that fails the run before any crate is uploaded when npm refuses the exchange; the candidate evidence files the manifest names by digest become attested release assets; the cross-runner reproducibility results are bound into the manifest and published; the tag-signing `allowed_signers` record is published with each release and the verification documentation says where else the key can be confirmed; each `.crate` is packaged again immediately before its upload and must equal the attested file, or nothing is uploaded; and the manifest's `rustc` and `cargo` identities are checked against the ones that packaged the crates, with the verification documentation telling a verifier to rebuild with them. The manifest schema stays `rustev.release-manifest/2`.\n",
     "title": "Release evidence a stranger can check (amends 021, 031, 058 and 068)"
   },
-  "shardHash": "5a84c34958ac84cc17cfd76cd022730dd5d07b5d40fc8600db8adf33ca332fa1",
+  "shardHash": "d7ecca19539929a07a44121655a1614716b6c698d458e90210ba1fa8f6929d9e",
   "specVersion": "1.11.0"
 }

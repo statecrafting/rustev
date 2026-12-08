@@ -106,20 +106,15 @@ fn release_runs_on_a_pushed_tag_and_dispatch_is_the_dry_run() {
     assert!(on.contains("  workflow_dispatch:"), "{on}");
     // A dry run carries no inputs: no manifest, signature or publish switch.
     assert!(!on.contains("inputs:"), "{on}");
-    // A-87: the one secret is npm's fallback token, read only by `publish-npm`
-    // (whose Environment holds it); no other job reads a registry secret.
-    let npm = job_text(WORKFLOW, "publish-npm").expect("publish-npm");
-    let reads = |t: &str| t.matches("secrets.").count();
+    // 076 3.1 (as 068 3.5 anticipated): trusted publishing is the only
+    // registry credential, so no job reads a secret at all.
     assert_eq!(
-        reads(&WORKFLOW.replace(&npm, "")),
+        WORKFLOW.matches("secrets.").count(),
         0,
-        "a secret outside publish-npm"
+        "a job reads a secret"
     );
-    assert_eq!(
-        npm.matches("secrets.NPM_TOKEN").count(),
-        reads(&npm),
-        "{npm}"
-    );
+    assert!(!WORKFLOW.contains("NPM_TOKEN"));
+    assert!(!WORKFLOW.contains("_authToken"));
 }
 
 #[test]
@@ -230,10 +225,14 @@ fn publication_is_gated_by_its_environments_and_trusted_publishing() {
         ("approve", "release"),
         ("publish-crates", "crates-publish"),
         ("publish-npm", "npm-publish"),
+        ("npm-probe", "npm-publish"),
     ] {
         assert_eq!(all[job].environment.as_deref(), Some(env), "{job}");
     }
-    for job in ["publish-crates", "publish-npm"] {
+    // 076 3.1.3: the npm exchange is proven before any crate is uploaded.
+    assert!(all["publish-crates"].needs.iter().any(|n| n == "npm-probe"));
+    assert!(all["npm-probe"].needs.iter().any(|n| n == "approve"));
+    for job in ["publish-crates", "publish-npm", "npm-probe"] {
         assert_eq!(
             all[job].permissions.get("id-token").map(String::as_str),
             Some("write")

@@ -381,6 +381,19 @@ Planned increments, each its own pull request:
    Workflow-only; needs the owner's review exception.
 3. `README.md`: the verification section of 3.7.
 
+2026-12-08, increment 2b (`release.yml`, 3.1). The `.npmrc` step and
+every `NPM_TOKEN` entry of `publish-npm` are removed; `release_workflow.rs`
+asserts that no job reads a secret. A job `npm-probe` (needs `approve`,
+Environment `npm-publish`, `id-token: write`) requests the job's OIDC
+token for the audience `npm:registry.npmjs.org` and posts it to
+`https://registry.npmjs.org/-/npm/v1/oidc/token/exchange/package/<name>`
+for each npm member, with the name escaped as npm's CLI escapes it
+(`lib/utils/oidc.js`, read 2026-12-08); a 2xx answer carrying a `token`
+is acceptance, and the answer is never printed. `publish-crates` needs
+`npm-probe`. A dry run and a candidate skip both, as they skip
+`approve`; the first release tag after this lands is the only test of
+the probe and of publication without the fallback.
+
 ## Open questions for the owner
 
 1. **Ratification.** This spec changes what 021, 031, 058 and 068
