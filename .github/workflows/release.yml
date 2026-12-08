@@ -32,11 +32,14 @@
 #   toolchain and the MSRV, `cargo deny`, the dependency report, the crate
 #   SBOMs and the changelog (`candidate.sh`, 021 3.5 to 3.7, 031 3.10).
 #   `crates-rebuild` packages them again on its own runner.
-# - `reproducibility`: every pair compared byte for byte, `.crate` included.
+# - `reproducibility`: every pair compared byte for byte, `.crate` included;
+#   both reports are evidence the manifest names (076 3.3).
 # - `sbom`, `audit`: 031 3.9.1 and 3.9.2.
 # - `manifest`: `rustev.release-manifest/2` and SHA256SUMS from this run's
 #   artifacts, naming the tag object; every file attested, its Sigstore
-#   bundle staged as `<file>.intoto.jsonl`.
+#   bundle staged as `<file>.intoto.jsonl`. The evidence files it names,
+#   the reproducibility reports and `allowed_signers` included, are
+#   release assets (076 3.2 to 3.4).
 # - `approve`: the `release` Environment gate (no reviewer, A-61).
 # - `publish-crates`, `publish-npm`: idempotent publication in the release
 #   set's order, through crates.io and npm trusted publishing (OIDC; npm falls
@@ -393,8 +396,13 @@ jobs:
       - name: Compare the two builds byte for byte (031 3.9.3; 058 3.2.2)
         run: |
           set -eu
-          # The `.crate` archives of `crates` (its run a) and `crates-rebuild`.
-          cargo run --quiet --locked -p rustev-release -- compare dist/crates/a dist/crates-rebuild
+          # The `.crate` archives of `crates` (its run a) and `crates-rebuild`,
+          # two runners; the report is evidence the manifest binds (076 3.3).
+          if ! cargo run --quiet --locked -p rustev-release -- compare dist/crates/a dist/crates-rebuild > crate-reproducibility.txt; then
+            cat crate-reproducibility.txt
+            exit 1
+          fi
+          cat crate-reproducibility.txt
           mv dist/rebuild-native/cli dist/rebuild/raw
           mv dist/rebuild-native/addons dist/rebuild/addons
           # A difference fails here and is explained in the report; it is
@@ -404,7 +412,9 @@ jobs:
         if: always()
         with:
           name: artifact-reproducibility
-          path: artifact-reproducibility.json
+          path: |
+            crate-reproducibility.txt
+            artifact-reproducibility.json
           if-no-files-found: ignore
 
   sbom:
@@ -671,6 +681,11 @@ jobs:
         with:
           name: crates
           path: ${{ runner.temp }}/evidence
+      # 076 3.3: the two cross-runner comparisons, bound into the manifest.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: artifact-reproducibility
+          path: ${{ runner.temp }}/evidence
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: cli
@@ -724,6 +739,9 @@ jobs:
           mkdir -p dist/release
           jq -r '.packages[].crate_file' "$ev/release-manifest.json" | while read -r f; do cp "$ev/a/$f" dist/release/; done
           jq -r '.artifacts[].name' "$ev/release-manifest.json" | while read -r f; do cp "$ev/$f" dist/release/; done
+          # 076 3.2: every evidence file the manifest names is an asset,
+          # attested below with the rest.
+          jq -r '(.evidence // {}) | keys[]' "$ev/release-manifest.json" | while read -r f; do cp "$ev/$f" dist/release/; done
           cp "$ev/release-manifest.json" "$ev/SHA256SUMS" dist/release/
           # The binaries' checksum sidecars, attested with everything else.
           cp "$art"/cli/*.sha256 dist/release/
