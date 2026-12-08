@@ -1,0 +1,162 @@
+{
+  "record": {
+    "amends": [
+      "021-packaging-and-first-release",
+      "031-public-api-and-release-family",
+      "058-one-tagged-run-releases-the-family",
+      "068-qualification-requires-npm-provenance"
+    ],
+    "created": "2026-12-08",
+    "declaresAcceptance": true,
+    "dependsOn": [
+      "021-packaging-and-first-release",
+      "031-public-api-and-release-family",
+      "058-one-tagged-run-releases-the-family",
+      "068-qualification-requires-npm-provenance"
+    ],
+    "extends": [
+      {
+        "nature": "amending",
+        "spec": "031-public-api-and-release-family",
+        "unit": {
+          "kind": "directory",
+          "path": "tools/rustev-release/"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "001-boundaries-and-authority",
+        "unit": {
+          "kind": "file",
+          "path": "Makefile"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "001-boundaries-and-authority",
+        "unit": {
+          "kind": "directory",
+          "path": "scripts/acceptance/"
+        }
+      }
+    ],
+    "id": "076-release-evidence-a-stranger-can-check",
+    "implementation": "pending",
+    "obligations": [
+      {
+        "anchor": "3-1-npm-through-trusted-publishing-only",
+        "id": "R-1",
+        "kind": "requirement",
+        "text": "`publish-npm` authenticates only through npm trusted publishing: no job of `release.yml` reads `secrets.NPM_TOKEN` or any other registry secret, and a refused exchange fails the job."
+      },
+      {
+        "anchor": "3-1-npm-through-trusted-publishing-only",
+        "id": "R-2",
+        "kind": "requirement",
+        "text": "Before `publish-crates` uploads anything, a release run proves that npm's trusted-publishing exchange succeeds for every npm member of the release set, and fails otherwise."
+      },
+      {
+        "anchor": "3-2-evidence-files-are-release-assets",
+        "id": "R-3",
+        "kind": "requirement",
+        "text": "Every file a release manifest names in `evidence` is a release asset with that SHA-256, is listed in `SHA256SUMS`, and has its own Sigstore bundle; `verify-assets` fails otherwise."
+      },
+      {
+        "anchor": "3-3-the-cross-runner-result-is-bound",
+        "id": "R-4",
+        "kind": "requirement",
+        "text": "A manifest written from a run's artifacts names, in `evidence`, the cross-runner `.crate` comparison `crate-reproducibility.txt` and the cross-runner artifact comparison `artifact-reproducibility.json`, both from the `reproducibility` job, and is refused when either is missing."
+      },
+      {
+        "anchor": "3-4-the-signing-record-is-published",
+        "id": "R-5",
+        "kind": "requirement",
+        "text": "Every release manifest names `allowed_signers`, byte-identical to the record `tag` verified the tag against, in `evidence`; it is therefore a release asset (R-3)."
+      },
+      {
+        "anchor": "3-5-a-crate-is-compared-before-its-upload",
+        "id": "R-6",
+        "kind": "requirement",
+        "text": "Immediately before each crate upload, `publish-crates` packages the crate from the tagged checkout with `cargo package --locked --no-verify -p <name>` and uploads nothing when the result's SHA-256 differs from the manifest's; the after-upload index check of 058 3.3.1 is unchanged."
+      },
+      {
+        "anchor": "3-6-the-toolchain-a-verifier-rebuilds-with",
+        "id": "R-7",
+        "kind": "requirement",
+        "text": "The candidate evidence records `rustc -vV` and `cargo -vV` of each packaging run in `toolchain.txt`, and a manifest is refused when its `toolchain.rustc` or `toolchain.cargo` differs from those records."
+      },
+      {
+        "anchor": "3-7-verification-documentation",
+        "id": "R-8",
+        "kind": "requirement",
+        "text": "The repository's verification documentation names the steps of 3.7, the exact toolchain to rebuild with, and what each step does and does not prove."
+      },
+      {
+        "anchor": "2-territory",
+        "id": "I-1",
+        "kind": "invariant",
+        "text": "No check of specs 021, 031, 058 or 068 is removed or weakened; each requirement here adds a check or a published file."
+      }
+    ],
+    "references": [
+      {
+        "role": "context",
+        "unit": {
+          "kind": "file",
+          "path": "docs/decisions/00-founding-decisions.md"
+        }
+      },
+      {
+        "role": "context",
+        "unit": {
+          "kind": "file",
+          "path": "README.md"
+        }
+      }
+    ],
+    "sectionDigests": {
+      "076-release-evidence-a-stranger-can-check-amends-021-031-058-and-068": "a023a4e331a0ac77c2b5e7614988d9e83c18d78df01b189dcb240b4ba1eadc84",
+      "1-purpose": "370707590610fde6db0b4dc879ebdccf4f37171a5d42ffcef671de7b0e0bddce",
+      "2-territory": "feb309f6cdb3e2bb6a73d6d1771b129dcf7320c0720f99799bd2af4fe4ac3b4d",
+      "3-1-npm-through-trusted-publishing-only": "7f268d2738c8bd9f8d74a87446830fb70312fdd32271bea8f53b07d5435d56bf",
+      "3-2-evidence-files-are-release-assets": "cb2d01a383d74c08c31637c4f3fbb9cfdba4b8f2ea8f57c66c971dfeb9692e05",
+      "3-3-the-cross-runner-result-is-bound": "b927fad6c34cdf877e10b6a6f84fd8aff61de67f39f57a047ad6786da12f6e68",
+      "3-4-the-signing-record-is-published": "c42c406d173c03141ffe2370c409ab41bfd78f20f142d4b8808ff39e58f53263",
+      "3-5-a-crate-is-compared-before-its-upload": "70de39264871b9aae58c56d2a0a66bdc71bd2c0a48a6ab890ead61a9439f7f25",
+      "3-6-the-toolchain-a-verifier-rebuilds-with": "be65fc7b8a69535b522f5f16d3461f70979ad17cbdc16df1a4e1cce0af0a20c4",
+      "3-7-verification-documentation": "a64af1108bb03549566d94ee6cbfbb7eb92c88033db5d8e4bca6b11d879cba3a",
+      "3-requirements": "a53aaebfc6b5305b39a5dc74469d0bf8fb6f8ca4f6a9d4bfe5e01c2621bea8e8",
+      "4-out-of-scope": "804ac3d1fa684575cad78673c9c1aca2f6b07d80888764f02f2e92ec406b6aab",
+      "5-observable-negative-cases": "935839f563d534025f9a437a0435e00ff44eb17c7ebfd1c649931b8420fe807d",
+      "acceptance": "500e25d7a7b7855615e66ffb7df2f10eb25fa9ff2c548435652c63a127fcb903",
+      "implementation-record": "2fb458d678d8296694983bc83cb16ac0f9fd9d8b3995adddecc5d15941edafa3",
+      "open-questions-for-the-owner": "4ed0ff91ab6316f831c2eaae89638fc816ead20a5862d9a04004777df5a2750a",
+      "verification": "8df0e13722288daa440864fdbacbc4cfcfe6f5b232e5eaa9656e40ee1b844d26"
+    },
+    "sectionHeadings": [
+      "076: Release evidence a stranger can check (amends 021, 031, 058 and 068)",
+      "1. Purpose",
+      "2. Territory",
+      "3. Requirements",
+      "3.1 npm through trusted publishing only",
+      "3.2 Evidence files are release assets",
+      "3.3 The cross-runner result is bound",
+      "3.4 The signing record is published",
+      "3.5 A crate is compared before its upload",
+      "3.6 The toolchain a verifier rebuilds with",
+      "3.7 Verification documentation",
+      "4. Out of scope",
+      "5. Observable negative cases",
+      "Acceptance",
+      "Verification",
+      "Implementation record",
+      "Open questions for the owner"
+    ],
+    "specPath": "specs/076-release-evidence-a-stranger-can-check/spec.md",
+    "status": "draft",
+    "summary": "An amendment of approved specs 021 (3.8, 3.9), 031 (3.9.3, 3.9.5, 3.9.6), 058 (3.2, 3.3, 3.4) and 068 (3.5) that closes six gaps an assessment of 2026-12-08 found between what a release run checks and what a stranger holding only public data can check. npm publication uses trusted publishing alone and the `NPM_TOKEN` fallback of A-87 is removed, with a probe that fails the run before any crate is uploaded when npm refuses the exchange; the candidate evidence files the manifest names by digest become attested release assets; the cross-runner reproducibility results are bound into the manifest and published; the tag-signing `allowed_signers` record is published with each release and the verification documentation says where else the key can be confirmed; each `.crate` is packaged again immediately before its upload and must equal the attested file, or nothing is uploaded; and the manifest's `rustc` and `cargo` identities are checked against the ones that packaged the crates, with the verification documentation telling a verifier to rebuild with them. The manifest schema stays `rustev.release-manifest/2`.\n",
+    "title": "Release evidence a stranger can check (amends 021, 031, 058 and 068)"
+  },
+  "shardHash": "5a84c34958ac84cc17cfd76cd022730dd5d07b5d40fc8600db8adf33ca332fa1",
+  "specVersion": "1.11.0"
+}
