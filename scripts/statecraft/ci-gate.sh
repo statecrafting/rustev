@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rendered by Statecraft from profile github-actions-rust revision 29.
+# Rendered by Statecraft from profile github-actions-rust revision 39.
 # The aggregate gate. It passes only when every job the TRUSTED policy names
 # as required ended the way its event requires:
 #
@@ -38,11 +38,32 @@
 # head and anything else, or absent, at the base. The gate reads both trees
 # itself; the coupling steps refuse a changed path a `draft` spec still owns.
 #
+# A move to complete needs the owner exception by the same rule (revision 38,
+# spec 133): a changed spec.md whose frontmatter implementation is `complete`
+# at the head and anything else, or absent, at the base. It applies where the
+# project's completion policy, read at the base, is `owner` (spec 085), which
+# is also what an absent member means; there the change that sets the policy
+# to `delivery` needs the exception too. Where the base says `delivery`
+# (revision 39, spec 134), a move to complete needs the exception too unless
+# the candidate has the shape of the completion commit `land open` makes
+# (spec 085 section 3.4). The gate proves the shape and not who made it: a
+# hand-made commit of the same shape passes.
+#
+# The owner exception is the owner's signed act (revision 37, spec 119).
+# Wherever a rule above requires the exception, the gate also requires an SSH
+# signature, by a key the policy at the base pins (governance.owner_signers),
+# over a statement naming this repository, the pull request and its exact
+# head. The signature is read from the pull request's comments; who posted a
+# comment is never read, only whether a signature in it verifies. A base
+# whose policy pins no signer admits no such pull request.
+#
 # Inputs, all from the environment: NEEDS_JSON (toJSON(needs)), EVENT_NAME,
 # HEAD_SHA, BASE_SHA (the pull request base, or the push's previous head),
 # HEAD_REF (the pull request head ref; empty on push). On merge_group also
 # GROUP_HEAD_REF (the queue branch, `.../pr-<n>-<sha>`), REPO and GH_TOKEN,
-# which read the recorded review through the API.
+# which read the recorded review through the API. On pull_request the pull
+# request's number is read from GITHUB_REF (refs/pull/<n>/merge), which the
+# runner sets.
 #
 # The family exit contract (revision 7): 0 passed, 1 blocked (a finding), 2
 # refused (a precondition the gate cannot judge past), 3 usage (an input is
@@ -177,9 +198,281 @@ case "$BASE_SHA" in
     ;;
 esac
 
+# Revision 38 (spec 133): the specs this candidate moves to complete, read
+# from the two trees as a ratification is, without spec-spine and without any
+# job's claim. Who completes a spec is the project's committed completion
+# policy (spec 085 section 3.2): the member project.review.completion of the
+# declaration, read at the base and never from the candidate. Only the word
+# `delivery` leaves a move to complete to delivery and the review; an absent
+# declaration or member, and any other value, is `owner`, so a base the gate
+# cannot read as `delivery` keeps the rule.
+DECLARATION=.statecraft/environment.json
+completion_policy_at() {
+  local word=""
+  if git cat-file -e "$1:${DECLARATION}" 2> /dev/null; then
+    git show "$1:${DECLARATION}" > "$work/declaration.json"
+    word="$(jq -r '.project.review.completion // "" | if type == "string" then . else "" end' "$work/declaration.json" 2> /dev/null || true)"
+  fi
+  if [ "$word" = delivery ]; then echo delivery; else echo owner; fi
+}
+implementation_at() {
+  if git cat-file -e "$1:$2" 2> /dev/null; then
+    git show "$1:$2" > "$work/implementation-spec.md"
+    awk 'NR == 1 && $0 != "---" { done = 1 } NR > 1 && $0 == "---" { done = 1 }
+      !done && NR > 1 && /^implementation:/ { sub(/^implementation:[[:space:]]*/, ""); gsub(/["\047]/, ""); sub(/[[:space:]]+$/, ""); print; done = 1 }' \
+      "$work/implementation-spec.md"
+  fi
+}
+completion=no
+completion_policy=owner
+: > "$work/completed"
+case "$BASE_SHA" in
+  "" | 0000000000000000000000000000000000000000) ;;
+  *)
+    completion_policy="$(completion_policy_at "$BASE_SHA")"
+    while IFS= read -r path; do
+      case "$path" in spec.md | */spec.md) ;; *) continue ;; esac
+      after="$(implementation_at "$HEAD_SHA" "$path")"
+      before="$(implementation_at "$BASE_SHA" "$path")"
+      if [ "$after" = complete ] && [ "$before" != complete ]; then
+        printf '%s (%s -> complete)\n' "$path" "${before:-absent}" >> "$work/completed"
+      fi
+    done < "$work/changed-all"
+    # The policy itself: under `owner`, the candidate that commits `delivery`
+    # hands every later completion to delivery, so it is the owner's too.
+    if [ "$completion_policy" = owner ] && grep -qxF "$DECLARATION" "$work/changed-all" \
+      && [ "$(completion_policy_at "$HEAD_SHA")" = delivery ]; then
+      printf '%s (project.review.completion: owner -> delivery)\n' "$DECLARATION" >> "$work/completed"
+    fi
+    if [ "$completion_policy" = owner ] && [ -s "$work/completed" ]; then
+      completion=yes
+    fi
+    ;;
+esac
+
+# Revision 39 (spec 134): under the completion policy `delivery`, the one move
+# to complete the gate asks nothing for is the completion commit `land open`
+# makes (spec 085 section 3.4), read from the commits: the head has one
+# parent, which is not the fork point; it changes one specs/<id>/spec.md, in
+# the one implementation line of its front matter, and otherwise only paths
+# under the derived directory the fork point declares; its message is land
+# open's; the spec is approved and pending or in-progress at the fork point;
+# and the commits under it move no spec's status or implementation. On a pull
+# request the body must also carry land open's Statecraft-Completion line
+# naming the head. This is a shape, not an attribution: nothing here can tell
+# a hand-made commit of this shape from a delivery's.
+derived_dir_at() {
+  local declared dir=.derived
+  if git cat-file -e "$1:spec-spine.toml" 2> /dev/null; then
+    git show "$1:spec-spine.toml" > "$work/layout.toml"
+    declared="$(awk '
+      /^[ \t]*\[/ { t = $0; gsub(/[ \t]/, "", t); sub(/#.*/, "", t); table = t; next }
+      !seen && table == "[layout]" && /^[ \t]*derived_dir[ \t]*=[ \t]*"[^"]*"[ \t]*(#.*)?$/ {
+        v = $0; sub(/^[^"]*"/, "", v); sub(/".*$/, "", v); print "=" v; seen = 1
+      }' "$work/layout.toml")"
+    if [ -n "$declared" ]; then dir="${declared#=}"; fi
+  fi
+  case "$dir" in
+    "" | /* | *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._/-]*) return 1 ;;
+  esac
+  case "/$dir/" in */../*) return 1 ;; esac
+  printf '%s\n' "${dir%/}"
+}
+# completion_commit <fork> <head>: 0 when <head> is a completion commit as
+# spec 085 section 3.4 builds one, over delivered commits that move no
+# lifecycle. Otherwise 1, and shape_why names the first thing that is not.
+completion_commit() {
+  local fork="$1" head="$2" parent extra derived path spec="" other="" id added removed
+  shape_why=""
+  read -r _ parent extra <<< "$(git rev-list --parents -n 1 "$head")"
+  if [ -z "$parent" ] || [ -n "$extra" ]; then
+    shape_why="its head does not have exactly one parent"
+    return 1
+  fi
+  if [ "$parent" = "$fork" ]; then
+    shape_why="its head is its only commit, so no delivered commit lies under it"
+    return 1
+  fi
+  if ! derived="$(derived_dir_at "$fork")"; then
+    shape_why="the derived directory the base declares in spec-spine.toml is not one the gate reads"
+    return 1
+  fi
+  git diff --no-renames --name-only "$parent" "$head" > "$work/shape-paths"
+  while IFS= read -r path; do
+    case "$path" in
+      "$derived"/*) ;;
+      specs/*/spec.md) if [ -z "$spec" ]; then spec="$path"; else other="$path"; fi ;;
+      *) other="$path" ;;
+    esac
+  done < "$work/shape-paths"
+  id="${spec#specs/}"
+  id="${id%/spec.md}"
+  case "$id" in */*) other="$spec" ;; esac
+  if [ -n "$other" ]; then
+    shape_why="its head commit changes ${other}, which is neither the one spec it completes nor under ${derived}/"
+    return 1
+  fi
+  if [ -z "$spec" ]; then
+    shape_why="its head commit changes no specs/<id>/spec.md"
+    return 1
+  fi
+  if [ "$(git log -1 --format=%B "$head")" != "statecraft: ${id} implementation complete" ]; then
+    shape_why="its head commit's message is not 'statecraft: ${id} implementation complete'"
+    return 1
+  fi
+  git diff --no-renames --numstat "$parent" "$head" -- "$spec" > "$work/shape-numstat"
+  read -r added removed _ < "$work/shape-numstat" || true
+  if [ "${added:-} ${removed:-}" = "1 1" ]; then
+    git show "$parent:$spec" > "$work/shape-before"
+    git show "$head:$spec" > "$work/shape-after"
+  else
+    : > "$work/shape-before"
+    : > "$work/shape-after"
+  fi
+  if [ "$(awk 'NR == FNR { was[FNR] = $0; next } $0 != was[FNR] { n++; ok = (was[FNR] ~ /^implementation:/ && ($0 == "implementation: complete" || $0 == "implementation: complete\r")) } END { if (n == 1 && ok) print "one" }' "$work/shape-before" "$work/shape-after")" != one ] \
+    || [ "$(awk 'NR == 1 && $0 != "---" { done = 1 } NR > 1 && $0 == "---" { done = 1 } !done && NR > 1 && /^implementation:/ { n++ } END { print n + 0 }' "$work/shape-before")" != 1 ] \
+    || [ "$(implementation_at "$parent" "$spec")" = complete ] || [ "$(implementation_at "$head" "$spec")" != complete ]; then
+    shape_why="its head commit changes more of ${spec} than the one implementation line of its front matter"
+    return 1
+  fi
+  case "$(status_at "$fork" "$spec") $(implementation_at "$fork" "$spec")" in
+    "approved pending" | "approved in-progress") ;;
+    *)
+      shape_why="${spec} is not approved and pending or in-progress where the candidate forks from the base"
+      return 1 ;;
+  esac
+  git diff --no-renames --name-only "$fork" "$parent" > "$work/shape-delivered"
+  while IFS= read -r path; do
+    case "$path" in spec.md | */spec.md) ;; *) continue ;; esac
+    if [ "$(status_at "$fork" "$path")" != "$(status_at "$parent" "$path")" ] \
+      || [ "$(implementation_at "$fork" "$path")" != "$(implementation_at "$parent" "$path")" ]; then
+      shape_why="the commits under its head change the status or implementation of ${path}"
+      return 1
+    fi
+  done < "$work/shape-delivered"
+}
+# completion_line <head>: 0 when the pull request's body, read from the
+# runner's event record and never printed, carries land open's line naming
+# <head> as the completion commit (spec 085 section 3.5).
+completion_line() {
+  local event="${GITHUB_EVENT_PATH:-}"
+  shape_why="the pull request's body carries no Statecraft-Completion line naming its head as a delivery's completion commit"
+  if [ -z "$event" ] || [ ! -f "$event" ]; then return 1; fi
+  if ! jq -r '.pull_request.body // "" | gsub("\r"; "")' "$event" > "$work/pr-body" 2> /dev/null; then return 1; fi
+  if ! grep -Eqx "Statecraft-Completion: delivery [^ ]+ commit $1" "$work/pr-body"; then return 1; fi
+  shape_why=""
+}
+delivered=no
+shape_why=""
+if [ "$completion_policy" = delivery ] && [ -s "$work/completed" ]; then
+  case "$EVENT_NAME" in
+    pull_request)
+      if completion_commit "$(git merge-base "$BASE_SHA" "$HEAD_SHA")" "$HEAD_SHA" && completion_line "$HEAD_SHA"; then
+        delivered=yes
+      else
+        completion=yes
+        say "completion: the candidate is not land open's completion commit (spec 085 section 3.4): ${shape_why}"
+      fi
+      ;;
+    merge_group)
+      # Decided below, once the record of the entry's pull request is read.
+      completion=queued ;;
+  esac
+fi
+
+# Revision 37 (spec 119): what the owner signs, and how it is found. The
+# statement is four lines, each ended by a newline:
+#
+#   statecraft reserved act v1
+#   repository: <owner>/<name>
+#   pull-request: <number>
+#   head: <the 40-character head commit>
+#
+# signed with `ssh-keygen -Y sign -n statecraft-reserved-act`. A new head is
+# another statement, so a push leaves every earlier signature verifying
+# nothing.
+SIGN_NAMESPACE=statecraft-reserved-act
+SIGNER_RE='^(ssh-ed25519|sk-ssh-ed25519@openssh\.com|ecdsa-sha2-nistp(256|384|521)|sk-ecdsa-sha2-nistp256@openssh\.com|ssh-rsa) [A-Za-z0-9+/]+={0,2}$'
+SIGNATURES_READ=100
+
+# owner_signed <pull request> <head>: 0 when a comment of the pull request
+# carries an SSH signature over the statement for that pull request and head
+# that verifies against a key the policy at the base pins; it sets
+# signed_by. Otherwise 1, and signature_why says what is missing. Comment
+# text is the candidate's side: it is written to files and given to
+# ssh-keygen, and never printed. Nothing here writes outside the work
+# directory.
+owner_signed() {
+  local pr="$1" head="$2" signer count tried i
+  signed_by=""
+  signature_why=""
+  # One line per pinned entry: a line break inside one is not two keys.
+  if ! jq -r '.parameters.ownerSigners // [] | .[] | tostring | gsub("[\r\n]"; "?")' "$work/policy.json" > "$work/signers" 2> /dev/null \
+    || [ ! -s "$work/signers" ]; then
+    signature_why="the policy at the base pins no owner signer (governance.owner_signers)"
+    return 1
+  fi
+  : > "$work/allowed-signers"
+  while IFS= read -r signer; do
+    if [[ ! "$signer" =~ $SIGNER_RE ]]; then
+      signature_why="the policy at the base pins a signer that is not a bare SSH public key"
+      return 1
+    fi
+    printf 'owner namespaces="%s" %s\n' "$SIGN_NAMESPACE" "$signer" >> "$work/allowed-signers"
+  done < "$work/signers"
+  case "$pr" in
+    "" | *[!0-9]*)
+      signature_why="the gate cannot read the pull request's number"
+      return 1 ;;
+  esac
+  if ! command -v ssh-keygen > /dev/null 2>&1; then
+    signature_why="ssh-keygen is not on this runner, so no signature can be verified"
+    return 1
+  fi
+  if ! gh api --paginate "repos/${REPO:-}/issues/${pr}/comments" --jq '.[].body' > "$work/comments" 2> /dev/null; then
+    signature_why="the comments of pull request #${pr} could not be read"
+    return 1
+  fi
+  printf 'statecraft reserved act v1\nrepository: %s\npull-request: %s\nhead: %s\n' "${REPO:-}" "$pr" "$head" > "$work/statement"
+  # Each armored block becomes one file; the awk reads every line.
+  rm -f "$work"/signature.*
+  if ! count="$(awk -v dir="$work" '
+      { sub(/\r$/, ""); sub(/^[ \t]+/, ""); sub(/[ \t]+$/, "") }
+      $0 == "-----BEGIN SSH SIGNATURE-----" { n++; out = dir "/signature." n; printf "" > out; open = 1 }
+      open { print >> out }
+      open && $0 == "-----END SSH SIGNATURE-----" { close(out); open = 0 }
+      END { print n + 0 }' "$work/comments")"; then
+    signature_why="the comments of pull request #${pr} could not be searched"
+    return 1
+  fi
+  # The newest first, and a bounded number: a signature is posted after the
+  # head it names.
+  i="$count"
+  tried=0
+  while [ "$i" -ge 1 ] && [ "$tried" -lt "$SIGNATURES_READ" ]; do
+    if ssh-keygen -Y verify -f "$work/allowed-signers" -I owner -n "$SIGN_NAMESPACE" \
+      -s "$work/signature.$i" < "$work/statement" > "$work/verified" 2> /dev/null; then
+      signed_by="$(sed -n 's/.* key \(SHA256:[A-Za-z0-9+\/]*\).*/\1/p' "$work/verified")"
+      return 0
+    fi
+    i=$((i - 1))
+    tried=$((tried + 1))
+  done
+  signature_why="its comments carry ${count} SSH signature(s) and none verifies against a pinned owner key for this head"
+  return 1
+}
+
+# What the owner runs to admit a head, printed when the signature is missing.
+# Every value is the gate's own: the repository, a number and a commit name.
+signing_help() {
+  say "owner signature: the owner signs this head and posts the signature as a comment, before approving the exception or re-running this job:"
+  say "  printf 'statecraft reserved act v1\\nrepository: %s\\npull-request: %s\\nhead: %s\\n' '${REPO:-}' '$1' '$2' | ssh-keygen -Y sign -n ${SIGN_NAMESPACE} -f OWNER_PRIVATE_KEY_FILE | gh pr comment $1 --repo '${REPO:-}' --body-file -"
+}
+
 blocked=0
 recorded=no
 post_merge=no
+exception_required=no
 block() {
   say "BLOCK: $*"
   blocked=1
@@ -300,6 +593,20 @@ while IFS=$'\t' read -r job rule; do
       fi
       rule=required
     fi
+    # Revision 38 (spec 133): under the completion policy `owner`, a move to
+    # complete is the owner's act, so the exception is required for it too.
+    if [ "$completion" = yes ] && [ "$EVENT_NAME" = pull_request ]; then
+      if [ "$result" != success ]; then
+        block "this candidate moves a spec to complete, or sets the completion policy to delivery, and the owner exception '${job}' was not approved for this run (it ended '${result}')"
+        continue
+      fi
+      rule=required
+    fi
+    # Revision 37 (spec 119): every rule above that required the exception
+    # and found it approved also requires the owner's signature, below.
+    if [ "$rule" = required ] && [ "$result" = success ]; then
+      exception_required=yes
+    fi
   fi
   case "$rule" in
     required | required-review)
@@ -388,6 +695,32 @@ if [ "$post_merge" = yes ]; then
   queue_judged
 fi
 
+# Revision 37 (spec 119): the approved exception is admitted only with the
+# owner's signature over this pull request and head. In the merge queue the
+# exception that counts is the one recorded for the entry's pull request, and
+# it ended `success` only where a rule required it, so the signature is
+# verified again there, over that pull request's own head. The adoption is
+# not asked: its base carries no policy to pin a key, and it is reported.
+if [ "$exception_required" = yes ] && [ "$trusted" = no ]; then
+  say "owner signature: not asked of the adoption; the base carries no policy, so it pins no owner signer"
+elif [ "$exception_required" = yes ]; then
+  pr_number="$(printf '%s' "${GITHUB_REF:-}" | sed -n 's|^refs/pull/\([0-9][0-9]*\)/merge$|\1|p')"
+  if owner_signed "$pr_number" "$HEAD_SHA"; then
+    say "owner signature: verified for #${pr_number} at ${HEAD_SHA} (key ${signed_by})"
+  else
+    block "this candidate needs the owner exception, and no owner signature admits #${pr_number:-?} at ${HEAD_SHA}: ${signature_why}"
+    if [ -n "$pr_number" ]; then signing_help "$pr_number" "$HEAD_SHA"; fi
+  fi
+fi
+if [ "$trusted" = yes ] && [ "$EVENT_NAME" = merge_group ] && [ "$recorded" = yes ] && [ "$recorded_exception" = success ]; then
+  if owner_signed "$pr" "$pr_head"; then
+    say "owner signature: verified for #${pr} at ${pr_head} (key ${signed_by})"
+  else
+    block "the owner exception recorded for #${pr} is admitted by no owner signature at ${pr_head}: ${signature_why}"
+    signing_help "$pr" "$pr_head"
+  fi
+fi
+
 if [ "$release_candidate" = yes ]; then
   say "release candidate: ${HEAD_REF} matches ${pattern}"
 fi
@@ -451,6 +784,114 @@ if [ "$ratification" = yes ]; then
   esac
 fi
 
+# Revision 39 (spec 134): a queue entry is one squashed commit, so the commits
+# of its pull request are not here to read. The gate asks nothing for a move
+# to complete under `delivery` only when all three hold, and otherwise
+# requires the recorded owner exception, as under `owner`:
+#   - the pull request's own ci-gate passed at its head with the exception
+#     skipped, which under this revision it does only for the shape above;
+#   - the group's two trees show one spec moved to complete, approved and
+#     pending or in-progress at the group's base, and no other spec's status
+#     or implementation changed;
+#   - the pull request's head commit, read through the API, has one parent,
+#     land open's message for that spec, and changes only that spec.md, by
+#     one line, and paths under the derived directory, and the pull request
+#     has more than that one commit.
+queued_completion() {
+  local path spec="" id derived before after
+  shape_why=""
+  if [ "$recorded_exception" != skipped ] || [ "$recorded_gate" != success ]; then
+    shape_why="the ci-gate recorded for #${pr} at ${pr_head} did not pass with the owner exception skipped (ci-gate '${recorded_gate}', exception '${recorded_exception}')"
+    return 1
+  fi
+  while IFS= read -r path; do
+    case "$path" in spec.md | */spec.md) ;; *) continue ;; esac
+    before="$(status_at "$BASE_SHA" "$path") $(implementation_at "$BASE_SHA" "$path")"
+    after="$(status_at "$HEAD_SHA" "$path") $(implementation_at "$HEAD_SHA" "$path")"
+    if [ "$before" = "$after" ]; then continue; fi
+    case "$before" in "approved pending" | "approved in-progress") ;; *) before="" ;; esac
+    if [ -n "$spec" ] || [ -z "$before" ] || [ "$after" != "approved complete" ]; then
+      shape_why="the group changes the status or implementation of ${path}, which is not one approved, unfinished spec moved to complete"
+      return 1
+    fi
+    spec="$path"
+  done < "$work/changed-all"
+  id="${spec#specs/}"
+  id="${id%/spec.md}"
+  case "$spec" in specs/*/spec.md) ;; *) id="" ;; esac
+  case "$id" in "" | */*)
+    shape_why="the group moves no specs/<id>/spec.md to complete"
+    return 1 ;;
+  esac
+  if ! derived="$(derived_dir_at "$BASE_SHA")"; then
+    shape_why="the derived directory the base declares in spec-spine.toml is not one the gate reads"
+    return 1
+  fi
+  if ! gh api "repos/${REPO:-}/commits/${pr_head}" > "$work/pr-head.json" 2> /dev/null; then
+    shape_why="the head commit ${pr_head} of #${pr} could not be read"
+    return 1
+  fi
+  if ! jq -e '(.commits // 0) >= 2' "$work/pr.json" > /dev/null 2>&1 \
+    || ! jq -e --arg m "statecraft: ${id} implementation complete" --arg s "$spec" --arg d "${derived}/" '
+      (.parents | length) == 1
+      and ((.commit.message // "") | sub("\n+$"; "")) == $m
+      and (.files | type == "array" and length < 300)
+      and all(.files[]; .filename == $s or (.filename | startswith($d)))
+      and any(.files[]; .filename == $s and .additions == 1 and .deletions == 1)' "$work/pr-head.json" > /dev/null 2>&1; then
+    shape_why="the head commit ${pr_head} of #${pr} is not land open's completion commit for ${id} over a delivered commit"
+    return 1
+  fi
+}
+if [ "$completion" = queued ]; then
+  completion=yes
+  if [ "$recorded" = no ] && recorded_review; then
+    recorded=yes
+  fi
+  if [ "$recorded" = yes ]; then
+    if queued_completion; then
+      completion=no
+      delivered=yes
+    else
+      say "completion: the queued entry is not established as land open's completion commit (spec 085 section 3.4): ${shape_why}"
+    fi
+  fi
+fi
+
+# Revision 38 (spec 133): a move to complete is named. Under the completion
+# policy `owner` it needs the owner's exception on a pull request or a queue
+# entry, as a ratification does; one approved exception, and so one signature,
+# covers a candidate that is both. Under `delivery` (revision 39, spec 134)
+# it needs the same unless it is land open's completion commit.
+if [ "$completion" = yes ]; then
+  say "completion: the completion policy at the base is ${completion_policy}, and this candidate moves a spec to complete, or sets the policy to delivery:"
+  say "$(cat "$work/completed")"
+  case "$EVENT_NAME" in
+    pull_request)
+      say "completion: the owner exception is required for this run" ;;
+    merge_group)
+      if [ "$recorded" = no ] && recorded_review; then
+        recorded=yes
+      fi
+      if [ "$recorded" = yes ]; then
+        if [ "$recorded_exception" = success ]; then
+          say "completion: admitted by the owner exception recorded for #${pr} at ${pr_head}"
+        else
+          block "the queued group moves a spec to complete, or sets the completion policy to delivery, and the owner exception recorded for #${pr} was not approved (it ended '${recorded_exception}')"
+        fi
+      fi
+      # An unread record has already blocked with its reason, as above.
+      ;;
+    *)
+      say "completion: reported on ${EVENT_NAME}; it was approved on its pull request" ;;
+  esac
+elif [ "$delivered" = yes ]; then
+  say "completion: this candidate moves a spec to complete in the shape of land open's completion commit, and the completion policy at the base is delivery (spec 085), so the gate asks no owner exception for it:"
+  say "$(cat "$work/completed")"
+elif [ -s "$work/completed" ]; then
+  say "completion: this candidate moves a spec to complete under the completion policy delivery; reported on ${EVENT_NAME}, it was judged on its pull request:"
+  say "$(cat "$work/completed")"
+fi
+
 # Revision 19 (spec 060): a blocked gate names what failed. Best effort and
 # read-only: it never changes the verdict or the exit code. Job names, step
 # names and log lines are the candidate's text, so they go only to the step
@@ -498,10 +939,12 @@ failure_summary() (
   annotations=0
   while IFS=$'\t' read -r id name step; do
     lines=""
+    # Revision 36 (spec 113): every reader of the log reads it to the end,
+    # and the annotation's first line is taken without a pipe.
     if gh api "repos/${REPO}/actions/jobs/${id}/logs" > "$work/log" 2> /dev/null; then
       lines="$(sed -e 's/\x1b\[[0-9;]*[A-Za-z]//g' -e 's/^[0-9]\{4\}-[0-9-]*T[0-9:.]*Z //' "$work/log" \
         | grep -E '##\[error\]|error\[|error:|panicked at|FAILED|not ok|BLOCK:' \
-        | cut -c1-300 | head -n 5)"
+        | cut -c1-300 | sed -n '1,5p')"
     else
       lines="(the log could not be read)"
     fi
@@ -512,7 +955,7 @@ failure_summary() (
       printf '\n'
     } >> "$work/report"
     if [ "$annotations" -lt 10 ]; then
-      first="$(printf '%s\n' "$lines" | head -n 1)"
+      first="${lines%%$'\n'*}"
       annotate "$name" "${first:-failed at step: ${step:-(none recorded)}}"
       annotations=$((annotations + 1))
     fi
