@@ -1,17 +1,16 @@
 ---
 id: "076-release-evidence-a-stranger-can-check"
-title: "Release evidence a stranger can check (amends 021, 031, 058 and 068)"
+title: "Release evidence a stranger can check (amends 021, 031 and 058)"
 status: draft
 implementation: pending
 created: "2026-12-08"
 summary: >
   An amendment of approved specs 021 (3.8, 3.9), 031 (3.9.3, 3.9.5,
-  3.9.6), 058 (3.2, 3.3, 3.4) and 068 (3.5) that closes six gaps an
+  3.9.6) and 058 (3.2, 3.3, 3.4) that closes five of six gaps an
   assessment of 2026-12-08 found between what a release run checks and
-  what a stranger holding only public data can check. npm publication
-  uses trusted publishing alone and the `NPM_TOKEN` fallback of A-87 is
-  removed, with a probe that fails the run before any crate is uploaded
-  when npm refuses the exchange; the candidate evidence files the
+  what a stranger holding only public data can check; the sixth, npm's
+  `NPM_TOKEN` fallback, stays under 068 3.5 by the owner's decision of
+  2026-12-09. The candidate evidence files the
   manifest names by digest become attested release assets; the
   cross-runner reproducibility results are bound into the manifest and
   published; the tag-signing `allowed_signers` record is published with
@@ -26,7 +25,6 @@ amends:
   - "021-packaging-and-first-release"
   - "031-public-api-and-release-family"
   - "058-one-tagged-run-releases-the-family"
-  - "068-qualification-requires-npm-provenance"
 extends:
   # The manifest, its evidence, the asset check and the pre-upload check
   # (amending), and their tests (additive within the same unit).
@@ -39,19 +37,12 @@ depends_on:
   - "021-packaging-and-first-release"
   - "031-public-api-and-release-family"
   - "058-one-tagged-run-releases-the-family"
+  # 3.1 reads 068 3.5's conditions, unchanged.
   - "068-qualification-requires-npm-provenance"
 references:
   - { unit: { kind: file, path: "docs/decisions/00-founding-decisions.md" }, role: context }
   - { unit: { kind: file, path: "README.md" }, role: context }
 obligations:
-  - id: "R-1"
-    kind: requirement
-    text: "`publish-npm` authenticates only through npm trusted publishing: no job of `release.yml` reads `secrets.NPM_TOKEN` or any other registry secret, and a refused exchange fails the job."
-    anchor: "3-1-npm-through-trusted-publishing-only"
-  - id: "R-2"
-    kind: requirement
-    text: "Before `publish-crates` uploads anything, a release run proves that npm's trusted-publishing exchange succeeds for every npm member of the release set, and fails otherwise."
-    anchor: "3-1-npm-through-trusted-publishing-only"
   - id: "R-3"
     kind: requirement
     text: "Every file a release manifest names in `evidence` is a release asset with that SHA-256, is listed in `SHA256SUMS`, and has its own Sigstore bundle; `verify-assets` fails otherwise."
@@ -78,11 +69,11 @@ obligations:
     anchor: "3-7-verification-documentation"
   - id: "I-1"
     kind: invariant
-    text: "No check of specs 021, 031, 058 or 068 is removed or weakened; each requirement here adds a check or a published file."
+    text: "No check of specs 021, 031, 058 or 068 is removed or weakened, and 068 3.5 is unchanged; each requirement here adds a check or a published file."
     anchor: "2-territory"
 ---
 
-# 076: Release evidence a stranger can check (amends 021, 031, 058 and 068)
+# 076: Release evidence a stranger can check (amends 021, 031 and 058)
 
 Draft: a proposal for the owner, and no claim about code.
 
@@ -95,7 +86,8 @@ tag using public data only, and found that the run checks more than a
 stranger can. The rebuild itself held: `cargo package --locked
 --no-verify` of `v0.8.0` on another host and architecture gave
 `d0ad6b11...20b2`, the index `cksum`, the manifest's SHA-256 and the
-attested subject. Six gaps remain:
+attested subject. Six gaps were found; this spec closes 2 to 6, and gap 1
+stays as 3.1 records:
 
 | # | Gap observed | Where |
 |---|---|---|
@@ -110,7 +102,7 @@ attested subject. Six gaps remain:
 
 This spec covers:
 
-- the `publish-npm` and `publish-crates` steps;
+- the `publish-crates` step;
 - the `manifest`, `reproducibility`, `github-release` and `verify-release` jobs of `.github/workflows/release.yml`;
 - `rustev-release`'s `manifest`, `run-manifest` and `verify-assets`;
 - `candidate.sh`;
@@ -121,12 +113,10 @@ file, a comparison or a refusal.
 
 Rules for the texts this amends:
 
-- The texts of 021, 031, 058 and 068 are not edited. Each gains a
+- The texts of 021, 031 and 058 are not edited. Each gains a
   sentence in its implementation record when the change that implements
   this spec lands, as 075 did for 010 and 042.
-- A-87's publication half is superseded only as 3.1 says. Its rule that
-  a version public without npm provenance fails the run (058 3.5.2)
-  stays.
+- A-87 and 068 3.5 are unchanged (3.1).
 
 No spec claims a workflow file as an authority unit in this corpus, so
 the `amends` edge to 058 carries the `release.yml` changes. Each such
@@ -135,32 +125,18 @@ edit.
 
 ## 3. Requirements
 
-### 3.1 npm through trusted publishing only
+### 3.1 npm publication is unchanged
 
-1. `publish-npm` publishes each tarball with `npm publish --provenance`
-   through npm trusted publishing alone. The step that writes an
-   `.npmrc` from `NPM_TOKEN`, and every `NPM_TOKEN` environment entry,
-   are removed. `release_workflow.rs` again asserts that no job reads a
-   registry secret, as 068 3.5 anticipated.
-2. When npm refuses the exchange, `npm publish` fails and so does the
-   job. Nothing retries with another credential.
-3. **Probe before any upload.** Crates are published first (layer order,
-   031 3.1). A refused exchange in `publish-npm` would therefore leave
-   every crate public and no npm package: the `partially published`
-   state of 021 3.1, on every release while npm/cli#9969 is open.
-
-   So a job `npm-probe`, gated by the `npm-publish` Environment and
-   needed by `publish-crates`, requests the job's OIDC token with
-   audience `npm:registry.npmjs.org`. It then asks npm's exchange
-   endpoint for a publish token for each npm member of the release set,
-   discarding each token unused. Any refusal fails the run before
-   anything is uploaded, naming the package and npm's answer.
-
-   The probe runs for release tags only. A candidate and a dry run
-   publish nothing and skip it, as they skip `approve`.
-4. Once this lands, the owner deletes the `NPM_TOKEN` secret of the
-   `npm-publish` Environment and revokes the token on npm. Nothing in
-   the repository reads it after this change.
+Gap 1 is not closed here. The owner decided on 2026-12-09 (open
+questions 2 and 3) to keep A-87's `NPM_TOKEN` fallback until 068 3.5's
+two conditions hold: npm/cli#9969 closed as fixed, and one release
+published through trusted publishing alone. The fallback gives up no
+provenance: `npm publish --provenance` signs with the job's OIDC token on
+either credential, and 058 3.5.2 fails a version without an attestation.
+`publish-npm` tries the exchange first, and its log shows whether the
+fallback was used, which is the signal 068 3.5 reads. No probe of npm's
+undocumented exchange endpoint gates a release. The section number is
+kept so that 3.2 to 3.7 keep theirs.
 
 ### 3.2 Evidence files are release assets
 
@@ -335,8 +311,6 @@ The section also lists what no step proves:
 
 | Case | Expected |
 |---|---|
-| npm refuses the trusted-publishing exchange for one member | `npm-probe` fails naming it; no crate or package is uploaded. |
-| A job of `release.yml` reads `secrets.NPM_TOKEN` | `release_workflow.rs` fails. |
 | An evidence file is missing from, empty in, or different in the release directory | `verify-assets` fails naming it; `github-release` creates nothing. |
 | An evidence file is not listed in `SHA256SUMS` | `verify-assets` fails. |
 | An evidence file carries a token-shaped string | The credential scan fails the `manifest` job; a runner path does not. |
@@ -347,14 +321,12 @@ The section also lists what no step proves:
 
 ## Acceptance
 
-- Each case of section 5 is shown by a test of `rustev-release`, except
-  the `npm-probe` refusal. That needs npm and a release tag; its live
-  test is the first release after this lands.
+- Each case of section 5 is shown by a test of `rustev-release`.
 - A `release.yml` dry run (`workflow_dispatch`) at the implementing
   commit passes. Its `release` artifact holds every evidence file, the
   two reproducibility reports and `allowed_signers`, named in the
   manifest and `SHA256SUMS`.
-- The first release tag after this lands is the live test of 3.1, the
+- The first release tag after this lands is the live test of the
   attestation of the new assets, `github-release`'s upload of them and
   3.5's comparison before upload. Until that run passes, implementation
   stays `in-progress`.
@@ -377,36 +349,19 @@ Planned increments, each its own pull request:
 1. `rustev-release` and `candidate.sh`: 3.2, 3.3.2, 3.4.1, 3.5 and 3.6,
    with their tests.
 2. `release.yml`: the `reproducibility` and `manifest` wiring of 3.2 and
-   3.3, and `npm-probe` with the removal of the fallback (3.1).
-   Workflow-only; needs the owner's review exception.
+   3.3. Workflow-only; needs the owner's review exception and signature.
 3. `README.md`: the verification section of 3.7.
 
-## Open questions for the owner
+## Owner decisions (2026-12-09)
 
-1. **Ratification.** This spec changes what 021, 031, 058 and 068
-   require. It takes effect only when the owner ratifies it.
-2. **The npm fallback while npm/cli#9969 is open.** The owner's rule is
-   that a version public without provenance is a failed release. The
-   fallback never published one: `--provenance` signs with the job's
-   OIDC token on either credential, and 058 3.5.2 already fails a
-   version without an attestation.
-
-   What the fallback adds is a long-lived credential. Removing it while
-   npm/cli#9969 is open means no npm package can be published until npm
-   fixes the exchange. With the probe of 3.1.3 the release then fails
-   before any crate is uploaded, instead of ending partially published.
-   Options:
-
-   - **(A) Remove now, with the probe.** No release can complete until
-     npm fixes the exchange.
-   - **(B) Remove now, without the probe.** Each release publishes its
-     crates and fails at npm.
-   - **(C) Keep the fallback until 068 3.5's conditions hold.**
-
-   Recommended: (A), if the owner's rule is meant to cover credentials
-   as well as provenance. Otherwise (C).
-3. **Probe endpoint.** The probe relies on npm's token-exchange endpoint
-   (`POST /-/npm/v1/oidc/token/exchange/package/<name>`), which npm's
-   CLI uses and npm does not document as a stable API. If the owner
-   prefers not to depend on it, 3.1.3 can be dropped, accepting option
-   (B)'s consequence.
+1. **Ratification.** This spec changes what 021, 031 and 058 require. It
+   takes effect only when the owner ratifies it.
+2. **The npm fallback while npm/cli#9969 is open: option (C).** The
+   fallback stays until 068 3.5's two conditions hold (3.1). Removing it
+   now would stop every release on npm's timeline; removing it without a
+   probe would leave each release partially published. The owner asked
+   that the token be confirmed granular, publish-only, scoped to the
+   `@rustev` packages and expiring; that is checked outside this spec.
+3. **Probe endpoint: no.** The probe existed only to make removal safe.
+   A release gate does not depend on an endpoint npm does not document
+   as stable. The probe and its pull request (#621) are withdrawn.

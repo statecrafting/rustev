@@ -3,8 +3,7 @@
     "amends": [
       "021-packaging-and-first-release",
       "031-public-api-and-release-family",
-      "058-one-tagged-run-releases-the-family",
-      "068-qualification-requires-npm-provenance"
+      "058-one-tagged-run-releases-the-family"
     ],
     "dependsOn": [
       "021-packaging-and-first-release",
@@ -97,5 +96,5 @@
     "specStatus": "draft"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "5a84c34958ac84cc17cfd76cd022730dd5d07b5d40fc8600db8adf33ca332fa1"
+  "shardHash": "788f83bf97a081261006e7ccceaaae2dec26bf01858cdd40e93374b10c8c3ba8"
 }
