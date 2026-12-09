@@ -494,3 +494,10 @@ non-UTF-8 error message), all in `serde_json` and fixed in 1.0.157, made the
 moves `serde_json` from 1.0.151 to 1.0.157, its one copy in the tree. No
 manifest and no `deny.toml` entry changes: the advisories are fixed, not
 accepted.
+
+## Supply-chain record (2026-12-09)
+
+`serde`, `serde_core` and `serde_derive` 1.0.229 were yanked, which made the
+`supply-chain` job fail on every pull request (seen on #624). The lockfile
+moves all three to 1.0.230, the next release. No manifest and no `deny.toml`
+entry changes.

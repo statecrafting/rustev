@@ -43,7 +43,7 @@
     "id": "001-boundaries-and-authority",
     "implementation": "complete",
     "sectionDigests": {
-      "001-ecosystem-boundaries-proposals-versus-authority-and-product-principles": "b71b4d316d694b4ec91d5a8da016984b64d0f11642ffa8f79c9988f7759fc560",
+      "001-ecosystem-boundaries-proposals-versus-authority-and-product-principles": "41c8f4f86ed619ba94c8c71163eb882933f77a4c96df37693ba2976765fff120",
       "1-purpose": "23d9fbfd79c7d53855467fa3936d5b3587d0827055ec39dc204addca739a071f",
       "2-territory": "c011c575f7bd83c135b1913052b322c24e052219daaba432722e5187a695a5c7",
       "3-1-responsibilities": "9239843abb6815deae05a2316acdf2bccb66d4c1a40ba6272b5163b0714aaa28",
@@ -65,7 +65,8 @@
       "supply-chain-advisory-record-2026-11-09": "2059cbd8380ba3e5f78d41c51bdc01b57ba0d936ab164ba847e5c1c2c350c3cd",
       "supply-chain-advisory-record-2026-11-24": "3d351d2f57a2a16729b8144a900586514839449e8f9f60f5d05314640b2b82a9",
       "supply-chain-advisory-record-2026-12-01": "4252619edfd0cbb62678dd9bf16e94a54c54bc9c850ea7bc52f5c590a4825daa",
-      "supply-chain-advisory-record-2026-12-08": "149e6ee3cc0b4fda7d1eba80ce2c6a6ed5556695d28e84390be93970b3e612aa",
+      "supply-chain-advisory-record-2026-12-08": "63ccec649017e42bbc4e102f6970d246959d6af70dd27f2e39a08691eda4e804",
+      "supply-chain-record-2026-12-09": "e1b909b18a6514fdaf9659144f8534fce760f1026f6f61210aba94365f4590b0",
       "supply-chain-yank-record-2026-12-03": "b0d002bcdfd8f288397422d37f682b2df00c1081bcd0b46ef9061219e788bfb5",
       "verification": "e7c72eb6207c95ccc8e643cad92aa8d980aad37cfa4195b7cc4c06e41bc33bbe"
     },
@@ -94,13 +95,14 @@
       "Supply-chain advisory record (2026-11-24)",
       "Supply-chain advisory record (2026-12-01)",
       "Supply-chain yank record (2026-12-03)",
-      "Supply-chain advisory record (2026-12-08)"
+      "Supply-chain advisory record (2026-12-08)",
+      "Supply-chain record (2026-12-09)"
     ],
     "specPath": "specs/001-boundaries-and-authority/spec.md",
     "status": "approved",
     "summary": "What Rustev owns and refuses to own within the ecosystem (spec-spine, Aicortex, Rahi, statecraft-cli, applications), the rule that Rustev produces proposals and never grants, the provenance classes of Rustev outputs, the dependency layout that keeps contracts transport-neutral and the core free of integrations, and the product principles that are the constitution's principles VI onward. Owns the workspace manifest, the Makefile and the boundary check that enforces the dependency rules.\n",
     "title": "Ecosystem boundaries, proposals versus authority, and product principles"
   },
-  "shardHash": "5977acfaaf75a0ee7a18d70d9d35f5fac0558f9a389f99d71f4851250bcc6542",
+  "shardHash": "0770db82f9e5e980ae1e4514d2b5ed1c8138aa75280a0cf1b6e41a6e01587d0e",
   "specVersion": "1.11.0"
 }
