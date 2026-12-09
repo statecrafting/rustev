@@ -1,0 +1,94 @@
+{
+  "record": {
+    "amends": [
+      "010-integrations",
+      "042-decision-service-and-remote-seams",
+      "060-the-service-image-in-the-release"
+    ],
+    "created": "2026-12-09",
+    "dependsOn": [
+      "010-integrations",
+      "042-decision-service-and-remote-seams",
+      "060-the-service-image-in-the-release"
+    ],
+    "extends": [
+      {
+        "nature": "amending",
+        "spec": "010-integrations",
+        "unit": {
+          "kind": "directory",
+          "path": "integrations/rustev-serve/"
+        }
+      },
+      {
+        "nature": "amending",
+        "spec": "031-public-api-and-release-family",
+        "unit": {
+          "kind": "directory",
+          "path": "tools/rustev-release/"
+        }
+      }
+    ],
+    "id": "077-service-image-base-without-openssl",
+    "implementation": "pending",
+    "obligations": [
+      {
+        "anchor": "3-1-the-base",
+        "id": "R-1",
+        "kind": "requirement",
+        "text": "The image's runtime base holds no OpenSSL, compiler runtime or compression library the binary does not load, and the binary's dynamic needs are met by the base or are none."
+      },
+      {
+        "anchor": "3-2-the-exceptions",
+        "id": "R-2",
+        "kind": "requirement",
+        "text": "Every image exception the new base no longer matches is removed in the same change, so the image scan passes with no unused exception."
+      },
+      {
+        "anchor": "3-2-the-exceptions",
+        "id": "I-1",
+        "kind": "invariant",
+        "text": "No check of 042 or 060 is removed or weakened: the image is still scanned, built twice and compared, and every remaining finding needs an unexpired owner exception."
+      }
+    ],
+    "references": [
+      {
+        "role": "context",
+        "unit": {
+          "kind": "file",
+          "path": "docs/decisions/00-founding-decisions.md"
+        }
+      }
+    ],
+    "sectionDigests": {
+      "077-the-service-image-s-base-carries-no-openssl-amends-010-042-and-060": "4bddd724ae74e4daa429a79f3d74e6863d2e4d61dc746b662bb02961e16bedb6",
+      "1-purpose": "f89454a59f0310929f20a5b60a4d31bf9355cc62caa3707133edf0e46bdd97ee",
+      "2-measurements-2026-12-09-grype-0-120-1-linux-amd64-linux-arm64-gave-the-same-counts": "1eb752a2fe6ed6b4fb1920a62366eba356720c6c26c17991f797ac41634bc78f",
+      "3-1-the-base": "ab07f29fecd25c6601a6d254e0510a75ddb463558e5ade7bb4c60ac302f40369",
+      "3-2-the-exceptions": "dc216d9c65211ab48f3954b8c9686cda611733483f73da41af708cd5083b88bc",
+      "3-requirements-for-the-chosen-variant": "84bc32638e780c524ad6445fd4da724059337b7b107086280dabdd73d5ce6dd8",
+      "4-out-of-scope": "1776f6568ed0f707d8dc647958934c498363ed207574e7028604a0585d1c3360",
+      "5-observable-negative-cases": "3dcb1898baac2489b8fb6bcdfbf465d60e612173fad2095c43a6b170f6c35ed6",
+      "acceptance": "bcadb8ada0cad7df94f6965a1183e6828ad800eb5e5e35a103bebdf41f6ad047",
+      "open-questions-for-the-owner": "1ec13590b735443f4222294a14dc74713c104b449b0478547f1bbb5ad5ecb2ed"
+    },
+    "sectionHeadings": [
+      "077: The service image's base carries no OpenSSL (amends 010, 042 and 060)",
+      "1. Purpose",
+      "2. Measurements (2026-12-09, grype 0.120.1, `linux/amd64`; `linux/arm64` gave the same counts)",
+      "3. Requirements (for the chosen variant)",
+      "3.1 The base",
+      "3.2 The exceptions",
+      "4. Out of scope",
+      "5. Observable negative cases",
+      "Acceptance",
+      "Open questions for the owner"
+    ],
+    "specPath": "specs/077-service-image-base-without-openssl/spec.md",
+    "status": "draft",
+    "summary": "A proposal to move the `rustev-serve` image off `distroless/cc-debian13`, whose OpenSSL, compiler runtime and compression libraries the binary never loads but whose findings make up most of the 73 image exceptions spec 060 3.2 now carries, to a base that holds only what the binary needs. Measured on 2026-12-09 with grype 0.120.1: a static musl build on `distroless/static-debian13` has no finding at all, so every exception is removed; a glibc build on `distroless/base-nossl-debian13` keeps 10 `libc6` findings. The owner chooses the variant before anything is built.\n",
+    "title": "The service image's base carries no OpenSSL (amends 010, 042 and 060)"
+  },
+  "shardHash": "bc589deec9c54aafd237299ad2f9086156a34c4e03c39c69184daf64f55c1d4e",
+  "specVersion": "1.11.0"
+}
