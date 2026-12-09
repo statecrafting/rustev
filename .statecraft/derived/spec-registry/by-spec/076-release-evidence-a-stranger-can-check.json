@@ -102,7 +102,7 @@
       }
     ],
     "sectionDigests": {
-      "076-release-evidence-a-stranger-can-check-amends-021-031-and-058": "4ddfec8387222457cbd124b861f4546596872c6b7c56c731a77930ab91cf7f7f",
+      "076-release-evidence-a-stranger-can-check-amends-021-031-and-058": "960b64bd01109a8f52a768d7e285d536989442b6f28d59bd9939f48e05cd0316",
       "1-purpose": "b3b48ae92b7a12b53a9ead35037f7da12c83fef149d53a821635836a44bb9d6a",
       "2-territory": "e2155507bb10af7815a1bb4504f867d6cf932b12d9c705411ea0f2c3e75aedc9",
       "3-1-npm-publication-is-unchanged": "f1b784f7a73fa68f8b39dfad09636c0f2d253993657101386209584f396e7f1f",
@@ -140,10 +140,10 @@
       "Owner decisions (2026-12-09)"
     ],
     "specPath": "specs/076-release-evidence-a-stranger-can-check/spec.md",
-    "status": "draft",
+    "status": "approved",
     "summary": "An amendment of approved specs 021 (3.8, 3.9), 031 (3.9.3, 3.9.5, 3.9.6) and 058 (3.2, 3.3, 3.4) that closes five of six gaps an assessment of 2026-12-08 found between what a release run checks and what a stranger holding only public data can check; the sixth, npm's `NPM_TOKEN` fallback, stays under 068 3.5 by the owner's decision of 2026-12-09. The candidate evidence files the manifest names by digest become attested release assets; the cross-runner reproducibility results are bound into the manifest and published; the tag-signing `allowed_signers` record is published with each release and the verification documentation says where else the key can be confirmed; each `.crate` is packaged again immediately before its upload and must equal the attested file, or nothing is uploaded; and the manifest's `rustc` and `cargo` identities are checked against the ones that packaged the crates, with the verification documentation telling a verifier to rebuild with them. The manifest schema stays `rustev.release-manifest/2`.\n",
     "title": "Release evidence a stranger can check (amends 021, 031 and 058)"
   },
-  "shardHash": "788f83bf97a081261006e7ccceaaae2dec26bf01858cdd40e93374b10c8c3ba8",
+  "shardHash": "174dddbf193745f236398d8bbfe4607ba35107b836a291a41d7fce6104c39c92",
   "specVersion": "1.11.0"
 }

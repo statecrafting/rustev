@@ -1,7 +1,7 @@
 ---
 id: "076-release-evidence-a-stranger-can-check"
 title: "Release evidence a stranger can check (amends 021, 031 and 058)"
-status: draft
+status: approved
 implementation: pending
 created: "2026-12-08"
 summary: >
@@ -75,7 +75,7 @@ obligations:
 
 # 076: Release evidence a stranger can check (amends 021, 031 and 058)
 
-Draft: a proposal for the owner, and no claim about code.
+Approved by the owner on 2026-12-09.
 
 ## 1. Purpose
 
