@@ -367,6 +367,17 @@ requires each with its digest and bundle (3.2.1). `candidate.sh` writes
 rows. Not yet wired into `release.yml` (increment 2), so no run has
 produced these assets.
 
+2026-12-08, increment 2 (`release.yml`, 3.2 and 3.3). `reproducibility`
+writes the cross-runner `.crate` comparison to
+`crate-reproducibility.txt` (printed, and failing the job on any
+difference as before) and uploads it beside
+`artifact-reproducibility.json` in the `artifact-reproducibility`
+artifact, whatever the result. `manifest` downloads that artifact into
+its evidence directory and copies every file the manifest names in
+`evidence` into the release directory, which the existing step attests
+file by file. Workflow-only; needs increment 1's `rustev-release` to
+write and check the new evidence.
+
 ## Owner decisions (2026-12-09)
 
 1. **Ratification.** This spec changes what 021, 031 and 058 require. It
