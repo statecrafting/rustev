@@ -377,6 +377,44 @@ fn a_crate_packaged_differently_from_the_attested_file_is_never_uploaded() {
     assert_eq!(r.entries[0].name, "a");
 }
 
+// 076 3.5: the file compared before an upload is the one `cargo package`
+// writes for the crate and version; a release set naming a path, `..` or
+// another file is refused before anything is removed or read.
+#[test]
+fn the_packaged_file_is_derived_from_name_and_version_and_nothing_else() {
+    let mut it = item("crate", "rustev-core");
+    it.file = "rustev-core-0.9.0.crate".into();
+    assert_eq!(
+        tagged::packaged_file(&it, "0.9.0").unwrap(),
+        "rustev-core-0.9.0.crate"
+    );
+    for file in [
+        "/home/runner/.cargo/credentials.toml",
+        "../../credentials.toml",
+        "rustev-core-0.8.0.crate",
+        "sub/rustev-core-0.9.0.crate",
+    ] {
+        it.file = file.into();
+        let err = tagged::packaged_file(&it, "0.9.0").unwrap_err();
+        assert!(
+            err.contains("076 3.5") && err.contains("not rustev-core-0.9.0.crate"),
+            "{err}"
+        );
+    }
+    for (name, version) in [
+        ("../x", "0.9.0"),
+        ("x", "../0.9.0"),
+        ("", "0.9.0"),
+        ("x/y", "1"),
+    ] {
+        let mut it = item("crate", "x");
+        it.name = name.into();
+        it.file = format!("{name}-{version}.crate");
+        let err = tagged::packaged_file(&it, version).unwrap_err();
+        assert!(err.contains("not a plain crate name and version"), "{err}");
+    }
+}
+
 #[test]
 fn present_and_equal_is_skipped_without_an_upload() {
     for kind in ["crate", "npm"] {

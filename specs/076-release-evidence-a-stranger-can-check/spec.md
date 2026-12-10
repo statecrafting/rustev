@@ -377,7 +377,9 @@ npm uploads the run's tarball itself and compares nothing. Measured at
 `v0.8.0` with every sibling resolved from crates.io: `rustev-core` and
 the facade `rustev`, each packaged alone, give their published SHA-256,
 so the condition the check runs under at upload time reproduces the
-attested bytes. `target_directory` moved from `main.rs` to the library,
+attested bytes. The file compared is `<name>-<version>.crate`
+(`packaged_file`), and a release set naming any other file is refused
+before anything is removed or read. `target_directory` moved from `main.rs` to the library,
 unchanged. Tests: `tests/tagged.rs`. No release has run it.
 
 2026-12-08, increment 2 (`release.yml`, 3.2 and 3.3). `reproducibility`

@@ -451,10 +451,37 @@ pub fn packaged_matches(item: &Item, bytes: &[u8]) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!(
-            "{} packaged now has SHA-256 {got}, the run's attested file {}",
+            "{} packaged now has SHA-256 {got}; the run's attested file has SHA-256 {}",
             item.file, item.sha256
         ))
     }
+}
+
+/// 076 3.5: the file `cargo package -p <name>` writes for `version`, which
+/// the release set must name. A name or file that is anything else (a path,
+/// `..`, another version) is refused, so the comparison never removes or
+/// reads a file outside `<target>/package`.
+pub fn packaged_file(item: &Item, version: &str) -> Result<String, String> {
+    let plain = |s: &str| {
+        !s.is_empty()
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '+'))
+            && !s.starts_with('.')
+    };
+    if !plain(&item.name) || !plain(version) {
+        return Err(format!(
+            "076 3.5: crate {:?}@{version:?} is not a plain crate name and version",
+            item.name
+        ));
+    }
+    let expected = format!("{}-{version}.crate", item.name);
+    if item.file != expected {
+        return Err(format!(
+            "076 3.5: crate {}@{version} names file {:?}, not {expected}",
+            item.name, item.file
+        ));
+    }
+    Ok(expected)
 }
 
 /// crates.io: the sparse index, and `cargo publish --locked` from the
@@ -471,11 +498,11 @@ impl Publisher for Cargo {
     /// checkout, and compare it with the run's attested `.crate`.
     /// `--no-verify` skips only the build, which does not change the bytes;
     /// `cargo publish` still verifies before its upload.
-    fn check_before_upload(&mut self, item: &Item, _: &str) -> Result<(), String> {
+    fn check_before_upload(&mut self, item: &Item, version: &str) -> Result<(), String> {
         let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
         let packaged = PathBuf::from(crate::target_directory()?)
             .join("package")
-            .join(&item.file);
+            .join(packaged_file(item, version)?);
         // A file left by an earlier packaging must not answer for this one.
         match std::fs::remove_file(&packaged) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
