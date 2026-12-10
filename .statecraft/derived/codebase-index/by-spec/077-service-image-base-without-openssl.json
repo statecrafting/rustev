@@ -1,0 +1,71 @@
+{
+  "mapping": {
+    "amends": [
+      "010-integrations",
+      "031-public-api-and-release-family",
+      "042-decision-service-and-remote-seams",
+      "060-the-service-image-in-the-release"
+    ],
+    "dependsOn": [
+      "010-integrations",
+      "031-public-api-and-release-family",
+      "042-decision-service-and-remote-seams",
+      "060-the-service-image-in-the-release"
+    ],
+    "implementingPaths": [
+      {
+        "path": "integrations/rustev-serve/",
+        "source": "spec-edge"
+      },
+      {
+        "path": "tools/rustev-release/",
+        "source": "spec-edge"
+      }
+    ],
+    "resolvedUnits": [
+      {
+        "locations": [
+          {
+            "file": "integrations/rustev-serve/"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "directory",
+          "path": "integrations/rustev-serve/"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "tools/rustev-release/"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "directory",
+          "path": "tools/rustev-release/"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "docs/decisions/00-founding-decisions.md"
+          }
+        ],
+        "ownership": false,
+        "sourceField": "references",
+        "unit": {
+          "kind": "file",
+          "path": "docs/decisions/00-founding-decisions.md"
+        }
+      }
+    ],
+    "specId": "077-service-image-base-without-openssl",
+    "specStatus": "draft"
+  },
+  "schemaVersion": "1.3.0",
+  "shardHash": "e350c7754bfb9ec7bdb01967120bde91344a246fd47c42e3e6307398182f88be"
+}
