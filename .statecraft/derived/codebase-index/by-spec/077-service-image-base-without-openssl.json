@@ -2,11 +2,13 @@
   "mapping": {
     "amends": [
       "010-integrations",
+      "031-public-api-and-release-family",
       "042-decision-service-and-remote-seams",
       "060-the-service-image-in-the-release"
     ],
     "dependsOn": [
       "010-integrations",
+      "031-public-api-and-release-family",
       "042-decision-service-and-remote-seams",
       "060-the-service-image-in-the-release"
     ],
@@ -65,5 +67,5 @@
     "specStatus": "draft"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "bc589deec9c54aafd237299ad2f9086156a34c4e03c39c69184daf64f55c1d4e"
+  "shardHash": "54fb4ef5bc9bb3a824eb7d3b17e7efa24d03035a471e62a5906a84bcabf465a9"
 }

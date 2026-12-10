@@ -1,6 +1,6 @@
 ---
 id: "077-service-image-base-without-openssl"
-title: "The service image's base carries no OpenSSL (amends 010, 042 and 060)"
+title: "The service image's base carries no OpenSSL (amends 010, 031, 042 and 060)"
 status: draft
 implementation: pending
 created: "2026-12-09"
@@ -15,6 +15,7 @@ summary: >
   findings. The owner chooses the variant before anything is built.
 amends:
   - "010-integrations"
+  - "031-public-api-and-release-family"
   - "042-decision-service-and-remote-seams"
   - "060-the-service-image-in-the-release"
 extends:
@@ -24,6 +25,7 @@ extends:
   - { spec: "031-public-api-and-release-family", unit: { kind: directory, path: "tools/rustev-release/" }, nature: amending }
 depends_on:
   - "010-integrations"
+  - "031-public-api-and-release-family"
   - "042-decision-service-and-remote-seams"
   - "060-the-service-image-in-the-release"
 references:
@@ -43,10 +45,11 @@ obligations:
     anchor: "3-2-the-exceptions"
 ---
 
-# 077: The service image's base carries no OpenSSL (amends 010, 042 and 060)
+# 077: The service image's base carries no OpenSSL (amends 010, 031, 042 and 060)
 
-Draft: a proposal for the owner, and no claim about code. Nothing here is
-built until the owner chooses a variant (open question 1) and ratifies it.
+Draft: a proposal for the owner, and no claim about code. The owner chose
+variant (S) on 2026-12-10 (decision 1); nothing is built until the
+measurement of decision 2 is recorded and the owner ratifies the spec.
 
 ## 1. Purpose
 
@@ -120,7 +123,19 @@ gcc-14-base 7, libgcc-s1 7, libgomp1 7, libstdc++6 7, zlib1g 2, libzstd1 1.
   compare equal; `image checks` passes with the reduced exceptions file.
 - `make gate` passes.
 
-## Open questions for the owner
+## Owner decisions (2026-12-10)
+
+1. **Variant: (S), static musl on `static-debian13`.** Sections 3 to 5
+   apply to it; (G) and (D) are not pursued.
+2. **The acceptable difference: 10 percent, measured before
+   ratification.** Under the same load on the same host, the static musl
+   service's throughput and its p99 latency are each within 10 percent of
+   the glibc service built from the same commit. If musl's allocator
+   misses the bound, the musl target uses mimalloc as its global allocator
+   and the measurement is repeated. The result is recorded here before
+   the owner ratifies.
+
+The question as it was put:
 
 1. **Variant.** (S) static musl on `static-debian13`: no findings, no
    exceptions, a musl build of the service (allocator and performance to
