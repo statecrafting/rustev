@@ -190,7 +190,9 @@ pub fn build(set: &ReleaseSet, crates: &Path, inputs: Inputs) -> Result<ReleaseM
     })
 }
 
-/// `SHA256SUMS`: one `<sha256>  <file>` line per archive, in upload order.
+/// `SHA256SUMS`: one `<sha256>  <file>` line per archive, in upload order,
+/// then per artifact, then per evidence file that is not already one of
+/// those, in name order (spec 076 3.2.3).
 pub fn sha256sums(m: &ReleaseManifest) -> String {
     m.packages
         .iter()
@@ -200,7 +202,109 @@ pub fn sha256sums(m: &ReleaseManifest) -> String {
                 .iter()
                 .map(|a| format!("{}  {}\n", a.sha256, a.name)),
         )
+        .chain(
+            evidence_only(m)
+                .into_iter()
+                .map(|(name, digest)| format!("{digest}  {name}\n")),
+        )
         .collect()
+}
+
+/// The candidate evidence files a manifest names by digest (021 3.8). A
+/// candidate's manifest names none (053 3.2.3). Spec 076 adds the
+/// toolchain record (3.6) and the signing record (3.4), and, for a manifest
+/// written from a run's artifacts, the two cross-runner comparisons of the
+/// `reproducibility` job (3.3.2). The crate SBOMs and the changelog are
+/// named beside these by the caller (031 3.9.1, 3.10).
+pub fn required_evidence(candidate: bool, run_artifacts: bool) -> Vec<&'static str> {
+    if candidate {
+        return Vec::new();
+    }
+    let mut names = vec![
+        "compare.txt",
+        "archives.json",
+        "unpacked.txt",
+        "deny.txt",
+        "exceptions.txt",
+        "dependencies.json",
+        "toolchain.txt",
+        "allowed_signers",
+    ];
+    if run_artifacts {
+        names.extend(["crate-reproducibility.txt", "artifact-reproducibility.json"]);
+    }
+    names
+}
+
+/// The evidence files the manifest names that are neither a `.crate` nor an
+/// artifact, in name order: what spec 076 3.2 adds to a release's assets.
+pub fn evidence_only(m: &ReleaseManifest) -> Vec<(&str, &str)> {
+    m.evidence
+        .iter()
+        .filter(|(name, _)| {
+            !m.packages.iter().any(|p| &p.crate_file == *name)
+                && !m.artifacts.iter().any(|a| &a.name == *name)
+        })
+        .map(|(n, d)| (n.as_str(), d.as_str()))
+        .collect()
+}
+
+/// Spec 076 3.2.4: an evidence file is published, so it may hold no
+/// credential. The credential rules of the archive scan apply; its
+/// local-path rule does not, because a run's logs name runner paths.
+pub fn evidence_credentials(name: &str, bytes: &[u8]) -> Vec<String> {
+    crate::archive::scan(bytes)
+        .into_iter()
+        .filter(|f| f.rule != "local-path")
+        .map(|f| {
+            format!(
+                "076 3.2.4: {name} holds a {} at byte {}; nothing is published",
+                f.rule, f.offset
+            )
+        })
+        .collect()
+}
+
+/// Spec 076 3.6: `toolchain.txt` holds, for each packaging run `a` and
+/// `b`, a `run <name>` line followed by `rustc -vV` and `cargo -vV`. Every
+/// run's first `rustc` and `cargo` lines must equal the manifest's.
+pub fn toolchain_problems(text: &str, rustc: &str, cargo: &str) -> Vec<String> {
+    let mut runs: BTreeMap<&str, (Option<&str>, Option<&str>)> = BTreeMap::new();
+    let mut current = None;
+    for line in text.lines() {
+        if let Some(run) = line.strip_prefix("run ") {
+            current = Some(run.trim());
+            runs.entry(run.trim()).or_default();
+        } else if let Some(run) = current {
+            let entry = runs.entry(run).or_default();
+            if line.starts_with("rustc ") && entry.0.is_none() {
+                entry.0 = Some(line);
+            } else if line.starts_with("cargo ") && entry.1.is_none() {
+                entry.1 = Some(line);
+            }
+        }
+    }
+    let mut problems = Vec::new();
+    for run in ["a", "b"] {
+        match runs.get(run) {
+            None => problems.push(format!("076 3.6: toolchain.txt records no run {run}")),
+            Some((r, c)) => {
+                if *r != Some(rustc) {
+                    problems.push(format!(
+                        "076 3.6: run {run} packaged with {:?}, the manifest records {rustc:?}",
+                        r.unwrap_or("no rustc")
+                    ));
+                }
+                if *c != Some(cargo) {
+                    problems.push(format!(
+                        "076 3.6: run {run} packaged with {:?}, the manifest records {cargo:?}",
+                        c.unwrap_or("no cargo")
+                    ));
+                }
+            }
+        }
+    }
+    problems
 }
 
 pub(crate) fn git(repo: &Path, args: &[&str], allowed_signers: &Path) -> Result<String, String> {

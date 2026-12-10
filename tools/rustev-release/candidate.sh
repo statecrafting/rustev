@@ -99,6 +99,9 @@ for run in a b; do
       exit 1
     fi
     git ls-files -z | xargs -0 touch -h -d "$stamp"
+    # Spec 076 3.6: the toolchain this run packages with, as this
+    # worktree's rustup resolves it; the manifest must name the same.
+    { printf 'run %s\n' "$run"; rustc -vV; cargo -vV; } >>"$out/toolchain.txt"
     flags=""
     for p in $packages; do flags="$flags -p $p"; done
     # shellcheck disable=SC2086

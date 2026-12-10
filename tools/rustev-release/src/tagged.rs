@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::archive::sha256_hex;
 use crate::lifecycle::{Event, Lifecycle, Lookup, State, redact};
-use crate::manifest::{ReleaseManifest, sha256sums};
+use crate::manifest::{ReleaseManifest, evidence_only, sha256sums};
 use crate::prerelease::{Assets, Outcome, Releases};
 
 pub const RECORD_SCHEMA: &str = "rustev.publication-record/1";
@@ -481,6 +481,8 @@ fn attested(m: &ReleaseManifest) -> Vec<String> {
         .iter()
         .map(|p| p.crate_file.clone())
         .chain(m.artifacts.iter().map(|a| a.name.clone()))
+        // Spec 076 3.2.1: every evidence file is attested like the rest.
+        .chain(evidence_only(m).into_iter().map(|(n, _)| n.to_string()))
         .chain(["release-manifest.json".into(), "SHA256SUMS".into()])
         .collect()
 }
@@ -519,6 +521,11 @@ pub fn verify_assets(m: &ReleaseManifest, dir: &Path) -> Result<Assets, Vec<Stri
             take(format!("{}.sha256", a.name), None, &mut problems);
         }
     }
+    // Spec 076 3.2.1: each evidence file that is not already an artifact
+    // is an asset too; its digest is compared below.
+    for (name, _) in evidence_only(m) {
+        take(name.to_string(), None, &mut problems);
+    }
     take("release-manifest.json".into(), None, &mut problems);
     take("SHA256SUMS".into(), None, &mut problems);
     for name in attested(m) {
@@ -539,6 +546,13 @@ pub fn verify_assets(m: &ReleaseManifest, dir: &Path) -> Result<Assets, Vec<Stri
         .is_some_and(|b| *b != sha256sums(m).into_bytes())
     {
         problems.push("058 3.4.1: SHA256SUMS does not list exactly the manifest's files".into());
+    }
+    for (name, digest) in &m.evidence {
+        if assets.get(name).is_some_and(|b| sha256_hex(b) != *digest) {
+            problems.push(format!(
+                "076 3.2.1: {name} differs from the manifest's evidence digest"
+            ));
+        }
     }
     for a in m.artifacts.iter().filter(|a| a.kind == "binary") {
         let want = format!("{}  {}\n", a.sha256, a.name);

@@ -438,6 +438,25 @@ fn registry_wait_bounds_follow_3_3() {
 
 // The manifest from a run's artifacts (3.2.4) and the release ---------------
 
+/// Spec 076: the evidence files a run's manifest names, written into `dir`,
+/// with their digests. `changelog.md` is also an artifact (031 3.10).
+fn evidence(dir: &Path) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for name in manifest::required_evidence(false, true)
+        .into_iter()
+        .chain(["changelog.md"])
+    {
+        let bytes = match name {
+            "allowed_signers" => manifest::ALLOWED_SIGNERS.as_bytes().to_vec(),
+            "changelog.md" => b"release notes".to_vec(),
+            other => format!("{other} of the run\n").into_bytes(),
+        };
+        write(&dir.join(name), &bytes);
+        out.insert(name.to_string(), sha256_hex(&bytes));
+    }
+    out
+}
+
 /// A run's manifest at 0.3.0 built from its evidence and artifacts, staged
 /// with every bundle and a publication record into a release directory.
 fn release() -> (Scratch, ReleaseManifest, PathBuf) {
@@ -485,7 +504,7 @@ fn release() -> (Scratch, ReleaseManifest, PathBuf) {
             audit: "fixture".into(),
         },
         source_date_epoch: 0,
-        evidence: BTreeMap::new(),
+        evidence: evidence(&dir),
         limitations: vec![],
     };
     let mut m = manifest::build(&set, &dir, inputs).unwrap();
@@ -500,6 +519,9 @@ fn release() -> (Scratch, ReleaseManifest, PathBuf) {
     }
     for a in &m.artifacts {
         write(&dir.join(format!("{}.intoto.jsonl", a.name)), b"{}");
+    }
+    for (n, _) in manifest::evidence_only(&m) {
+        write(&dir.join(format!("{n}.intoto.jsonl")), b"{}");
     }
     for n in ["release-manifest.json", "SHA256SUMS"] {
         write(&dir.join(format!("{n}.intoto.jsonl")), b"{}");
@@ -541,7 +563,12 @@ fn the_run_manifest_names_the_tag_object_and_lists_every_artifact() {
     ReleaseManifest::parse(&old.canonical()).unwrap();
     // SHA256SUMS lists every crate and artifact the run built.
     let sums = std::fs::read_to_string(dir.join("SHA256SUMS")).unwrap();
-    assert_eq!(sums.lines().count(), m.packages.len() + m.artifacts.len());
+    // Spec 076 3.2.3: and every evidence file that is not an artifact.
+    assert_eq!(
+        sums.lines().count(),
+        m.packages.len() + m.artifacts.len() + manifest::evidence_only(&m).len()
+    );
+    assert_eq!(manifest::evidence_only(&m).len(), 10);
     assert!(
         m.artifacts
             .iter()
@@ -933,4 +960,118 @@ fn qualification_evidence_is_refused_before_any_upload() {
     let mut pre = published_release();
     pre.present.as_mut().unwrap().prerelease = true;
     assert!(refused(&mut pre, tag, &good).contains("pre-release"));
+}
+
+// Spec 076 3.2.1, 3.3.2 and 3.4.1: every evidence file, the cross-runner
+// comparisons and the signing record are attested release assets.
+#[test]
+fn every_evidence_file_is_an_attested_asset_with_the_manifests_digest() {
+    let (_root, m, dir) = release();
+    let assets = tagged::verify_assets(&m, &dir).unwrap();
+    for name in [
+        "compare.txt",
+        "deny.txt",
+        "toolchain.txt",
+        "allowed_signers",
+        "crate-reproducibility.txt",
+        "artifact-reproducibility.json",
+    ] {
+        assert!(assets.contains_key(name), "{name} is not an asset");
+        assert!(assets.contains_key(&format!("{name}.intoto.jsonl")));
+    }
+    let sums = std::fs::read_to_string(dir.join("SHA256SUMS")).unwrap();
+    let line = format!(
+        "{}  allowed_signers\n",
+        sha256_hex(manifest::ALLOWED_SIGNERS.as_bytes())
+    );
+    assert!(sums.contains(&line), "{sums}");
+    // A changelog that is both artifact and evidence is listed once.
+    assert_eq!(sums.matches("  changelog.md\n").count(), 1);
+
+    // Missing, empty, changed, or without its bundle: each is named. An
+    // empty asset is refused by `verify_assets`' own `take` ("058 3.4.1:
+    // <name> is empty") before any digest is compared.
+    type Change<'a> = &'a dyn Fn(&Path);
+    let cases: [(&str, Change); 4] = [
+        ("deny.txt: ", &|d| {
+            std::fs::remove_file(d.join("deny.txt")).unwrap()
+        }),
+        ("toolchain.txt is empty", &|d| {
+            write(&d.join("toolchain.txt"), b"")
+        }),
+        (
+            "allowed_signers differs from the manifest's evidence digest",
+            &|d| write(&d.join("allowed_signers"), b"someone else ssh-ed25519 AAAA"),
+        ),
+        ("crate-reproducibility.txt.intoto.jsonl", &|d| {
+            std::fs::remove_file(d.join("crate-reproducibility.txt.intoto.jsonl")).unwrap()
+        }),
+    ];
+    for (want, change) in cases {
+        let (_root, m, dir) = release();
+        change(&dir);
+        let problems = tagged::verify_assets(&m, &dir).unwrap_err();
+        assert!(
+            problems.iter().any(|p| p.contains(want)),
+            "{want}: {problems:?}"
+        );
+    }
+}
+
+// Spec 076 3.3.2: only a manifest written from a run's artifacts binds the
+// cross-runner comparisons; a candidate names no evidence (053 3.2.3).
+#[test]
+fn required_evidence_binds_the_cross_runner_comparisons_of_a_run() {
+    let run = manifest::required_evidence(false, true);
+    let local = manifest::required_evidence(false, false);
+    for name in ["crate-reproducibility.txt", "artifact-reproducibility.json"] {
+        assert!(run.contains(&name));
+        assert!(!local.contains(&name));
+    }
+    for name in ["compare.txt", "toolchain.txt", "allowed_signers"] {
+        assert!(run.contains(&name) && local.contains(&name));
+    }
+    assert!(manifest::required_evidence(true, true).is_empty());
+}
+
+// Spec 076 3.2.4: a credential in an evidence file stops the manifest; a
+// runner path does not.
+#[test]
+fn evidence_with_a_credential_is_refused_and_runner_paths_are_not() {
+    let deny = b"warning[unmatched-skip]\n  /home/runner/work/rustev/rustev/tools/rustev-release/deny.toml:67:14\n";
+    assert!(manifest::evidence_credentials("deny.txt", deny).is_empty());
+    let token = format!("token: npm_{}\n", "a1B2".repeat(10));
+    let found = manifest::evidence_credentials("deny.txt", token.as_bytes());
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("deny.txt holds a npm-token"), "{found:?}");
+}
+
+// Spec 076 3.6: both packaging runs used the manifest's rustc and cargo.
+#[test]
+fn the_manifest_toolchain_must_be_the_packaging_runs() {
+    let rustc = "rustc 1.100.1 (ded5c06cf 2026-11-05)";
+    let cargo = "cargo 1.100.1 (3acc79c0c 2026-11-05)";
+    let run = |name: &str, r: &str, c: &str| {
+        format!(
+            "run {name}\n{r}\nbinary: rustc\nhost: x86_64-unknown-linux-gnu\n{c}\nrelease: 1.100.1\n"
+        )
+    };
+    let both = run("a", rustc, cargo) + &run("b", rustc, cargo);
+    assert!(manifest::toolchain_problems(&both, rustc, cargo).is_empty());
+    let other = run("a", rustc, cargo) + &run("b", "rustc 1.98.1 (48a229cea 2026-09-01)", cargo);
+    let p = manifest::toolchain_problems(&other, rustc, cargo);
+    assert_eq!(p.len(), 1, "{p:?}");
+    assert!(p[0].contains("run b packaged with \"rustc 1.98.1"), "{p:?}");
+    let other_cargo = run("a", rustc, "cargo 1.99.0 (x 2026-10-01)") + &run("b", rustc, cargo);
+    assert_eq!(
+        manifest::toolchain_problems(&other_cargo, rustc, cargo).len(),
+        1
+    );
+    let one = run("a", rustc, cargo);
+    let p = manifest::toolchain_problems(&one, rustc, cargo);
+    assert_eq!(
+        p,
+        vec!["076 3.6: toolchain.txt records no run b".to_string()]
+    );
+    assert_eq!(manifest::toolchain_problems("", rustc, cargo).len(), 2);
 }

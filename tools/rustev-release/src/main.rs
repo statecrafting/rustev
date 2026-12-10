@@ -820,19 +820,33 @@ fn manifest(
             .unwrap_or("unknown")
             .to_string();
         let mut evidence = std::collections::BTreeMap::new();
-        for name in [
-            "compare.txt",
-            "archives.json",
-            "unpacked.txt",
-            "deny.txt",
-            "exceptions.txt",
-            "dependencies.json",
-        ]
-        .into_iter()
-        .filter(|_| !candidate)
+        if !candidate {
+            // Spec 076 3.4.1: the record `tag` verified the signature
+            // against, published beside the manifest.
+            std::fs::write(
+                dir.join("allowed_signers"),
+                rustev_release::manifest::ALLOWED_SIGNERS,
+            )
+            .map_err(|e| format!("allowed_signers: {e}"))?;
+        }
+        for name in rustev_release::manifest::required_evidence(candidate, artifacts_dir.is_some())
         {
             let bytes = std::fs::read(dir.join(name)).map_err(|e| format!("{name}: {e}"))?;
             evidence.insert(name.to_string(), sha256_hex(&bytes));
+        }
+        // Spec 076 3.6: the crates were packaged with the toolchain the
+        // manifest records.
+        if !candidate {
+            let text = std::fs::read_to_string(dir.join("toolchain.txt"))
+                .map_err(|e| format!("toolchain.txt: {e}"))?;
+            let problems = rustev_release::manifest::toolchain_problems(
+                &text,
+                rustc.lines().next().unwrap_or_default(),
+                &command_line("cargo", &["--version"])?,
+            );
+            if !problems.is_empty() {
+                return Err(problems.join("\n"));
+            }
         }
         // Spec 031 3.9.1 and 3.10: every member's SBOM and the changelog are
         // release artifacts whose digests the manifest carries; a missing one
@@ -848,6 +862,16 @@ fn manifest(
             let bytes =
                 std::fs::read(dir.join(&name)).map_err(|e| format!("{clause}: {name}: {e}"))?;
             evidence.insert(name, sha256_hex(&bytes));
+        }
+        // Spec 076 3.2.4: every evidence file is published, so none may
+        // hold a credential.
+        let mut found = Vec::new();
+        for name in evidence.keys() {
+            let bytes = std::fs::read(dir.join(name)).map_err(|e| format!("{name}: {e}"))?;
+            found.extend(rustev_release::manifest::evidence_credentials(name, &bytes));
+        }
+        if !found.is_empty() {
+            return Err(found.join("\n"));
         }
         let mut m = build(
             set,

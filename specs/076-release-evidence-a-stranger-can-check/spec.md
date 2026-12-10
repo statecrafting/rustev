@@ -352,6 +352,21 @@ Planned increments, each its own pull request:
    3.3. Workflow-only; needs the owner's review exception and signature.
 3. `README.md`: the verification section of 3.7.
 
+2026-12-08, increment 1 (`rustev-release` and `candidate.sh`).
+`manifest::required_evidence` names the evidence of 021 3.8 plus
+`toolchain.txt` and `allowed_signers`, and, when a run's artifacts are
+given, `crate-reproducibility.txt` and `artifact-reproducibility.json`
+(3.3.2). `manifest`/`run-manifest` write `allowed_signers` from the
+built-in record (3.4.1), refuse a toolchain other than the packaging
+runs' (`toolchain_problems`, 3.6) and a credential in any evidence file
+(`evidence_credentials`, 3.2.4). `SHA256SUMS` lists each evidence file
+that is not an artifact (`evidence_only`, 3.2.3), and `verify-assets`
+requires each with its digest and bundle (3.2.1). `candidate.sh` writes
+`toolchain.txt` from each packaging worktree. Tests in
+`tests/tagged.rs` cover section 5's evidence, toolchain and credential
+rows. Not yet wired into `release.yml` (increment 2), so no run has
+produced these assets.
+
 ## Owner decisions (2026-12-09)
 
 1. **Ratification.** This spec changes what 021, 031 and 058 require. It
