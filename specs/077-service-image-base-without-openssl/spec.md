@@ -96,6 +96,10 @@ gcc-14-base 7, libgcc-s1 7, libgomp1 7, libstdc++6 7, zlib1g 2, libzstd1 1.
    has no `DT_NEEDED` entry and no interpreter.
 3. The image is still built twice and compared (031 3.9.3), and its SBOMs
    are still published (060 3.4.1).
+4. The musl build of `rustev-serve` uses mimalloc as its global
+   allocator (decision 2; section 6 measured musl's own allocator 80
+   percent slower at 8 or more concurrent decisions). The glibc builds
+   and every other binary keep the system allocator.
 
 ### 3.2 The exceptions
 
@@ -117,6 +121,36 @@ gcc-14-base 7, libgcc-s1 7, libgomp1 7, libstdc++6 7, zlib1g 2, libzstd1 1.
 | A static-musl binary has a `DT_NEEDED` entry | `tests/image.rs` fails. |
 | An exception the new base does not match is left in place | `image-scan` fails naming it. |
 
+## 6. Measurement (2026-12-10, decision 2)
+
+Source `c3baba6a`, rustc 1.100.1, release profile, built in the
+`rust:1.100.1-bookworm` builder for glibc and in `rust:1.100.1-alpine3.22`
+(musl 1.2.5, the musl builder of `artifacts.sh`) with
+`-C target-feature=+crt-static` for musl; both musl binaries have no
+dynamic section. Docker Desktop on Apple silicon, native `linux/arm64`;
+every variant ran in the same `debian:13-slim` container with the same
+three CPUs and 6 GiB, the client on three other CPUs. The server is the
+`rustev-serve` main path (`Service::new` and `transport::listen` on a
+Unix socket) with an in-process sink in place of the remote HTTP sink;
+the client registers an exact-only plan once, then sends decisions with a
+unique `decision_id` each (window filter, count, extremum and timestamp
+difference over 40 events, three rules), closed loop over HTTP/1.1
+keep-alive. Each cell: five runs, fresh server, 5 s warm-up, 20 s
+measured, variants interleaved; medians, every request 200.
+
+| Concurrency | glibc rps / p99 ms | musl rps / p99 ms | musl + mimalloc rps / p99 ms |
+|---|---|---|---|
+| 1 | 493 / 2.72 | 452 (-8.5%) / 2.77 (+1.8%) | 868 (+75.9%) / 1.77 (-35.0%) |
+| 8 | 1052 / 20.66 | 208 (-80.2%) / 61.74 (+198.8%) | 1254 (+19.2%) / 15.67 (-24.2%) |
+| 32 | 1002 / 79.67 | 206 (-79.5%) / 279.35 (+250.6%) | 1185 (+18.2%) / 85.73 (+7.6%) |
+
+musl's own allocator misses the bound at 8 and 32 (and, in an earlier
+campaign, narrowly at 1); with mimalloc 0.1.52 every cell is within it.
+mimalloc's resident memory after a run was 120 to 160 MiB against 70 to
+93 MiB for glibc. Not measured: `linux/amd64`, TLS over TCP, the remote
+sink path and the released binary under load; the implementation's
+release dry run builds both platforms.
+
 ## Acceptance
 
 - A release dry run builds the image twice per platform and the builds
@@ -133,7 +167,8 @@ gcc-14-base 7, libgcc-s1 7, libgomp1 7, libstdc++6 7, zlib1g 2, libzstd1 1.
    the glibc service built from the same commit. If musl's allocator
    misses the bound, the musl target uses mimalloc as its global allocator
    and the measurement is repeated. The result is recorded here before
-   the owner ratifies.
+   the owner ratifies. Recorded in section 6: musl's allocator misses,
+   mimalloc meets the bound, so 3.1.4 requires it.
 
 The question as it was put:
 

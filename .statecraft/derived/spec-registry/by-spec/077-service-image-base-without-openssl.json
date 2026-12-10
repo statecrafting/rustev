@@ -63,16 +63,17 @@
       }
     ],
     "sectionDigests": {
-      "077-the-service-image-s-base-carries-no-openssl-amends-010-031-042-and-060": "87d760a5f458c5b79dfe7c866139ada32d5eec63916b7f106d1f17289928776a",
+      "077-the-service-image-s-base-carries-no-openssl-amends-010-031-042-and-060": "e91e020100d4d8ea856688271498af3901ad9e790d102d70953ec1f9c3d67cdf",
       "1-purpose": "f89454a59f0310929f20a5b60a4d31bf9355cc62caa3707133edf0e46bdd97ee",
       "2-measurements-2026-12-09-grype-0-120-1-linux-amd64-linux-arm64-gave-the-same-counts": "1eb752a2fe6ed6b4fb1920a62366eba356720c6c26c17991f797ac41634bc78f",
-      "3-1-the-base": "ab07f29fecd25c6601a6d254e0510a75ddb463558e5ade7bb4c60ac302f40369",
+      "3-1-the-base": "0214fe018e7608ee4bb4f706ed9e5a1d0a09fb186b71bb3fc4ecc9bd479ac2d9",
       "3-2-the-exceptions": "dc216d9c65211ab48f3954b8c9686cda611733483f73da41af708cd5083b88bc",
-      "3-requirements-for-the-chosen-variant": "84bc32638e780c524ad6445fd4da724059337b7b107086280dabdd73d5ce6dd8",
+      "3-requirements-for-the-chosen-variant": "cc66b341a9ebd643b4e9c6bb91d11f1071667b474b00ec22273763fd4f2e8410",
       "4-out-of-scope": "1776f6568ed0f707d8dc647958934c498363ed207574e7028604a0585d1c3360",
       "5-observable-negative-cases": "3dcb1898baac2489b8fb6bcdfbf465d60e612173fad2095c43a6b170f6c35ed6",
+      "6-measurement-2026-12-10-decision-2": "f64f97b387209c42418d2c11b0f612c4a9d64362138330be58f6eb56a25a9ffd",
       "acceptance": "bcadb8ada0cad7df94f6965a1183e6828ad800eb5e5e35a103bebdf41f6ad047",
-      "owner-decisions-2026-12-10": "214c70d620525825aaec5adc6d62fbdf5e24dc1c1cfb98e20b28b271d01b4395"
+      "owner-decisions-2026-12-10": "bdf6f9cba143b3cc2ff966da419d2ac63e8ae7288c49c66bcd72bc621ed837b2"
     },
     "sectionHeadings": [
       "077: The service image's base carries no OpenSSL (amends 010, 031, 042 and 060)",
@@ -83,6 +84,7 @@
       "3.2 The exceptions",
       "4. Out of scope",
       "5. Observable negative cases",
+      "6. Measurement (2026-12-10, decision 2)",
       "Acceptance",
       "Owner decisions (2026-12-10)"
     ],
@@ -91,6 +93,6 @@
     "summary": "A proposal to move the `rustev-serve` image off `distroless/cc-debian13`, whose OpenSSL, compiler runtime and compression libraries the binary never loads but whose findings make up most of the 73 image exceptions spec 060 3.2 now carries, to a base that holds only what the binary needs. Measured on 2026-12-09 with grype 0.120.1: a static musl build on `distroless/static-debian13` has no finding at all, so every exception is removed; a glibc build on `distroless/base-nossl-debian13` keeps 10 `libc6` findings. The owner chooses the variant before anything is built.\n",
     "title": "The service image's base carries no OpenSSL (amends 010, 031, 042 and 060)"
   },
-  "shardHash": "54fb4ef5bc9bb3a824eb7d3b17e7efa24d03035a471e62a5906a84bcabf465a9",
+  "shardHash": "e350c7754bfb9ec7bdb01967120bde91344a246fd47c42e3e6307398182f88be",
   "specVersion": "1.11.0"
 }
