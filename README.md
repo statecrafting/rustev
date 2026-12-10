@@ -303,6 +303,7 @@ Each step uses public data only. Run them in an empty directory with `gh`,
 
 ```sh
 V=0.8.0 C=rustev-contract
+A=bartekus   # the tagger's account: the one the tag's GitHub verification names
 gh release download "v$V" -R statecrafting/rustev \
   -p release-manifest.json -p "$C-$V.crate" -p "$C-$V.crate.intoto.jsonl"
 
@@ -321,7 +322,7 @@ gh attestation verify "$C-$V.crate" --repo statecrafting/rustev \
 git clone https://github.com/statecrafting/rustev && cd rustev
 git show "v${V}:tools/rustev-release/allowed_signers" > ../allowed_signers
 git -c gpg.ssh.allowedSignersFile=../allowed_signers verify-tag "v$V"
-gh api users/bartekus/ssh_signing_keys --jq '.[].key'   # the tagger's account; must list the key
+gh api "users/$A/ssh_signing_keys" --jq '.[].key'      # must list the key in allowed_signers
 
 # 4. Rebuild with the toolchain the manifest names, and compare.
 jq -r '.toolchain.rustc, .toolchain.cargo' ../release-manifest.json   # e.g. rustc 1.98.1 (...)
@@ -343,9 +344,9 @@ What each step proves, and what it does not:
    `release-manifest.json` too.
 3. **Signed tag.** The tag was signed with the key in `allowed_signers`,
    and GitHub lists that key as a signing key of the owner's account
-   (GitHub also marks the tag *Verified*). The account is the one the
-   tag's GitHub verification names; if ownership ever moves, check the
-   account named there, not this page. Trust in the key rests on that
+   (GitHub also marks the tag *Verified*). `A` is the account the
+   tag's GitHub verification names; if ownership ever moves, set it to the
+   account named there, not the one on this page. Trust in the key rests on that
    account binding and on the file's history. It does not prove the owner
    signed willingly, or that the account was never compromised.
 4. **Rebuild.** The tagged source, packaged with the manifest's `rustc` and
