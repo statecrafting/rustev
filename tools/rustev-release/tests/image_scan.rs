@@ -60,62 +60,20 @@ fn the_committed_exceptions_name_owner_rows_and_cover_their_findings() {
     assert_eq!(ex.schema, SCHEMA);
     let rows = decision_dates(DECISIONS);
     assert_eq!(rows.get("A-76").map(String::as_str), Some("2026-11-03"));
-    // 060 3.2.1: each entry names a decision row that exists, at most 90
-    // days before its expiry (A-80, accept all 44 on the Debian 13 base;
-    // A-82's CVE-2026-76844 in zlib1g, removed by A-95 when it matched no
-    // finding; A-95, the 27 findings of the v0.8.0 run; A-96, the 2 added the
-    // same day).
-    assert_eq!(ex.exceptions.len(), 73);
-    assert_eq!(
-        ex.exceptions
-            .iter()
-            .filter(|e| e.decision == "A-80")
-            .count(),
-        44
+    // Spec 077 3.2.1: the static base (`distroless/static-debian13`, a
+    // static musl binary) has no finding, so the 73 entries of A-80, A-95
+    // and A-96, every one on a package that base does not hold, are gone.
+    // 060 3.2.1 still binds the next one: an owner row, at most 90 days.
+    assert!(ex.exceptions.is_empty(), "{:?}", ex.exceptions);
+    // A clean scan passes with nothing unused; any finding is uncovered.
+    assert!(check(&ex, &rows, &[], "2026-12-11").is_empty());
+    let v = check(
+        &ex,
+        &rows,
+        &[finding("linux/amd64", "CVE-2026-8674", "libc6")],
+        "2026-12-11",
     );
-    assert_eq!(
-        ex.exceptions
-            .iter()
-            .filter(|e| e.decision == "A-95")
-            .count(),
-        27
-    );
-    for e in &ex.exceptions {
-        assert!(
-            e.decision == "A-80" || e.decision == "A-95" || e.decision == "A-96",
-            "{}",
-            e.id
-        );
-        assert!(
-            rows.contains_key(&e.decision),
-            "{}: no row {}",
-            e.id,
-            e.decision
-        );
-    }
-    // Every entry covers its own finding on the row's date and its last day,
-    // and none is unused or past 90 days.
-    let found: Vec<Finding> = ex
-        .exceptions
-        .iter()
-        .flat_map(|e| ["linux/amd64", "linux/arm64"].map(|p| finding(p, &e.id, &e.package)))
-        .collect();
-    assert!(
-        check(&ex, &rows, &found, "2026-11-25").is_empty(),
-        "{:?}",
-        check(&ex, &rows, &found, "2026-11-25")
-    );
-    assert!(check(&ex, &rows, &found, "2027-02-01").is_empty());
-    // The day after, every entry has expired and nothing is covered.
-    let v = check(&ex, &rows, &found, "2027-02-02");
-    assert_eq!(
-        v.iter()
-            .filter(|m| m.contains("expired on 2027-02-01"))
-            .count(),
-        73
-    );
-    // An empty scan leaves every entry unused.
-    assert_eq!(check(&ex, &rows, &[], "2026-11-25").len(), 73);
+    assert_eq!(v.len(), 1, "{v:?}");
 }
 
 #[test]
