@@ -1,6 +1,12 @@
 //! Standalone service for exact plans. Ecosystem backends remain host supplied.
 #![forbid(unsafe_code)]
 use rustev_contract::{Document, serve::ServeConfig};
+// Spec 077 3.1.4: the static musl build (the service image) allocates with
+// mimalloc; musl's own allocator measured about 80 percent slower at 8 or
+// more concurrent decisions. glibc builds keep the system allocator.
+#[cfg(target_env = "musl")]
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 #[tokio::main]
 async fn main() {
     if let Err(error) = run().await {

@@ -646,6 +646,20 @@ every finding covered and every exception used.
 `the_committed_exceptions_name_owner_rows_and_cover_their_findings` now
 expects 73 entries: 44 naming A-80, 27 naming A-95 and 2 naming A-96.
 
+**Spec 077, 2026-12-11 (3.2.1, no exception left).** Spec 077 moved the
+image to `gcr.io/distroless/static-debian13:nonroot` with a static musl
+binary (spec 010's binding record). grype 0.120.1 found nothing on that
+base (077 section 2, both platforms, 2026-12-09; the built `linux/arm64`
+image again on 2026-12-11), and every one of the 73 entries named a
+package it does not hold (`libc6`, `libssl3t64`, `gcc-14-base`,
+`libgcc-s1`, `libgomp1`, `libstdc++6`, `zlib1g`, `libzstd1`), so
+`tools/rustev-release/image-exceptions.json` is empty and
+`the_committed_exceptions_name_owner_rows_and_cover_their_findings`
+requires that: a clean scan passes with nothing unused, and any finding
+is uncovered. Rows A-80, A-95 and A-96 stay as the record of what was
+accepted. The scan gate, the two builds and their comparison and the
+image SBOMs are unchanged (077 I-1); a new finding needs a new owner row.
+
 ## Decisions at approval
 
 Ratified by the owner on 2026-11-03 (A-76: "I ratify 060"), as proposed:

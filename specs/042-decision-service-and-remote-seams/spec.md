@@ -1751,6 +1751,26 @@ domain of about 200 characters (CVE-2026-8674), the one image finding
 that `rustev-serve` can reach, accepted as an image exception until
 2027-02-01 (spec 060, A-80).
 
+**Image base without OpenSSL (2026-12-11, spec 077).** The runtime stage
+of `integrations/rustev-serve/image/Dockerfile` is
+`gcr.io/distroless/static-debian13:nonroot`, pinned by its index digest
+`sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5`,
+the base of spec 010's amended binding record row. The builder stage, still
+spec 075's glibc builder image, installs `musl-tools`, adds the
+platform's `$(uname -m)-unknown-linux-musl` target and builds with
+`-C target-feature=+crt-static`; the binary allocates with mimalloc
+(077 3.1.4). `tests/image.rs` requires the `static-debian13:nonroot`
+prefix, the binding record's index and that build, and its
+`the_image_binary_is_static` reads an ELF file's program headers and
+dynamic section; `image/check.sh` copies the binary out of each built
+image and runs that test on it, so a binary with an interpreter or a
+`DT_NEEDED` entry fails the image build. Built locally for
+`linux/arm64` with `docker buildx`, the image passed `image/check.sh` (platform, user 65532,
+entrypoint, no shell, start on a read-only root, static binary), and
+grype 0.120.1 with the database of 2026-12-11 found nothing. The
+operator note above no longer applies: the image has no glibc resolver,
+and its exception is removed (spec 060).
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child

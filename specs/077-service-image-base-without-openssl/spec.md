@@ -2,7 +2,7 @@
 id: "077-service-image-base-without-openssl"
 title: "The service image's base carries no OpenSSL (amends 010, 031, 042 and 060)"
 status: approved
-implementation: pending
+implementation: in-progress
 created: "2026-12-09"
 summary: >
   A proposal to move the `rustev-serve` image off `distroless/cc-debian13`,
@@ -48,8 +48,9 @@ obligations:
 # 077: The service image's base carries no OpenSSL (amends 010, 031, 042 and 060)
 
 Ratified by the owner on 2026-12-10: variant (S) (decision 1), with the
-measurement of decision 2 recorded in section 6. Implementation is
-pending.
+measurement of decision 2 recorded in section 6. Implemented on
+2026-12-11 (see the implementation record); the release dry run of the
+acceptance is pending.
 
 ## 1. Purpose
 
@@ -172,6 +173,51 @@ release dry run builds both platforms.
 - A release dry run builds the image twice per platform and the builds
   compare equal; `image checks` passes with the reduced exceptions file.
 - `make gate` passes.
+
+## Implementation record
+
+**Increment 1, 2026-12-11 (3.1, 3.2).** The dependency came first, alone
+(policy isolation): `rustev-serve` takes `mimalloc = "=0.1.52"` under
+`[target.'cfg(target_env = "musl")'.dependencies]`, so no other target
+builds it. Then:
+
+- 3.1.4: `src/main.rs` sets `mimalloc::MiMalloc` as the global allocator
+  under `#[cfg(target_env = "musl")]`; glibc, macOS and Windows builds and
+  every other binary keep the system allocator.
+- 3.1.1: the Dockerfile's runtime base is
+  `gcr.io/distroless/static-debian13:nonroot` at index
+  `sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5`,
+  re-resolved on 2026-12-11 (the digest section 2 measured). The builder
+  stays spec 075's glibc image, so 075's checks (`builder_images`, the
+  builder row of `tests/image.rs`) hold unchanged: it installs Debian's
+  `musl-tools`, `musl-dev` and `musl`, the C compiler for the crates
+  that compile C (among them `libmimalloc-sys`, `ring` and
+  `aws-lc-sys`), each pinned to `1.2.3-1`: the package index is fetched
+  live, so a newer version fails the build rather than entering the
+  binary, and `tests/image.rs` requires every installed package to carry
+  a version. It adds the platform's
+  `$(uname -m)-unknown-linux-musl` target with `rustup` at the pinned
+  toolchain, and builds with `RUSTFLAGS='-C target-feature=+crt-static'`.
+- 3.1.2: `tests/image.rs` requires the `static-debian13:nonroot` prefix,
+  the binding record's index (spec 010's row, amended) and that build;
+  `the_image_binary_is_static` reads a 64-bit ELF file's program headers
+  and dynamic section and fails on a `PT_INTERP` or a `DT_NEEDED` entry,
+  with synthetic files for both cases. `image/check.sh` copies the binary
+  out of each built image and runs that test on it through
+  `RUSTEV_SERVE_IMAGE_BINARY`, and fails if the test did not run, so the
+  release's image jobs check every platform's binary (`check.sh` now needs
+  `cargo`, which the release runners have). Without the
+  variable (an ordinary `cargo test`) the test has no binary to read.
+- 3.2.1: `image-exceptions.json` is empty; spec 060's record says why.
+- 3.1.3: release.yml is unchanged: the image is still built twice per
+  platform and compared, given SBOMs and scanned.
+
+Local evidence (Apple silicon, `linux/arm64`): `docker buildx build` of
+the image passed `image/check.sh`; the binary is statically linked with
+mimalloc in it; the same test failed on bookworm's dynamically linked
+`/usr/bin/ls` naming its interpreter; and grype 0.120.1 with the
+database built 2026-12-11 found nothing. `linux/amd64`, the twice-built
+comparison and `image checks` are the release dry run's.
 
 ## Owner decisions (2026-12-10)
 

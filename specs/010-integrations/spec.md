@@ -486,6 +486,15 @@ is spec 075's glibc builder image, the official `rust` image at the
 it moves with the pin and this record is not edited when it does. The
 runtime base and the glibc statement above are unchanged.
 
+**`rustev-serve` image base without OpenSSL (2026-12-11).** Spec 077
+amends the base image row: the runtime base is
+`gcr.io/distroless/static-debian13:nonroot` by index digest, and the
+binary is a static musl build (no interpreter, no `DT_NEEDED`), so the
+glibc statement of the 2026-11-03 paragraph no longer applies. The
+builder stays spec 075's glibc image and cross-compiles to the
+platform's musl target. Spec 042's record has the local build and
+`check.sh` run.
+
 ## Questions settled by R-34
 
 The owner accepted the recommendations below when approving this spec. Each
@@ -602,7 +611,7 @@ and signature crates and the base image.
 | 042 2.2: Unix socket permissions | As item 3. | pass |
 | 042 2.2: Ed25519 crate | `ring` 0.17.14, as item 1. | pass |
 | 042 2.2: Sigstore crate, bundle media type, trusted root | Media type `application/vnd.dev.sigstore.bundle.v0.3+json` (`Bundle.media_type` in `protos/sigstore_bundle.proto` of `sigstore/protobuf-specs`). Amended 2026-10-22: the crate is `sigstore-verify` 0.15.0 (Apache-2.0, `8d81887abe3161d7f0d04f224236e14390f782ce6f3b5e2717819ef2d7b452cb`, MSRV 1.86, `sigstore/sigstore-rust`) with `default-features = false, features = ["aws-lc-rs"]`. Its `verify(artifact, bundle, policy, trusted_root)` checks a v0.3 bundle against a `TrustedRoot` the host supplies (`TrustedRoot::from_json`), offline: with the `tuf`, `rustls` and `native-tls` features off, the resolved tree has no HTTP client, no `reqwest`, no `tokio` and no TUF fetcher (`sigstore-trust-root` 0.15.0 makes TUF and its TLS optional; checked with `cargo tree` on 2026-10-22). Crypto is `aws-lc-rs` 1.18.2 (`faac5829c2b74c28f830747e7818ccfb684261b5f48a1118b1e2a13d36dfab13`, ISC AND (Apache-2.0 OR ISC)) over `aws-lc-sys` 0.46.0 (`f1622d8446a2d4b2ce0c7eefc73dd43a99779028d5ee5c2dd8073a658ba8a2bc`), the provider `sigstore-crypto` uses by default; without it no provider is installed and verification panics, and a `ring`-backed provider would be security-sensitive code of Rustev's own. `aws-lc-sys` builds C with a C compiler and CMake on the build host and the image's builder stage. The crate is used only inside `rustev-serve` (042 3.18). | pass |
-| 042 2.2: base image | Amended 2026-11-03 (spec 060 decision 2, the owner's decision of that day): `gcr.io/distroless/cc-debian13:nonroot`, index `sha256:08476c244888bfb425bae1ae4dd7c17f093e972aab8426883d97f3c6f280f7c1` (amd64 `sha256:65af2e9e44e71de2df28245f6814301775d3ef04436b7d563f240d86fedf24aa`, arm64 `sha256:1026089ebb266c264cfa1828860332f25160079615ee146d159a7d1f3a701bd3`), resolved from the registry on 2026-11-03. It replaces `gcr.io/distroless/cc-debian12:nonroot`, index `sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f`, resolved on 2026-10-21, which distroless had not rebuilt since (its `libssl3` stayed `3.0.20-1~deb12u2`). `cc` rather than `static`, because the binary links glibc. User and group 65532. Amended 2026-12-03 (spec 075): the builder is spec 075's glibc builder image, the official `rust` image at the toolchain pin on Debian bookworm, and no Rust version is recorded here. A binary linked against bookworm's glibc 2.36 runs on trixie's glibc 2.41, which keeps its older symbol versions. | pass |
+| 042 2.2: base image | Amended 2026-12-11 (spec 077, variant (S) of the owner's decision of 2026-12-10): `gcr.io/distroless/static-debian13:nonroot`, index `sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5` (amd64 `sha256:89e00a7e78df216bcbf495e7f43135f03ddbd3e98024a4104731872d6c8cf3c6`, arm64 `sha256:1bc76f0b74a48a40fc9856f2d412d6dded9c796c5bd36d7a3f4381f24b5f6bd3`), resolved from the registry on 2026-12-11. It replaces `gcr.io/distroless/cc-debian13:nonroot`, index `sha256:08476c244888bfb425bae1ae4dd7c17f093e972aab8426883d97f3c6f280f7c1`, the base from 2026-11-03 (spec 060 decision 2), whose OpenSSL, compiler runtime and compression libraries the binary never loaded. `static`, because the binary is built for the platform's `*-unknown-linux-musl` target with `-C target-feature=+crt-static` and has no interpreter and no `DT_NEEDED` entry; it allocates with mimalloc (077 3.1.4). User and group 65532. The builder is spec 075's glibc builder image, the official `rust` image at the toolchain pin on Debian bookworm, which cross-compiles to musl with Debian's `musl-tools`; no Rust version is recorded here. | pass |
 | 042 2.2: platforms | `linux/amd64` and `linux/arm64`. | pass |
 
 Result (amended 2026-10-22 and 2026-11-03): every row **pass**. The 2026-10-21 record
