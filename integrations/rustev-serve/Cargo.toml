@@ -40,6 +40,11 @@ webpki-roots.workspace = true
 # Node binding, since a synthetic bundle constructs on any target (3.6.3).
 rustev-backend-embed-linear = { workspace = true, optional = true, features = ["synthetic"] }
 
+# Spec 077 3.1.4: the static musl build of the service (its image) uses
+# mimalloc as its global allocator; glibc builds keep the system allocator.
+[target.'cfg(target_env = "musl")'.dependencies]
+mimalloc = { version = "=0.1.52", default-features = false }
+
 [features]
 # Spec 011, 3.17.3. Off by default; the service image is built without it
 # (spec 060).
