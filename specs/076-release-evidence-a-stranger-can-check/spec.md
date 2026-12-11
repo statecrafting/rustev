@@ -406,6 +406,14 @@ signature, and the key is among the owner's GitHub signing keys; `cargo
 the same SHA-256. The "Releases" paragraph no longer calls the manifest
 signed: since 058 it is attested, and the tag is signed.
 
+2026-12-11, verification wiring. 076 joins `VERIFIED_SPECS` in the
+`Makefile` and the `integrations-plans` acceptance group of
+`scripts/acceptance/verify.py`, beside 031 and 075 whose release tooling
+it shares; its declared command (the `tagged`, `manifests` and
+`release_workflow` tests of `rustev-release`) passed locally with
+`spec-spine verify 076`. The release dry run and the first release tag
+remain before `complete`.
+
 ## Owner decisions (2026-12-09)
 
 1. **Ratification.** This spec changes what 021, 031 and 058 require. It
