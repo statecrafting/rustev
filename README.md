@@ -326,9 +326,10 @@ gh api "users/$A/ssh_signing_keys" --jq '.[].key'      # must list the key in al
 
 # 4. Rebuild with the toolchain the manifest names, and compare.
 jq -r '.toolchain.rustc, .toolchain.cargo' ../release-manifest.json   # e.g. rustc 1.98.1 (...)
+R="$(jq -r '.toolchain.rustc' ../release-manifest.json | cut -d' ' -f2)"   # e.g. 1.98.1
 git checkout "v$V"
-rustup toolchain install 1.98.1 --profile minimal       # the version from the line above
-cargo +1.98.1 package --locked --no-verify -p "$C"
+rustup toolchain install "$R" --profile minimal
+cargo "+$R" package --locked --no-verify -p "$C"
 sha256sum "target/package/$C-$V.crate"                  # equals step 1
 ```
 
