@@ -140,6 +140,28 @@ fn builder_builds_the_locked_binary() {
 }
 
 #[test]
+fn builder_passes_the_source_date_to_the_build() {
+    // 031 3.9.3: a build argument reaches a RUN only after its ARG, and
+    // mimalloc's C source embeds __DATE__ and __TIME__, which GCC takes from
+    // SOURCE_DATE_EPOCH; without it the two builds differ (spec 077).
+    let stages = stages();
+    let arg = stages[0]
+        .iter()
+        .position(|i| i == "ARG SOURCE_DATE_EPOCH")
+        .unwrap_or_else(|| {
+            panic!(
+                "the build stage declares no SOURCE_DATE_EPOCH: {:?}",
+                stages[0]
+            )
+        });
+    let build = stages[0]
+        .iter()
+        .position(|i| i.contains("cargo build -p rustev-serve "))
+        .expect("the build of rustev-serve");
+    assert!(arg < build, "SOURCE_DATE_EPOCH is declared after the build");
+}
+
+#[test]
 fn builder_pins_the_musl_packages_to_exact_versions() {
     let stages = stages();
     let install = stages[0]

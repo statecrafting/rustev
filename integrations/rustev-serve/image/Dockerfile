@@ -14,6 +14,10 @@
 # The musl packages are pinned to exact Debian versions: the package index
 # is fetched live, so a newer version fails the build instead of entering
 # the binary unnoticed, and the pins move by an edit here.
+# The build stage declares SOURCE_DATE_EPOCH so the release's --build-arg
+# reaches the cargo build: C sources such as mimalloc's embed __DATE__ and
+# __TIME__, which GCC takes from it, and without it the two builds of 031
+# 3.9.3 differ by their wall-clock times.
 
 FROM rust:1.100.1-bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86 AS build
 WORKDIR /src
@@ -22,6 +26,7 @@ RUN sh tools/rustev-release/builder-check.sh
 RUN apt-get update \
  && apt-get install -y --no-install-recommends musl-tools=1.2.3-1 musl-dev=1.2.3-1 musl=1.2.3-1 \
  && rm -rf /var/lib/apt/lists/*
+ARG SOURCE_DATE_EPOCH
 RUN target="$(uname -m)-unknown-linux-musl" \
  && rustup target add "$target" \
  && RUSTFLAGS='-C target-feature=+crt-static' cargo build -p rustev-serve --bin rustev-serve --locked --release --target "$target" \
