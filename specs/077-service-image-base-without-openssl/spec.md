@@ -1,7 +1,7 @@
 ---
 id: "077-service-image-base-without-openssl"
 title: "The service image's base carries no OpenSSL (amends 010, 031, 042 and 060)"
-status: draft
+status: approved
 implementation: pending
 created: "2026-12-09"
 summary: >
@@ -47,9 +47,9 @@ obligations:
 
 # 077: The service image's base carries no OpenSSL (amends 010, 031, 042 and 060)
 
-Draft: a proposal for the owner, and no claim about code. The owner chose
-variant (S) on 2026-12-10 (decision 1); nothing is built until the
-measurement of decision 2 is recorded and the owner ratifies the spec.
+Ratified by the owner on 2026-12-10: variant (S) (decision 1), with the
+measurement of decision 2 recorded in section 6. Implementation is
+pending.
 
 ## 1. Purpose
 
@@ -146,8 +146,24 @@ measured, variants interleaved; medians, every request 200.
 
 musl's own allocator misses the bound at 8 and 32 (and, in an earlier
 campaign, narrowly at 1); with mimalloc 0.1.52 every cell is within it.
-mimalloc's resident memory after a run was 120 to 160 MiB against 70 to
-93 MiB for glibc. Not measured: `linux/amd64`, TLS over TCP, the remote
+Peak memory in these runs is not comparable: every decision is retained
+for the 60 s idempotency window, so it grew with decisions served, and
+the variants served different numbers. A second campaign held both at
+the same fixed rate (open loop, 32 connections, 10 s warm-up and 170 s
+measured, three runs each, the same decisions served by every variant),
+with resident memory read from `/proc` every second and steady state
+taken as the median of the last 60 s:
+
+| Rate | glibc MiB | musl + mimalloc MiB | with `MIMALLOC_PURGE_DELAY=0` MiB |
+|---|---|---|---|
+| 200/s | 54.9 | 51.7 (-5.8%) | 48.7 (-11.4%) |
+| 400/s | 78.9 | 79.2 (+0.4%) | 74.6 (-5.4%) |
+| 600/s | 98.1 | 103.7 (+5.8%) | 99.5 (+1.5%) |
+
+At equal work mimalloc's memory is within 6 percent of glibc's, and
+every variant levels off once the retention window is full. glibc fell
+behind the schedule at 600/s (p99 about 9 s) and in one of three runs at
+400/s; musl with mimalloc kept to it. Not measured: `linux/amd64`, TLS over TCP, the remote
 sink path and the released binary under load; the implementation's
 release dry run builds both platforms.
 
