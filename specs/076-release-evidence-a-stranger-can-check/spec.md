@@ -366,6 +366,21 @@ requires each with its digest and bundle (3.2.1). `candidate.sh` writes
 `tests/tagged.rs` cover section 5's evidence, toolchain and credential
 rows. Not yet wired into `release.yml` (increment 2), so no run has
 produced these assets.
+2026-12-08, increment 1b (3.5, `rustev-release`). `Publisher` gains
+`check_before_upload`, which `publish_items` calls for each absent item
+before `publish`; an error returns at once, so nothing of that item is
+uploaded or recorded and no later item is tried. The crates.io publisher
+runs `cargo package --locked --no-verify -p <name>` in the checkout,
+after removing any earlier `<target>/package/<file>`, and
+`packaged_matches` compares the result's SHA-256 with the attested one.
+npm uploads the run's tarball itself and compares nothing. Measured at
+`v0.8.0` with every sibling resolved from crates.io: `rustev-core` and
+the facade `rustev`, each packaged alone, give their published SHA-256,
+so the condition the check runs under at upload time reproduces the
+attested bytes. The file compared is `<name>-<version>.crate`
+(`packaged_file`), and a release set naming any other file is refused
+before anything is removed or read. `target_directory` moved from `main.rs` to the library,
+unchanged. Tests: `tests/tagged.rs`. No release has run it.
 
 2026-12-08, increment 2 (`release.yml`, 3.2 and 3.3). `reproducibility`
 writes the cross-runner `.crate` comparison to

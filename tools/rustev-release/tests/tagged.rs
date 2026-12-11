@@ -244,6 +244,10 @@ struct Fake {
     unattested: Vec<String>,
     published: Vec<String>,
     lag: u32,
+    /// 076 3.5: what packaging each name just before its upload gives
+    /// (absent: the run's attested bytes), and the names checked.
+    packaged: BTreeMap<String, Vec<u8>>,
+    checked: Vec<String>,
 }
 
 impl Publisher for Fake {
@@ -263,6 +267,14 @@ impl Publisher for Fake {
                 checksum: c.clone(),
             },
             _ => Lookup::Absent,
+        }
+    }
+    fn check_before_upload(&mut self, item: &Item, _: &str) -> Result<(), String> {
+        self.checked.push(item.name.clone());
+        match self.packaged.get(&item.name) {
+            Some(bytes) => tagged::packaged_matches(item, bytes),
+            // `item` attests `sha256_hex(name)`: the name's own bytes.
+            None => tagged::packaged_matches(item, item.name.as_bytes()),
         }
     }
     fn publish(&mut self, item: &Item, _: &str) -> Result<(), String> {
@@ -327,6 +339,79 @@ fn absent_items_are_published_in_order_and_recorded() {
         assert!(r.entries.iter().all(|e| e.outcome == "published"));
         assert_eq!(r.entries[0].observed, items[0].expected);
         assert_eq!(r.entries[0].time, "2025-10-28T07:00:00Z");
+    }
+}
+
+// 076 3.5: each absent item is compared just before its own upload; a
+// present one is not packaged again.
+#[test]
+fn each_upload_is_preceded_by_its_comparison_and_present_items_are_not_packaged() {
+    let items = [item("crate", "a"), item("crate", "b")];
+    let mut fake = Fake::default();
+    fake.public.insert("a".into(), items[0].expected.clone());
+    let mut r = record();
+    tagged::publish_items(&items, "0.3.0", 5, &mut fake, &mut r).unwrap();
+    assert_eq!(fake.checked, ["b"]);
+    assert_eq!(fake.published, ["b"]);
+}
+
+// 076 3.5: bytes packaged before the upload that differ from the attested
+// file stop the run with nothing uploaded, recorded or attempted after.
+#[test]
+fn a_crate_packaged_differently_from_the_attested_file_is_never_uploaded() {
+    let items = [item("crate", "a"), item("crate", "b"), item("crate", "c")];
+    let mut fake = Fake::default();
+    fake.packaged.insert("b".into(), b"repackaged".to_vec());
+    let mut r = record();
+    let err = tagged::publish_items(&items, "0.3.0", 5, &mut fake, &mut r).unwrap_err();
+    assert!(err.contains("076 3.5: crate b@0.3.0"), "{err}");
+    assert!(err.contains(&sha256_hex(b"repackaged")), "{err}");
+    assert!(err.contains(&items[1].sha256), "{err}");
+    assert!(
+        err.contains("it is not uploaded, and no later item is tried"),
+        "{err}"
+    );
+    assert_eq!(fake.published, ["a"]);
+    assert_eq!(fake.checked, ["a", "b"]);
+    assert_eq!(r.entries.len(), 1);
+    assert_eq!(r.entries[0].name, "a");
+}
+
+// 076 3.5: the file compared before an upload is the one `cargo package`
+// writes for the crate and version; a release set naming a path, `..` or
+// another file is refused before anything is removed or read.
+#[test]
+fn the_packaged_file_is_derived_from_name_and_version_and_nothing_else() {
+    let mut it = item("crate", "rustev-core");
+    it.file = "rustev-core-0.9.0.crate".into();
+    assert_eq!(
+        tagged::packaged_file(&it, "0.9.0").unwrap(),
+        "rustev-core-0.9.0.crate"
+    );
+    for file in [
+        "/home/runner/.cargo/credentials.toml",
+        "../../credentials.toml",
+        "rustev-core-0.8.0.crate",
+        "sub/rustev-core-0.9.0.crate",
+    ] {
+        it.file = file.into();
+        let err = tagged::packaged_file(&it, "0.9.0").unwrap_err();
+        assert!(
+            err.contains("076 3.5") && err.contains("not rustev-core-0.9.0.crate"),
+            "{err}"
+        );
+    }
+    for (name, version) in [
+        ("../x", "0.9.0"),
+        ("x", "../0.9.0"),
+        ("", "0.9.0"),
+        ("x/y", "1"),
+    ] {
+        let mut it = item("crate", "x");
+        it.name = name.into();
+        it.file = format!("{name}-{version}.crate");
+        let err = tagged::packaged_file(&it, version).unwrap_err();
+        assert!(err.contains("not a plain crate name and version"), "{err}");
     }
 }
 
