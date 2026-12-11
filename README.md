@@ -276,8 +276,10 @@ them. Contributor and agent rules are in [AGENTS.md](AGENTS.md).
 A release is one signed tag on `main`. CI publishes the crates, the npm
 packages, the CLI binaries and the service image, then a fresh consumer
 qualifies every artifact against the public registries. Each GitHub release
-carries the signed release manifest, changelog, SBOMs (`*.cdx.json`),
-checksums (`*.sha256`) and build provenance.
+carries the release manifest, changelog, SBOMs (`*.cdx.json`), checksums
+(`SHA256SUMS`, `*.sha256`) and a build-provenance bundle per file
+(`*.intoto.jsonl`). The tag is signed; the manifest and every other file are
+attested by the release workflow.
 
 To verify a CLI binary you downloaded:
 
@@ -292,6 +294,82 @@ The last command checks the SLSA provenance: the archive was built by this
 repository's release workflow at the `v$V` tag. For the npm packages,
 `npm audit signatures` in your project verifies their registry signatures
 and provenance.
+
+### Verifying a crate from crates.io
+
+Each step uses public data only. Run them in an empty directory with `gh`,
+`jq`, `curl`, `git` and `rustup`. They are shown for `rustev-contract`
+0.8.0 and work for every member and later version.
+
+```sh
+V=0.8.0 C=rustev-contract
+A=bartekus   # the tagger's account: the one the tag's GitHub verification names
+gh release download "v$V" -R statecrafting/rustev \
+  -p release-manifest.json -p "$C-$V.crate" -p "$C-$V.crate.intoto.jsonl"
+
+# 1. The registry serves the bytes the release names.
+jq -r --arg f "$C-$V.crate" '.packages[] | select(.crate_file == $f) | .sha256' release-manifest.json
+sha256sum "$C-$V.crate"                                  # shasum -a 256 on macOS
+curl -s -A release-verification "https://crates.io/api/v1/crates/$C/$V" | jq -r .version.checksum
+
+# 2. The release workflow at the tag produced those bytes.
+gh attestation verify "$C-$V.crate" --repo statecrafting/rustev \
+  --bundle "$C-$V.crate.intoto.jsonl" \
+  --signer-workflow statecrafting/rustev/.github/workflows/release.yml \
+  --source-ref "refs/tags/v$V"
+
+# 3. The tag is signed by the owner's key.
+git clone https://github.com/statecrafting/rustev && cd rustev
+git show "v${V}:tools/rustev-release/allowed_signers" > ../allowed_signers
+git -c gpg.ssh.allowedSignersFile=../allowed_signers verify-tag "v$V"
+gh api "users/$A/ssh_signing_keys" --jq '.[].key'      # must list the key in allowed_signers
+
+# 4. Rebuild with the toolchain the manifest names, and compare.
+jq -r '.toolchain.rustc, .toolchain.cargo' ../release-manifest.json   # e.g. rustc 1.98.1 (...)
+R="$(jq -r '.toolchain.rustc' ../release-manifest.json | cut -d' ' -f2)"   # e.g. 1.98.1
+git checkout "v$V"
+rustup toolchain install "$R" --profile minimal
+cargo "+$R" package --locked --no-verify -p "$C"
+sha256sum "target/package/$C-$V.crate"                  # equals step 1
+```
+
+What each step proves, and what it does not:
+
+1. **Registry checksum.** crates.io serves the bytes the release names. It
+   does not show where those bytes came from.
+2. **Attestation.** This repository's `release.yml`, run for the tag,
+   produced the digest (SLSA Build Level 2). `--bundle` checks the
+   downloaded bundle, the one the release published; without it `gh`
+   fetches the attestation from GitHub's API. It does not show that the
+   build is reproducible or the source sound. Run it for
+   `release-manifest.json` too.
+3. **Signed tag.** The tag was signed with the key in `allowed_signers`,
+   and GitHub lists that key as a signing key of the owner's account
+   (GitHub also marks the tag *Verified*). `A` is the account the
+   tag's GitHub verification names; if ownership ever moves, set it to the
+   account named there, not the one on this page. Trust in the key rests on that
+   account binding and on the file's history. It does not prove the owner
+   signed willingly, or that the account was never compromised.
+4. **Rebuild.** The tagged source, packaged with the manifest's `rustc` and
+   `cargo`, gives the same bytes. Cargo does not promise identical archives
+   across its versions, so a difference under another toolchain is not
+   evidence of tampering; a difference under the manifest's toolchain is.
+
+From the first release after 0.8.0, each release also carries
+`allowed_signers` (step 3 can use the downloaded file), the candidate
+evidence the manifest names by digest (`compare.txt`, `archives.json`,
+`unpacked.txt`, `deny.txt`, `exceptions.txt`, `dependencies.json`,
+`toolchain.txt`) and the two-runner reproducibility reports
+(`crate-reproducibility.txt`, `artifact-reproducibility.json`). Each is
+listed in `SHA256SUMS` and attested; check them with `sha256sum -c
+SHA256SUMS --ignore-missing` and step 2. They record what the run checked;
+they re-run nothing.
+
+No step proves that crates.io's record of which workflow published a
+version (`trustpub_data` in its API) is genuine (it is unsigned registry
+metadata), that an SBOM is complete, or that the binaries, Node addons
+and npm tarballs reproduce outside the pinned builder images and runner
+operating systems the release uses.
 
 ## License
 
