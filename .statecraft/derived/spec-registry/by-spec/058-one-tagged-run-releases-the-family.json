@@ -80,7 +80,7 @@
       }
     ],
     "sectionDigests": {
-      "058-one-tagged-run-releases-the-family-amends-021-031-053-and-056": "67059c6216fb6c3826a373499387f3805b91e79ed4ba915fe9925d4db842cea8",
+      "058-one-tagged-run-releases-the-family-amends-021-031-053-and-056": "751e10f7af3154f85ec818a3e221b29cc168ea6bed4b245df081d4563d733315",
       "1-1-the-motivating-case-0-2-0": "94939a1a7c5192274e8c337f145a89ecd40103e358860f6a1c6daf98b904eb2b",
       "1-2-the-model-spec-spine-s-release": "c3d479a0f70964682a836dac159fce29016ee7218e1eb712004f2d1051475e45",
       "1-purpose": "6b1418ca39229ddf1f9f6d1a615dcfa5d21ec12ec5bdc4eb9da4372a264b321a",
@@ -97,7 +97,7 @@
       "3-behavior": "bd7ce1aa9bba908d111a953882649fa243497f2a7ff6a2cd7643d8ae35017e0c",
       "4-observable-negative-cases": "6dd3e51a3c5b82b24ec69310d4a89ded1dd85d4a3cc8a7be687deb8ffb8e13bc",
       "acceptance": "5b542f1cac41653ea91b7dece56ac2a3a672f1752535575336f626a2ad6c9ef8",
-      "implementation-record": "4d8f17335423399adfedfd3fac5b25aab1f3bd90076bfd156e8c9dee3d10fdc0",
+      "implementation-record": "5b114eb31716b7f76513cd7545db89e9d227ef4b849e17af26c98b1c3909a621",
       "open-questions-for-the-owner": "468f92801a08692dbc9654eb538769ed1081275a24707c4218dc73f36ded283e",
       "verification": "c3b914429f4a3f4ab311c08f6af524ccc9453179ef4f42ab1f94d28c087c7c52"
     },
@@ -128,6 +128,6 @@
     "summary": "A proposed amendment of approved specs 021 (3.1, 3.8 to 3.10), 031 (3.9, 3.11, 3.12), 053 and 056 (3.3 to 3.5), modeled on spec-spine's tag-gated release. Pushing the owner's signed annotated tag `vX.Y.Z` on a commit of `main` starts one workflow run that builds every artifact once, checks reproducibility inside the run, generates and attests the manifest from what it built, publishes crates and npm packages through trusted publishing, creates and verifies the GitHub release, and ends with the fresh-consumer qualification. The rehearsal precondition, the owner-signed manifest, the second run, the signed publication instruction and its journal continuation are removed; release candidates become optional. Ratified by the owner on 2026-10-28 (A-61): the signed tag alone authorizes a release, and crates.io is published through trusted publishing.\n",
     "title": "One tagged run releases the family (amends 021, 031, 053 and 056)"
   },
-  "shardHash": "053411bfe92498c4e1e7ce30ff5687e37c7f77d99ab798ad649ea31819ad7e3e",
+  "shardHash": "06e7182a304bed1a62116441153c20aed4125be966cd3229322464a1d29851d1",
   "specVersion": "1.11.0"
 }
