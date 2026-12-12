@@ -49,8 +49,8 @@ obligations:
 
 Ratified by the owner on 2026-12-10: variant (S) (decision 1), with the
 measurement of decision 2 recorded in section 6. Implemented on
-2026-12-11 (see the implementation record); the release dry run of the
-acceptance is pending.
+2026-12-11 (see the implementation record); a release dry run met the
+acceptance on 2026-12-11.
 
 ## 1. Purpose
 
@@ -234,6 +234,18 @@ build stage now declares `ARG SOURCE_DATE_EPOCH` before the build, and
 it (it fails with the line removed). In the pinned builder, Debian's
 `musl-gcc` gives `__DATE__ __TIME__` of the epoch once the `ARG` is there
 and the variable is unset without it.
+
+**2026-12-11, release dry run (Acceptance).** `release.yml` run 48908527352 (`workflow_dispatch`, a dry run) at `89dba390`,
+the first after increment 1b, passed. Each platform's image was built
+twice on its own runners and the two archives compared equal
+(`linux/amd64` `f52b894d...`, `linux/arm64` `76484007...`; index
+`sha256:8d000a5f...`); `image/check.sh` passed on all four builds, the
+static-binary test included; `image checks` passed with the empty
+exceptions file, grype 0.120.1 finding nothing on either platform. A
+local rescan of the pinned base the same day, database built
+2026-12-11T06:24Z, also found nothing. Every Acceptance item is met;
+`implementation` stays `in-progress` until the first release tag's run,
+when the move to `complete` takes the owner's signature.
 
 ## Owner decisions (2026-12-10)
 
