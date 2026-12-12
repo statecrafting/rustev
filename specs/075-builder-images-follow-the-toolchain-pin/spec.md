@@ -279,6 +279,21 @@ queue, and a release dry run (`release.yml` by `workflow_dispatch`) has
 not yet built the CLI, the addons and the service image twice with the
 new images.
 
+**2026-12-11, release dry run (Acceptance, CI evidence).** `release.yml` run 48908527352 (`workflow_dispatch`, a dry run) at `89dba390`
+passed every build and check; the publication jobs were skipped, as a dry
+run skips them. Its Linux CLI and addon builds ran in
+`rust:1.100.1-bookworm@sha256:49b7b30d...` and
+`rust:1.100.1-alpine3.22@sha256:419cec9d...`, and the service image's
+builder stage in the same bookworm image, each passing `builder-check.sh`
+(3.2.2) before its first `cargo`. Every artifact was built twice on
+independent runners and compared equal: the 38 pairs of
+`artifact-reproducibility.json` (CLI binaries and archives, addons, npm
+tarballs) with no difference, the 13 `.crate` archives of
+`crate-reproducibility.txt`, and each platform's image (`image checks`).
+Every Acceptance item is now
+met; `implementation` stays `in-progress` until the first release tag's
+run, when the move to `complete` takes the owner's signature.
+
 ## Decisions at approval
 
 2026-12-03. The choices the draft left open are settled as it

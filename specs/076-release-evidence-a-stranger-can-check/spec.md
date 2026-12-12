@@ -2,7 +2,7 @@
 id: "076-release-evidence-a-stranger-can-check"
 title: "Release evidence a stranger can check (amends 021, 031 and 058)"
 status: approved
-implementation: pending
+implementation: in-progress
 created: "2026-12-08"
 summary: >
   An amendment of approved specs 021 (3.8, 3.9), 031 (3.9.3, 3.9.5,
@@ -413,6 +413,19 @@ it shares; its declared command (the `tagged`, `manifests` and
 `release_workflow` tests of `rustev-release`) passed locally with
 `spec-spine verify 076`. The release dry run and the first release tag
 remain before `complete`.
+
+2026-12-11, release dry run (Acceptance item 2). `release.yml` run 48908527352 (`workflow_dispatch`, a dry run) at `89dba390`
+passed. Its `release` artifact holds `crate-reproducibility.txt` (13
+`.crate` archives byte-identical between the two packaging runs),
+`artifact-reproducibility.json` (38 pairs, none differing),
+`allowed_signers` and `toolchain.txt` (both runs on rustc and cargo
+1.100.1), beside the evidence of 021 3.8. The manifest's `evidence` names
+24 files; each is in the artifact and in `SHA256SUMS` with the digest the
+manifest gives. A dry run attests and publishes nothing, so `implementation`
+moves to `in-progress`, not `complete`: the first release tag after this
+remains the live test of the attestation of these assets, of
+`github-release`'s upload of them and of 3.5's comparison before upload
+(Acceptance item 3).
 
 ## Owner decisions (2026-12-09)
 
