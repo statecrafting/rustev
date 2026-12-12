@@ -610,3 +610,24 @@ fn an_earlier_release_tree_cannot_lower_the_rule() {
     assert!(err.contains("names no SLSA provenance"), "{err}");
     assert_eq!(Npm::new("0.6.0").check(&env).unwrap(), every("verified"));
 }
+
+/// The image step runs spec 042's `check.sh`, which since spec 077 3.1.2
+/// runs `cargo test -p rustev-serve`, so it must run from the release
+/// tree's root. v0.8.1's first qualification ran it from the harness's
+/// work directory: cargo found no `Cargo.toml` and the step failed.
+fn runs_check_sh_from_the_release_tree(source: &str) -> bool {
+    let calls: Vec<&str> = source
+        .lines()
+        .filter(|line| line.contains("image/check.sh") && line.contains("self.run("))
+        .collect();
+    calls.len() == 1 && calls[0].contains("cwd=RELEASE_TREE")
+}
+
+#[test]
+fn the_image_check_runs_from_the_release_tree() {
+    let harness = Path::new(env!("CARGO_MANIFEST_DIR")).join("qualify/harness.py");
+    let source = fs::read_to_string(harness).unwrap();
+    assert!(runs_check_sh_from_the_release_tree(&source));
+    let without = source.replace(", cwd=RELEASE_TREE)", ")");
+    assert!(!runs_check_sh_from_the_release_tree(&without));
+}
