@@ -63,7 +63,7 @@
       }
     ],
     "sectionDigests": {
-      "077-the-service-image-s-base-carries-no-openssl-amends-010-031-042-and-060": "a9e0451bec337f4292d16f86a84e6b1db7f80bf4a34c054cb01a80d09b838c15",
+      "077-the-service-image-s-base-carries-no-openssl-amends-010-031-042-and-060": "2090a6681eabe34d3fd3d6a0cbbb2eef6499b15ed6fdca49de53dd487c20e52c",
       "1-purpose": "f89454a59f0310929f20a5b60a4d31bf9355cc62caa3707133edf0e46bdd97ee",
       "2-measurements-2026-12-09-grype-0-120-1-linux-amd64-linux-arm64-gave-the-same-counts": "1eb752a2fe6ed6b4fb1920a62366eba356720c6c26c17991f797ac41634bc78f",
       "3-1-the-base": "0214fe018e7608ee4bb4f706ed9e5a1d0a09fb186b71bb3fc4ecc9bd479ac2d9",
@@ -73,7 +73,7 @@
       "5-observable-negative-cases": "3dcb1898baac2489b8fb6bcdfbf465d60e612173fad2095c43a6b170f6c35ed6",
       "6-measurement-2026-12-10-decision-2": "d406725abaee7d7fd2d855f85c432a143362584120c15e62ec44824b17094283",
       "acceptance": "bcadb8ada0cad7df94f6965a1183e6828ad800eb5e5e35a103bebdf41f6ad047",
-      "implementation-record": "69cac9c9583c72cfb0a97d5d9e153a27bdd11b5c136f185d4ff18efe19b6e02b",
+      "implementation-record": "a3f0c4b98db135f7991a36b2ae6b68172e5c586837df6d1547ff09accd8f34fa",
       "owner-decisions-2026-12-10": "bdf6f9cba143b3cc2ff966da419d2ac63e8ae7288c49c66bcd72bc621ed837b2"
     },
     "sectionHeadings": [
@@ -95,6 +95,6 @@
     "summary": "A proposal to move the `rustev-serve` image off `distroless/cc-debian13`, whose OpenSSL, compiler runtime and compression libraries the binary never loads but whose findings make up most of the 73 image exceptions spec 060 3.2 now carries, to a base that holds only what the binary needs. Measured on 2026-12-09 with grype 0.120.1: a static musl build on `distroless/static-debian13` has no finding at all, so every exception is removed; a glibc build on `distroless/base-nossl-debian13` keeps 10 `libc6` findings. The owner chooses the variant before anything is built.\n",
     "title": "The service image's base carries no OpenSSL (amends 010, 031, 042 and 060)"
   },
-  "shardHash": "d477dfbdaafbd143dd3fcae4099b77a250954042a376d080f9bd81df84beac50",
+  "shardHash": "8395067dbcb8d8af7b4a06537e941d98f9ce07d7a4db1b54d00b78f44c44e972",
   "specVersion": "1.11.0"
 }

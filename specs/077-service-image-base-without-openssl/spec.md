@@ -219,6 +219,22 @@ mimalloc in it; the same test failed on bookworm's dynamically linked
 database built 2026-12-11 found nothing. `linux/amd64`, the twice-built
 comparison and `image checks` are the release dry run's.
 
+**Increment 1b, 2026-12-11 (3.1.3; spec 031 3.9.3, reproducibility).** The first release
+dry run at `19b1b42a` (`release.yml` run 48898887711) built the image twice
+per platform and `image checks` failed: on both platforms the two builds
+differed. Their binaries differed in 21 bytes: the build time mimalloc's C
+source embeds through `__DATE__` and `__TIME__` ("built on Dec 11 2026,
+23:35:33" against ":32") and the GNU build ID that follows from it. The
+release passes the commit's source date as `--build-arg SOURCE_DATE_EPOCH`,
+but a build argument reaches a `RUN` only after an `ARG` declares it, and
+the Dockerfile declared none, so GCC used the wall clock. The CLI's musl
+build gets the variable through `docker run -e` and was not affected. The
+build stage now declares `ARG SOURCE_DATE_EPOCH` before the build, and
+`builder_passes_the_source_date_to_the_build` in `tests/image.rs` requires
+it (it fails with the line removed). In the pinned builder, Debian's
+`musl-gcc` gives `__DATE__ __TIME__` of the epoch once the `ARG` is there
+and the variable is unset without it.
+
 ## Owner decisions (2026-12-10)
 
 1. **Variant: (S), static musl on `static-debian13`.** Sections 3 to 5
