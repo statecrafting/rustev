@@ -2,7 +2,7 @@
 id: "077-service-image-base-without-openssl"
 title: "The service image's base carries no OpenSSL (amends 010, 031, 042 and 060)"
 status: approved
-implementation: in-progress
+implementation: complete
 created: "2026-12-09"
 summary: >
   A proposal to move the `rustev-serve` image off `distroless/cc-debian13`,
@@ -246,6 +246,26 @@ local rescan of the pinned base the same day, database built
 2026-12-11T06:24Z, also found nothing. Every Acceptance item is met;
 `implementation` stays `in-progress` until the first release tag's run,
 when the move to `complete` takes the owner's signature.
+
+**Complete, 2026-12-12: the `v0.8.1` release run.** The signed tag
+`v0.8.1` on `main` commit `b46e4afd` (#634) started `release.yml` run
+49001096617, the first release with the static musl image on
+`distroless/static-debian13`. Each platform's image was built twice on
+its own runners and the archives compared equal (`linux/amd64`
+`bb1e0da5...`, `linux/arm64` `7f7793d2...`); `image checks` passed with
+the empty exceptions file, grype 0.120.1 reporting 0 matches on either
+platform (`image-evidence`), after a pre-tag rescan the same day also
+found nothing (spec 058's record). The image was published as
+`ghcr.io/statecrafting/rustev-serve@sha256:eaf531b2...` with its
+provenance and SBOM attestations. The run's `qualify` image step failed
+on the two glibc platforms because the harness ran `check.sh`, which
+since 3.1.2 runs `cargo test`, outside the release tree (spec 060's
+record, 2026-12-12, #635); the image was not at fault, and `qualify.yml`
+run 49020555262 (harness from `main`, 056 3.5) recorded `v0.8.1`
+`qualified` on all seven platforms and attached its `qualification-`
+assets, requalifying it with the corrected harness, `check.sh`
+(the static-binary test included) passing on the published image for
+both platforms. This closes the spec.
 
 ## Owner decisions (2026-12-10)
 
