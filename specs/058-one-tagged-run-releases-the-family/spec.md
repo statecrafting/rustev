@@ -739,6 +739,25 @@ each reference plan): anything keyed by a PlanId, such as evaluation
 baselines, ledgers and cache keys, must be re-derived with 0.8.0 when
 upgrading.
 
+**The 0.8.1 version move (2026-12-12).** The owner authorized on
+2026-12-12 the release after 0.8.0 (tagged at `v0.8.0`), carrying specs
+075 (the Linux builder images follow the toolchain pin), 076 (release
+evidence a stranger can check) and 077 (the service image's base carries
+no OpenSSL), with the dependency moves and the toolchain pin of the cycle.
+It is a patch step: no change since 0.8.0 alters a published crate's or
+npm package's API, so `cargo semver-checks` and 031 3.8's npm
+declaration check against 0.8.0 must pass. Every release-set crate and
+npm package moves from `0.8.0` to `0.8.1` in lockstep, in the same sites
+as the 0.8.0 move, and every fixture carrying a PlanId, including those
+added since 0.8.0, is regenerated through the same bless and harvest
+paths, with byte copies where a file mirrors another and the
+`rustev-serve` Sigstore fixture re-signed with its throwaway keys. No
+behavior changes. For consumers, the move changes every PlanId from
+0.8.0 to 0.8.1, even for an unchanged definition (031 3.6.4, which the
+0.8.1 changelog states for each reference plan): anything keyed by a
+PlanId, such as evaluation baselines, ledgers and cache keys, must be
+re-derived with 0.8.1 when upgrading.
+
 ## Open questions for the owner
 
 Settled at ratification (A-61): the `release` Environment has no

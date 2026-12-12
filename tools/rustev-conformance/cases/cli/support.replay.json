@@ -20,14 +20,14 @@
     {
       "name": "support-emb.bundle.json",
       "path": "tools/rustev-conformance/fixtures/cli/support.replay/support-emb.bundle.json",
-      "sha256": "0de2f05a94b81f7117119e47f4c89bc241d4b008c06594ee1f9f0077495421d9"
+      "sha256": "02e6451c438ce833286d52ad522a87b63a17e53f23b57adfe144e945abe3ae5c"
     }
   ],
   "outputs": [
     {
       "golden": "crates/rustev-cli/tests/golden/support.replay.json",
       "normalize": [],
-      "sha256": "780f9ba1615851ce551537da75746c295d4ec7646fc6547dba650fa3b7e9b187",
+      "sha256": "1f69946d58147a3c9d4a346c8ba87b05cdf1d33108d14185d8c875fade98867b",
       "stream": "stdout"
     }
   ],

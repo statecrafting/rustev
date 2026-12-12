@@ -5,7 +5,7 @@
     {
       "name": "support.plan.json",
       "path": "tools/rustev-conformance/fixtures/runtime/support.plan.json",
-      "sha256": "46cd5b8e4d20dba743ec37895926ad83f1abb9a9f629f0702b1e36cdc983c068"
+      "sha256": "793ed8abb434c0a83635c4a72acb353c6554f8222002e3fe80c480b86a57ab70"
     },
     {
       "name": "support.snapshot.json",
@@ -44,7 +44,7 @@
       "file": "d1.record.json",
       "golden": "tools/rustev-conformance/expected/runtime/runtime.admission/d1.record.json",
       "normalize": [],
-      "sha256": "a2ce26e7cc368096834f4850599510c7ffe3bd6d3b538722717ea071ff3935c9"
+      "sha256": "f4f71c3b922555b602d4e833a70848eb2753974a17adc7a6a3eb6b0eeca89129"
     },
     {
       "file": "d1.result.json",
@@ -56,7 +56,7 @@
       "file": "d2.record.json",
       "golden": "tools/rustev-conformance/expected/runtime/runtime.admission/d2.record.json",
       "normalize": [],
-      "sha256": "3e1be63fe5efc9c4315663b88760c13266cf7aec96b7bbcaec963f2543e1c317"
+      "sha256": "84018ed3faf23108a9ea1b08ccff48e7b7417b3738e365933db29aa525e37504"
     },
     {
       "file": "d2.result.json",
