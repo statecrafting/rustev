@@ -758,6 +758,18 @@ behavior changes. For consumers, the move changes every PlanId from
 PlanId, such as evaluation baselines, ledgers and cache keys, must be
 re-derived with 0.8.1 when upgrading.
 
+**The 0.8.1 tag's pre-tag image scan (2026-12-12).** The release scan
+(031 3.9.2) reads the grype 0.120.1 database of the run's day, and that
+database moves daily, so the image was scanned again right before the
+`v0.8.1` tag: the pinned base
+`gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5`
+for `linux/amd64` and `linux/arm64`, and both `rustev-serve` OCI archives
+of dry run 48908527352 at `89dba390`, with the database built
+2026-12-12T06:22:59Z. Each scan reports 0 matches, so the empty
+`tools/rustev-release/image-exceptions.json` stays complete and has no
+stale entry. As for earlier releases, the version-move commit itself is
+not tagged; `v0.8.1` goes on the commit that lands this note.
+
 ## Open questions for the owner
 
 Settled at ratification (A-61): the `release` Environment has no
