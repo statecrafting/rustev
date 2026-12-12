@@ -660,6 +660,26 @@ is uncovered. Rows A-80, A-95 and A-96 stay as the record of what was
 accepted. The scan gate, the two builds and their comparison and the
 image SBOMs are unchanged (077 I-1); a new finding needs a new owner row.
 
+**2026-12-12 (3.4.3, harness): `check.sh` runs from the release tree.**
+The `v0.8.1` release run 49001096617 published every crate, npm package,
+the image and the GitHub release, and `verify-release` passed, but its
+`qualify` step failed on `linux-x64-gnu` and `linux-arm64-gnu`, the two
+platforms that run the image step: crates, npm and the CLI passed, and
+`check.sh` failed with "could not find `Cargo.toml` in
+`/tmp/rustev-qualify.*`". Since spec 077 3.1.2, `check.sh` runs
+`cargo test -p rustev-serve --test image` on the binary it copies out of
+the image, and its header says to run it from the repository root, but
+the harness ran it from its work directory. The harness now runs it with
+the release tree as its working directory, and
+`the_image_check_runs_from_the_release_tree` in
+`tests/qualify_harness.rs` requires that (it fails with the argument
+removed). Run from the root of the `v0.8.1` tree, `check.sh` passes on
+the published `linux/arm64` image
+(`ghcr.io/statecrafting/rustev-serve@sha256:eaf531b2...`), static-binary
+test included. The image itself was not at fault. `v0.8.1` is
+requalified with this harness through `qualify.yml`'s dispatch with
+`harness_from_default_branch` (056 3.5, A-74).
+
 ## Decisions at approval
 
 Ratified by the owner on 2026-11-03 (A-76: "I ratify 060"), as proposed:
