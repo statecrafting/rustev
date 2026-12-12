@@ -610,7 +610,10 @@ class Harness:
         self.run('gh', 'attestation', 'verify', 'oci://' + ref, *signer)
         self.run('gh', 'attestation', 'verify', f'oci://{repository}@{entry["digest"]}',
                  '--predicate-type', 'https://cyclonedx.org/bom', *signer)
-        self.run('sh', RELEASE_TREE / 'integrations/rustev-serve/image/check.sh', ref, platform)
+        # check.sh runs tests/image.rs through `cargo test -p rustev-serve`
+        # (spec 077 3.1.2), so it runs from the release tree's root, as its
+        # header says; from the work directory cargo finds no Cargo.toml.
+        self.run('sh', RELEASE_TREE / 'integrations/rustev-serve/image/check.sh', ref, platform, cwd=RELEASE_TREE)
         # The plan's identity from the release's own verified CLI (the cli step).
         cli = self.work / 'cli' / f'rustev-{self.version}-{self.platform}' / 'rustev'
         if not cli.is_file():
