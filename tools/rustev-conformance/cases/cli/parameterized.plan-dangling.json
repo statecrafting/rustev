@@ -34,7 +34,7 @@
     {
       "golden": "crates/rustev-cli/tests/golden/parameterized.plan-dangling.json",
       "normalize": [],
-      "sha256": "f63c3422527b13052421708f0b1095398e99e865b9f018f43efae17bd21018fa",
+      "sha256": "d97d492cec37b3c23df31d5314f64e9651bc9417143b3b50a163a8e963ca3c08",
       "stream": "stdout"
     }
   ],

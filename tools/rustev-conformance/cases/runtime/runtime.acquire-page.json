@@ -5,7 +5,7 @@
     {
       "name": "acquire-retry.plan.json",
       "path": "tools/rustev-conformance/fixtures/acquire/acquire-retry.plan.json",
-      "sha256": "d7f89455181b2ffa1e4a12250b804e24547a380aa87cd2fa24f0a9f64b3b2ea1"
+      "sha256": "3e5a1a1c424b754581ba4be7ef74671bd7f8e50ea11535069b54351dafa12aa4"
     },
     {
       "name": "catalog.source.json",
@@ -24,7 +24,7 @@
       "file": "overloaded.record.json",
       "golden": "tools/rustev-conformance/expected/runtime/runtime.acquire-page/overloaded.record.json",
       "normalize": [],
-      "sha256": "5f7c780d717f7bcaa88a73fde5dc10a90a71e28cbda7c21c316cb1e888772d3d"
+      "sha256": "63f53fb02bade34b58b5083f9400332c9a88a409d833ee26bbbb57f69728d8bf"
     },
     {
       "file": "overloaded.result.json",
@@ -36,7 +36,7 @@
       "file": "transient.record.json",
       "golden": "tools/rustev-conformance/expected/runtime/runtime.acquire-page/transient.record.json",
       "normalize": [],
-      "sha256": "bfc8edebfdd86a9ce42ba3f8da3a2908ed192e8041123a21c7df0674d70a42b4"
+      "sha256": "2b25a434e0e8958f91f1651ffe9e46fcecc3d0a84e7589f20a0d3ce71c2c3fd9"
     },
     {
       "file": "transient.result.json",

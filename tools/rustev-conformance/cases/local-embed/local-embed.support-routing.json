@@ -65,7 +65,7 @@
     {
       "name": "support.plan.json",
       "path": "tools/rustev-conformance/fixtures/local-embed/support.plan.json",
-      "sha256": "6b85baeb1493e781ade51d14b264756d74fcf5b256ed3c800e02c13e525ffdc3"
+      "sha256": "92090bccc4b42d18f8391c63b04839984e7a3a4a1d2f207ad1f758f2a35c3878"
     },
     {
       "name": "topic.calibration.json",
@@ -130,13 +130,13 @@
       "file": "SYNTHETIC.blank-message.judgment.json",
       "golden": "tools/rustev-conformance/expected/local-embed/local-embed.support-routing/SYNTHETIC.blank-message.judgment.json",
       "normalize": [],
-      "sha256": "44f24c82e85b49ea02ba48a680383a8471141bdc04058b9e056619761235dc29"
+      "sha256": "4d629755fe5b36f2332980611f3292bd33cfc525e041d36aaabeefd35a3338db"
     },
     {
       "file": "SYNTHETIC.blank-message.record.json",
       "golden": "tools/rustev-conformance/expected/local-embed/local-embed.support-routing/SYNTHETIC.blank-message.record.json",
       "normalize": [],
-      "sha256": "24f0ee464cb5599d97e69b51c8925f1e87584b206b7f724768ee059fa0cc3c01"
+      "sha256": "2c405d59cf7cc6ccbca77822f8bee5a555de1bdd8eb90b7c8c9ec2902d7af36d"
     },
     {
       "file": "SYNTHETIC.blank-message.result.json",
@@ -148,13 +148,13 @@
       "file": "SYNTHETIC.sr-c01.judgment.json",
       "golden": "tools/rustev-conformance/expected/local-embed/local-embed.support-routing/SYNTHETIC.sr-c01.judgment.json",
       "normalize": [],
-      "sha256": "3d69eb68364493ae75221ea0ad5575d32f32c5e1b277f3b9665fe5f4caae2d51"
+      "sha256": "2361ed042c97bb65971dd01cce1922ad25f406ea6cd69dfda0ac9440faa8228a"
     },
     {
       "file": "SYNTHETIC.sr-c01.record.json",
       "golden": "tools/rustev-conformance/expected/local-embed/local-embed.support-routing/SYNTHETIC.sr-c01.record.json",
       "normalize": [],
-      "sha256": "10229a53fa30f31ec2150edae1ca201875093285bea4e288bade2c8c6436a456"
+      "sha256": "d8b29273e8f01e45f7e250627e83605305cf2c1d885239efc1bbdba1a0b3fda8"
     },
     {
       "file": "SYNTHETIC.sr-c01.result.json",
@@ -166,13 +166,13 @@
       "file": "SYNTHETIC.sr-f01.judgment.json",
       "golden": "tools/rustev-conformance/expected/local-embed/local-embed.support-routing/SYNTHETIC.sr-f01.judgment.json",
       "normalize": [],
-      "sha256": "16b1f0c452e40f3e9b57bd8ae609bb32e6e30fda693ac93b140a4a9570a85291"
+      "sha256": "c35b0d9da3dce9ebef0266034cf4706c786f6f8e791bf7db90c6520c11d2d3ca"
     },
     {
       "file": "SYNTHETIC.sr-f01.record.json",
       "golden": "tools/rustev-conformance/expected/local-embed/local-embed.support-routing/SYNTHETIC.sr-f01.record.json",
       "normalize": [],
-      "sha256": "86a6ee116798889401117644b0d70223ad394c04fe6769a9d22406a602b4e1b3"
+      "sha256": "e1cf74779ce1a53cd9602644566167ca2d76576c03d5a8223406df534411fa0f"
     },
     {
       "file": "SYNTHETIC.sr-f01.result.json",
@@ -184,13 +184,13 @@
       "file": "SYNTHETIC.sr-m01.judgment.json",
       "golden": "tools/rustev-conformance/expected/local-embed/local-embed.support-routing/SYNTHETIC.sr-m01.judgment.json",
       "normalize": [],
-      "sha256": "e24568d4730efe7f7f7c72c6b9a76eeeb1e13f418f61a351f37311aa91fd627b"
+      "sha256": "74b686b4468873ec9bb1905c746afa5cf770eb7dc168bdd3f59cc27e9d1d0688"
     },
     {
       "file": "SYNTHETIC.sr-m01.record.json",
       "golden": "tools/rustev-conformance/expected/local-embed/local-embed.support-routing/SYNTHETIC.sr-m01.record.json",
       "normalize": [],
-      "sha256": "fd202c611de763193faf1d0acb9e8fbec1beb666c8aa617b019fc584222ccaa1"
+      "sha256": "cc19b8def44c720e496ca3f26d2c5ed9a4f90f2041653afa61a3c94efb0cf7d0"
     },
     {
       "file": "SYNTHETIC.sr-m01.result.json",
@@ -202,13 +202,13 @@
       "file": "SYNTHETIC.sr-t01.judgment.json",
       "golden": "tools/rustev-conformance/expected/local-embed/local-embed.support-routing/SYNTHETIC.sr-t01.judgment.json",
       "normalize": [],
-      "sha256": "e61a46982e21d73602c35d06dc4a68569a3fd3003b65df91d7ef0637c9301cb1"
+      "sha256": "7b7358c0df8ac9f060333cbe03a8fda9fcf5589a664a303c56e522a1650dd1ed"
     },
     {
       "file": "SYNTHETIC.sr-t01.record.json",
       "golden": "tools/rustev-conformance/expected/local-embed/local-embed.support-routing/SYNTHETIC.sr-t01.record.json",
       "normalize": [],
-      "sha256": "2595544a73fc7bc71d8365b43dcc121ca8625c12c9a3cf2c1b371266b3fc42bb"
+      "sha256": "ac9e8a6537d07bfc201b38cab645aaadcac082177c3908cb340182e78927084e"
     },
     {
       "file": "SYNTHETIC.sr-t01.result.json",

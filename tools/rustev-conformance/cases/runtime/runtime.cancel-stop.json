@@ -5,7 +5,7 @@
     {
       "name": "support.plan.json",
       "path": "tools/rustev-conformance/fixtures/runtime/support.plan.json",
-      "sha256": "46cd5b8e4d20dba743ec37895926ad83f1abb9a9f629f0702b1e36cdc983c068"
+      "sha256": "793ed8abb434c0a83635c4a72acb353c6554f8222002e3fe80c480b86a57ab70"
     },
     {
       "name": "support.snapshot.json",
@@ -44,7 +44,7 @@
       "file": "d1.record.json",
       "golden": "tools/rustev-conformance/expected/runtime/runtime.cancel-stop/d1.record.json",
       "normalize": [],
-      "sha256": "29c29902e85a12d5d7baf58cfb7a2ab87fc5fb3e2eb368cab497366c5122bf1e"
+      "sha256": "5407ed7c395b29f59a5b8a6bd3210d90e19c26e6e832b4414117148d3133cebc"
     },
     {
       "file": "d1.result.json",

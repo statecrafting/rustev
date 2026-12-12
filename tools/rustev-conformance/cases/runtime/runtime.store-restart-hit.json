@@ -5,7 +5,7 @@
     {
       "name": "store.plan.json",
       "path": "tools/rustev-conformance/fixtures/store/store.plan.json",
-      "sha256": "a5a9d2f35831bd6dc0ebe81c66c65520666315d5809a795a6663a1c452fd6da3"
+      "sha256": "21823dc52cf4b5b4158861346cbd0d2d96d912e85163bbf203acd084fd9e6924"
     },
     {
       "name": "support.snapshot.json",
@@ -50,7 +50,7 @@
       "file": "after.record.json",
       "golden": "tools/rustev-conformance/expected/runtime/runtime.store-restart-hit/after.record.json",
       "normalize": [],
-      "sha256": "be5463bba34aeeb977cb793fd22a15b9f47e15dd7742e44fd7d23d48f6adb010"
+      "sha256": "fe17c5fc92b0413c3fea95d90f5932a5e1c8fe949a196661a9ed6ff30ae5fc1d"
     },
     {
       "file": "after.result.json",
@@ -62,7 +62,7 @@
       "file": "cold.record.json",
       "golden": "tools/rustev-conformance/expected/runtime/runtime.store-restart-hit/cold.record.json",
       "normalize": [],
-      "sha256": "6be7fb24a9a90d734b180e6e424de3c2348dbabdffdc669776c203fc0fe2b120"
+      "sha256": "ec538ffe2064f9ae513b907519fe386e69dafd1f097495b7e3a4f2d033b7169b"
     },
     {
       "file": "cold.result.json",
@@ -74,7 +74,7 @@
       "file": "warm.record.json",
       "golden": "tools/rustev-conformance/expected/runtime/runtime.store-restart-hit/warm.record.json",
       "normalize": [],
-      "sha256": "386805dff756f4603ac8e815fa43015025e9bd0dad35f841ab5a169bce32a43d"
+      "sha256": "12dc646317c786102cfaed167511a439227aeafadf6c4d103350fef2e7a25426"
     },
     {
       "file": "warm.result.json",
