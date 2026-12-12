@@ -2,7 +2,7 @@
 id: "076-release-evidence-a-stranger-can-check"
 title: "Release evidence a stranger can check (amends 021, 031 and 058)"
 status: approved
-implementation: in-progress
+implementation: complete
 created: "2026-12-08"
 summary: >
   An amendment of approved specs 021 (3.8, 3.9), 031 (3.9.3, 3.9.5,
@@ -426,6 +426,30 @@ moves to `in-progress`, not `complete`: the first release tag after this
 remains the live test of the attestation of these assets, of
 `github-release`'s upload of them and of 3.5's comparison before upload
 (Acceptance item 3).
+
+**Complete, 2026-12-12: the `v0.8.1` release run (Acceptance item 3).**
+The signed tag `v0.8.1` on `main` commit `b46e4afd` (#634) started
+`release.yml` run 49001096617, the first release tag after this spec. It
+exercised live what the dry run could not:
+
+- 3.2: `github-release` uploaded the evidence assets to the release
+  (154 assets): `crate-reproducibility.txt` (13 archives byte-identical),
+  `artifact-reproducibility.json` (38 pairs, no problem),
+  `allowed_signers`, `toolchain.txt`, `release-manifest.json` and
+  `SHA256SUMS`, each with its `.intoto.jsonl` build-provenance
+  attestation (73 attestation bundles in all), and `verify-release`
+  passed over the published assets.
+- 3.5: `publish-crates` compared each crate's `cargo package` output with
+  the attested `.crate` before its upload and published all 13 at
+  `0.8.1`; a difference would have stopped the job before that crate.
+- 3.1: npm publication was unchanged and published `0.8.1`.
+
+The run's `qualify` stage failed on the image step of the two glibc
+platforms, a harness defect outside this spec (spec 060's record,
+2026-12-12, #635); `qualify.yml` run 49020555262 (harness from `main`, 056 3.5) recorded `v0.8.1`
+`qualified` on all seven platforms and attached its `qualification-`
+assets, requalifying it with the
+corrected harness. Every Acceptance item is met; this closes the spec.
 
 ## Owner decisions (2026-12-09)
 
