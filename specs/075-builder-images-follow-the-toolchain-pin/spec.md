@@ -2,7 +2,7 @@
 id: "075-builder-images-follow-the-toolchain-pin"
 title: "The Linux builder images follow the toolchain pin (amends 010, 027, 031 and 042)"
 status: approved
-implementation: in-progress
+implementation: complete
 created: "2026-12-03"
 summary: >
   An amendment of approved specs 010 (the `rustev-serve` binding record's
@@ -293,6 +293,25 @@ tarballs) with no difference, the 13 `.crate` archives of
 Every Acceptance item is now
 met; `implementation` stays `in-progress` until the first release tag's
 run, when the move to `complete` takes the owner's signature.
+
+**Complete, 2026-12-12: the `v0.8.1` release run.** The signed tag
+`v0.8.1` on `main` commit `b46e4afd` (#634) started `release.yml` run
+49001096617, the first release tag's run with the new images. Its Linux
+CLI and addon builds and the service image's builder stage ran in the
+two pinned images, each passing `builder-check.sh` ("the image carries
+the pinned Rust 1.100.1") before its first `cargo` (3.2.2). Every
+artifact was built twice on independent runners and compared equal: the
+38 pairs of `artifact-reproducibility.json` with no problem, the 13
+`.crate` archives of `crate-reproducibility.txt`, and both image
+platforms (`image checks`). The crates, npm packages, image and GitHub
+release were published and `verify-release` passed. The run's
+`qualify` stage failed on the image step of the two glibc platforms, a
+harness defect unrelated to the builder images (spec 060's record,
+2026-12-12, #635); `qualify.yml` run 49020555262 (harness from `main`, 056 3.5) recorded `v0.8.1`
+`qualified` on all seven platforms and attached its `qualification-`
+assets, requalifying it with the
+corrected harness. Every Acceptance item is met in a release; this closes
+the spec.
 
 ## Decisions at approval
 
