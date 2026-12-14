@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rendered by Statecraft from profile github-actions-rust revision 39.
+# Rendered by Statecraft from profile github-actions-rust revision 44.
 # The aggregate gate. It passes only when every job the TRUSTED policy names
 # as required ended the way its event requires:
 #
@@ -56,6 +56,18 @@
 # head. The signature is read from the pull request's comments; who posted a
 # comment is never read, only whether a signature in it verifies. A base
 # whose policy pins no signer admits no such pull request.
+#
+# The supply-chain selection is read at the base as every rule is (revision
+# 40, spec 140): where the policy at the base records ci.supply_chain as
+# `none`, the required supply-chain job passed without judging anything, and
+# the gate says so in its summary on every event, whatever else it decides.
+#
+# A security key's signature carries a flags byte that OpenSSH does not judge
+# when it verifies (revision 41, spec 141). After ssh-keygen verifies such a
+# signature the gate reads that byte from the signature itself and admits it
+# only with user presence (0x01), and, for a key the policy marks
+# verify-required, with user verification (0x04) as well. A signature whose
+# blob it cannot read to that byte admits nothing.
 #
 # Inputs, all from the environment: NEEDS_JSON (toJSON(needs)), EVENT_NAME,
 # HEAD_SHA, BASE_SHA (the pull request base, or the push's previous head),
@@ -125,6 +137,17 @@ else
   fi
   cp "$POLICY" "$work/policy.json"
   say "policy: the base carries none, so the candidate's is read; this pull request adopts the gate and is an authority change"
+fi
+
+# Revision 40 (spec 140 section 3.4): the supply-chain selection, read from the
+# policy at the base. A base policy with no supplyChain member reads as cargo,
+# and so does the adoption, whose base carries no policy to say none.
+supply_chain=cargo
+if [ "$trusted" = yes ]; then
+  supply_chain="$(jq -r '.parameters.supplyChain.kind? // "cargo"' "$work/policy.json" 2> /dev/null || echo cargo)"
+fi
+if [ "$supply_chain" = none ]; then
+  say "supply-chain: off (ci.supply_chain is none in the policy at the base); no dependency check judged this change"
 fi
 
 if ! jq -e --arg e "$EVENT_NAME" '.jobs | to_entries | all(.value | has($e))' "$work/policy.json" > /dev/null; then
@@ -395,6 +418,103 @@ SIGN_NAMESPACE=statecraft-reserved-act
 SIGNER_RE='^(ssh-ed25519|sk-ssh-ed25519@openssh\.com|ecdsa-sha2-nistp(256|384|521)|sk-ecdsa-sha2-nistp256@openssh\.com|ssh-rsa) [A-Za-z0-9+/]+={0,2}$'
 SIGNATURES_READ=100
 
+# Revision 41 (spec 141 section 3.3): the one option an entry may carry, the
+# word and one space, and only before a security key. It is never written to
+# the allowed-signers file: OpenSSH refuses it there, and checks neither flag
+# of a security-key signature, so the gate reads the flags itself.
+VERIFY_REQUIRED='verify-required '
+SECURITY_KEY_RE='^sk-(ssh-ed25519|ecdsa-sha2-nistp256)@openssh\.com '
+
+# sk_flags <armored signature file>: 0, with flags set to the flags byte of
+# the security-key signature in it; otherwise 1, and flags_why says where
+# the blob ends. The blob is the six bytes SSHSIG, a 32-bit version, then
+# the public key, namespace, reserved and hash-algorithm strings (each a
+# 32-bit length and its bytes), then the signature string; inside that, the
+# signature type and the signature, each a string, and then the flags. Every
+# length is checked against what is left before it is used.
+sk_flags() {
+  local hex pos end len total n
+  flags=""
+  flags_why=""
+  if ! sed -e '/^-----BEGIN SSH SIGNATURE-----$/d' -e '/^-----END SSH SIGNATURE-----$/d' "$1" | tr -d ' \t\r\n' > "$work/blob.b64" \
+    || ! { base64 -d < "$work/blob.b64" > "$work/blob" 2> /dev/null || base64 -D < "$work/blob.b64" > "$work/blob" 2> /dev/null; } \
+    || ! hex="$(od -An -v -tx1 "$work/blob" | tr -d ' \n')"; then
+    flags_why="its blob is not base64"
+    return 1
+  fi
+  total="${#hex}"
+  if [[ ! "$hex" =~ ^[0-9a-f]*$ ]] || [ "$total" -lt 20 ] || [ "${hex:0:12}" != 535348534947 ]; then
+    flags_why="its blob ends before the flags byte (it is not an SSHSIG blob)"
+    return 1
+  fi
+  pos=20
+  end="$total"
+  # Five strings of the blob, the fifth being the signature, which is
+  # entered and not skipped; then the two strings inside it.
+  for n in 1 2 3 4 5 6 7; do
+    if [ $((pos + 8)) -gt "$end" ]; then
+      flags_why="its blob ends before the flags byte"
+      return 1
+    fi
+    len=$((16#${hex:pos:8}))
+    pos=$((pos + 8))
+    if [ $((pos + 2 * len)) -gt "$end" ]; then
+      flags_why="a length in its blob runs past its end"
+      return 1
+    fi
+    if [ "$n" -eq 5 ]; then
+      end=$((pos + 2 * len))
+    else
+      pos=$((pos + 2 * len))
+    fi
+  done
+  if [ $((pos + 2)) -gt "$end" ]; then
+    flags_why="its blob ends before the flags byte"
+    return 1
+  fi
+  flags=$((16#${hex:pos:2}))
+}
+
+# flags_admit <fingerprint> <armored signature file>: 0 when the signature,
+# which ssh-keygen verified as that key's, is admitted. A key that is not a
+# security key has no flags and is admitted as spec 119 admits it. A
+# security key's signature needs user presence (0x01) and, when the key is
+# marked verify-required, user verification (0x04). Otherwise 1, and
+# flags_why says why. The key is found by its fingerprint among the pinned
+# ones; a signature whose key the gate cannot find is not admitted.
+flags_admit() {
+  local fingerprint="$1" marked key found="" one
+  flags_why=""
+  while IFS=' ' read -r marked key; do
+    printf '%s\n' "$key" > "$work/one-key"
+    one="$(ssh-keygen -l -E sha256 -f "$work/one-key" 2> /dev/null | awk '{ print $2 }')" || one=""
+    if [ -n "$one" ] && [ "$one" = "$fingerprint" ]; then
+      found=yes
+      break
+    fi
+  done < "$work/signer-keys"
+  if [ -z "$found" ]; then
+    flags_why="the key ssh-keygen reported is not one the gate can find among the pinned keys"
+    return 1
+  fi
+  if [[ ! "$key" =~ $SECURITY_KEY_RE ]]; then
+    return 0
+  fi
+  if ! sk_flags "$2"; then
+    flags_why="a security-key signature verified and is not admitted: ${flags_why}"
+    return 1
+  fi
+  if [ $((flags & 1)) -eq 0 ]; then
+    flags_why="a security-key signature verified and is not admitted: its flags do not have user presence (0x01)"
+    return 1
+  fi
+  if [ "$marked" = verify-required ] && [ $((flags & 4)) -eq 0 ]; then
+    flags_why="a signature by a key pinned verify-required verified and is not admitted: its flags do not have user verification (0x04)"
+    return 1
+  fi
+  return 0
+}
+
 # owner_signed <pull request> <head>: 0 when a comment of the pull request
 # carries an SSH signature over the statement for that pull request and head
 # that verifies against a key the policy at the base pins; it sets
@@ -404,6 +524,7 @@ SIGNATURES_READ=100
 # directory.
 owner_signed() {
   local pr="$1" head="$2" signer count tried i
+  local marked refused=""
   signed_by=""
   signature_why=""
   # One line per pinned entry: a line break inside one is not two keys.
@@ -413,11 +534,24 @@ owner_signed() {
     return 1
   fi
   : > "$work/allowed-signers"
+  : > "$work/signer-keys"
   while IFS= read -r signer; do
+    # Revision 41: the mark is taken off, and admitted only before a
+    # security key. The allowed-signers line is spec 119's, without it.
+    marked=bare
+    if [ "${signer#"$VERIFY_REQUIRED"}" != "$signer" ]; then
+      marked=verify-required
+      signer="${signer#"$VERIFY_REQUIRED"}"
+      if [[ ! "$signer" =~ $SECURITY_KEY_RE ]]; then
+        signature_why="the policy at the base marks verify-required a signer that is not a security key"
+        return 1
+      fi
+    fi
     if [[ ! "$signer" =~ $SIGNER_RE ]]; then
       signature_why="the policy at the base pins a signer that is not a bare SSH public key"
       return 1
     fi
+    printf '%s %s\n' "$marked" "$signer" >> "$work/signer-keys"
     printf 'owner namespaces="%s" %s\n' "$SIGN_NAMESPACE" "$signer" >> "$work/allowed-signers"
   done < "$work/signers"
   case "$pr" in
@@ -453,11 +587,24 @@ owner_signed() {
     if ssh-keygen -Y verify -f "$work/allowed-signers" -I owner -n "$SIGN_NAMESPACE" \
       -s "$work/signature.$i" < "$work/statement" > "$work/verified" 2> /dev/null; then
       signed_by="$(sed -n 's/.* key \(SHA256:[A-Za-z0-9+\/]*\).*/\1/p' "$work/verified")"
+      # Revision 41: ssh-keygen has said whose signature it is, and says
+      # nothing of a security key's flags.
+      if ! flags_admit "$signed_by" "$work/signature.$i"; then
+        [ -n "$refused" ] || refused="$flags_why"
+        signed_by=""
+        i=$((i - 1))
+        tried=$((tried + 1))
+        continue
+      fi
       return 0
     fi
     i=$((i - 1))
     tried=$((tried + 1))
   done
+  if [ -n "$refused" ]; then
+    signature_why="its comments carry ${count} SSH signature(s) and none is admitted for this head: ${refused}"
+    return 1
+  fi
   signature_why="its comments carry ${count} SSH signature(s) and none verifies against a pinned owner key for this head"
   return 1
 }

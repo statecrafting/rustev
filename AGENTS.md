@@ -47,7 +47,7 @@ acceptance.
 
 ## Continuous integration
 
-CI is the Statecraft setup profile `github-actions-rust` (revision 39): one
+CI is the Statecraft setup profile `github-actions-rust` (revision 44): one
 required check, `ci-gate`, over governance, preflight, code, the AI review and the
 declared extra jobs (`ci.extra_required_jobs`) `boundaries` and `verify`
 (`.github/workflows/boundaries.yml`, `.github/workflows/verify.yml`, owned by
@@ -55,12 +55,16 @@ spec 001), `bindings` (`.github/workflows/bindings.yml`, spec 027) and
 `release-checks` (`.github/workflows/release-checks.yml`, spec 031). The managed files (`.github/workflows/statecraft-*.yml`,
 `scripts/statecraft/*`, `.statecraft/setup/*`, `.github/CODEOWNERS`) change
 only by editing `project.setup.parameters` in `.statecraft/environment.json`
-and re-rendering with `statecraft-cli init plan|apply`, never by hand. Any
+and re-rendering with `statecraft-cli init plan|apply`, never by hand; a move
+to a newer revision goes through `statecraft-cli env upgrade <path>`, then
+`env upgrade <path> --plan <identity>`. Any
 change under `.github/workflows/` or `scripts/statecraft/`, and to
 `scripts/check-authored-content.sh`, needs the owner's approval of the
 `statecraft-review-exception` Environment once and, from revision 37, the
 owner's SSH signature over the pull request's exact head, verified against
-`governance.owner_signers`; approving the Environment alone admits nothing,
+`governance.owner_signers` (from revision 41 a required parameter, and a
+security-key signature needs the user-presence flag, so the key must be
+touched); approving the Environment alone admits nothing,
 and a push after signing needs a new signature. A move of a spec to
 `complete` needs the same (revision 38): `project.review.completion` is
 not declared, so the completion policy is `owner`. The AI review leaves out

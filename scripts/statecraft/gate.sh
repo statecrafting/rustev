@@ -1,5 +1,5 @@
 #!/bin/sh
-# Rendered by Statecraft from profile github-actions-rust revision 39.
+# Rendered by Statecraft from profile github-actions-rust revision 44.
 # The one definition of this repository's gate: `make gate` and `make code`
 # run it locally, and CI runs the same script, so the two cannot drift. Only
 # the repository-local .bin/spec-spine is used; a spec-spine elsewhere
@@ -47,7 +47,7 @@ FAIL_ON_UNRESOLVED=true
 REQUIRE_RATIFIED=true
 
 usage() {
-  echo "usage: gate.sh governance|preflight|code|couple|couple-group|base|text|commits|pin" >&2
+  echo "usage: gate.sh governance|extra|preflight|code|couple|couple-group|base|text|commits|pin" >&2
   leave 3
 }
 
@@ -342,7 +342,129 @@ judge_base() {
   echo "the base is the default branch $DEFAULT_BRANCH"
 }
 
+# Revision 43 (spec 144): the extra governance checks. The entries are read
+# from the policy at the base, as every rule is, never from the candidate; a
+# local run names no base and reads the working tree's policy. Each entry is
+# one verb of a closed list with its one argument in a closed form, judged
+# here again by the shape the plan admits, and run as the pinned spec-spine
+# with an argument vector built word by word: no entry reaches a shell, and
+# none carries a flag or a path outside the repository. Every entry runs
+# whatever an earlier one returned, and the step leaves with the worst result.
+EXTRA_CHECKS_MAX=8
+EXTRA_POLICY=.statecraft/setup/github-actions-rust.json
+
+# A plain repository-relative path: letters, digits, '.', '_', '-' and '/';
+# not absolute, not beginning with '-', no '..' segment and no empty one.
+plain_path() {
+  case "$1" in
+    "" | /* | -* | */ | *//* | *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._/-]*) return 1 ;;
+  esac
+  case "/$1/" in */../*) return 1 ;; esac
+  return 0
+}
+
+# One line of the step's report, on the log and in the job summary.
+extra_say() {
+  echo "$1"
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    echo "- $1" >> "$GITHUB_STEP_SUMMARY"
+  fi
+}
+
+extra_checks() {
+  if ! command -v jq > /dev/null 2>&1; then
+    echo "gate.sh: jq is not on PATH; the extra checks are read from the policy with it" >&2
+    leave 2
+  fi
+  xt=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/statecraft-extra.XXXXXX") || leave 4
+  if [ -n "$BASE_SHA" ]; then
+    if ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+      echo "gate.sh: cannot read the base commit $BASE_SHA" >&2
+      leave 2
+    fi
+    if [ -n "$(git ls-tree "$BASE_SHA" -- "$EXTRA_POLICY")" ]; then
+      git show "$BASE_SHA:$EXTRA_POLICY" > "$xt/policy.json" || leave 4
+    else
+      # The adoption: the base carries no policy, so it declares none.
+      echo '{}' > "$xt/policy.json"
+    fi
+  elif [ -f "$EXTRA_POLICY" ]; then
+    cat "$EXTRA_POLICY" > "$xt/policy.json" || leave 4
+  else
+    echo '{}' > "$xt/policy.json"
+  fi
+  if ! xt_count=$(jq -r '.parameters.extraChecks // [] | if type == "array" then length else "not-a-list" end' "$xt/policy.json" 2>/dev/null); then
+    echo "gate.sh: the policy the extra checks are read from is not JSON" >&2
+    leave 2
+  fi
+  case "$xt_count" in
+    0)
+      extra_say "no extra governance check is declared (governance.extra_checks)"
+      rm -rf "$xt"
+      return 0 ;;
+    "" | *[!0-9]*)
+      echo "gate.sh: parameters.extraChecks in the policy is not a list; no extra check is run" >&2
+      leave 2 ;;
+  esac
+  if [ "$xt_count" -gt "$EXTRA_CHECKS_MAX" ]; then
+    echo "gate.sh: parameters.extraChecks in the policy names $xt_count entries, over the $EXTRA_CHECKS_MAX allowed; no extra check is run" >&2
+    leave 2
+  fi
+  need_spec_spine
+  xt_worst=0
+  xt_i=0
+  : > "$xt/seen"
+  while [ "$xt_i" -lt "$xt_count" ]; do
+    xt_n=$((xt_i + 1))
+    # Exactly the keys verb and request, both strings; anything else reads
+    # as an entry with no verb.
+    xt_shape='.parameters.extraChecks[$i] | if type == "object" and (keys == ["request", "verb"]) and (.verb | type == "string") and (.request | type == "string") then . else {verb: "", request: ""} end'
+    xt_verb=$(jq -r --argjson i "$xt_i" "$xt_shape | .verb" "$xt/policy.json") || leave 4
+    xt_request=$(jq -r --argjson i "$xt_i" "$xt_shape | .request" "$xt/policy.json") || leave 4
+    xt_rc=0
+    if [ "$xt_verb" != "reference check" ] || ! plain_path "$xt_request"; then
+      echo "gate.sh: extra check $xt_n in the policy is not an entry this gate runs (a verb of its closed list with a plain repository-relative request); it is not run" >&2
+      extra_say "extra check $xt_n: not run, refused (not an entry this gate runs)"
+      xt_rc=2
+    elif grep -qxF "$xt_verb $xt_request" "$xt/seen"; then
+      echo "gate.sh: extra check $xt_n repeats $xt_verb --request $xt_request; it is not run again" >&2
+      extra_say "extra check $xt_n: $xt_verb --request $xt_request: not run, refused (a repeated entry)"
+      xt_rc=2
+    elif [ -L "$xt_request" ] || [ ! -f "$xt_request" ] || ! git ls-files --error-unmatch -- "$xt_request" > /dev/null 2>&1; then
+      echo "gate.sh: extra check $xt_n names $xt_request, which is not a regular file git tracks here; it is not run" >&2
+      extra_say "extra check $xt_n: $xt_verb --request $xt_request: not run, refused (the request is not a regular tracked file)"
+      xt_rc=2
+    else
+      echo "$xt_verb $xt_request" >> "$xt/seen"
+      # The subshell keeps this script running after spec_spine leaves with
+      # the translated code, so every entry runs.
+      (spec_spine reference check --request "$xt_request") || xt_rc=$?
+      case "$xt_rc" in
+        0) xt_word=ok ;;
+        1) xt_word=finding ;;
+        2) xt_word=refused ;;
+        *) xt_word=failed ;;
+      esac
+      extra_say "extra check $xt_n: $xt_verb --request $xt_request: $xt_word"
+    fi
+    if [ "$xt_rc" -gt "$xt_worst" ]; then xt_worst=$xt_rc; fi
+    xt_i=$xt_n
+  done
+  rm -rf "$xt"
+  if [ "$xt_worst" -ne 0 ]; then
+    echo "gate.sh: an extra governance check did not pass (gate exit $xt_worst)" >&2
+    case "$xt_worst" in
+      1) leave 1 ;;
+      2) leave 2 ;;
+      *) leave 4 ;;
+    esac
+  fi
+}
+
 case "$MODE" in
+  extra)
+    extra_checks
+    ;;
   governance)
     need_spec_spine
     spec_spine check --fail-on-warn

@@ -1,5 +1,5 @@
-# Rendered by Statecraft from profile github-actions-rust revision 39
-# (identity 8da5c02786a693fef644b153f377545cf5124810a997adc895575fdd04aca0ac). A managed file and a member of this
+# Rendered by Statecraft from profile github-actions-rust revision 44
+# (identity 208c1f5c6c580a80766d52b29805c134d8eef06352d08f81dc25372da78dd594). A managed file and a member of this
 # repository's authority set: an edit here changes the gate that judges every
 # pull request, and `statecraft doctor` names it. The policy the aggregate gate
 # enforces is .statecraft/setup/github-actions-rust.json, read at the base.
@@ -325,6 +325,19 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: sh "${STATECRAFT_GATE:?}" governance
+      # Revision 43 (spec 144): the read-only spec-spine checks the project
+      # names in governance.extra_checks, read from the policy at the base
+      # and run by the base's gate.sh, on every event. A base gate.sh without
+      # the verb (the adoption) carries no policy that could declare one.
+      - name: Extra governance checks
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: |
+          if ! grep -q '^  extra)' "${STATECRAFT_GATE:?}"; then
+            echo "the base's gate.sh predates revision 43 (the adoption): it declares no extra governance check"
+            exit 0
+          fi
+          sh "${STATECRAFT_GATE:?}" extra
       # Revision 4, rule 3: the title and body become the landed commit's
       # message (governance.authored_content_text).
       - name: Authored-content rules (title and body)
