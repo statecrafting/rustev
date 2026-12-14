@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rendered by Statecraft from profile github-actions-rust revision 39.
+# Rendered by Statecraft from profile github-actions-rust revision 44.
 # The AI review: subject, invocation, classification and the evidence record.
 #
 # Contributor content is data. The diff and the context reach the reviewer on
@@ -286,12 +286,6 @@ note "AI review credential: ${credential_class}"
 # Statecraft when it rendered them (no whitespace, quotes or `..`). Renames
 # are read as a deletion and an addition (revision 12), so every path the
 # change touches is named and each file's added lines are its own.
-pathspec=(-- .)
-set -f
-for prefix in $EXCLUDE; do
-  pathspec+=(":(exclude)${prefix}")
-done
-set +f
 # An unreadable base refuses before anything is read (spec 041 section 3.1):
 # no diff, no policy and no context is taken from the candidate in its place.
 if ! git cat-file -e "${BASE_SHA}^{commit}" 2> /dev/null; then
@@ -299,6 +293,156 @@ if ! git cat-file -e "${BASE_SHA}^{commit}" 2> /dev/null; then
   note "AI review BLOCKS: cannot read the base commit ${BASE_SHA}"
   exit 2
 fi
+# Revision 44 (spec 145): the derived prefixes. Two trees another required
+# check verifies are added to the prefixes EXCLUDE names, read from the base
+# commit and never the candidate: the derived_dir of the [layout] table of
+# spec-spine.toml (spec 077's reading, .derived when none is declared), and
+# the outputDir of the request each `reference check` entry of
+# parameters.extraChecks in the policy names (spec 144). A value is added only
+# when it is a plain repository-relative path that covers nothing the review
+# reads or is judged by; otherwise SUBJECT names it and why. The file holds
+# one `prefix<TAB>source<TAB>kind` line per prefix, review.exclude's first, as
+# review.exclude writes them; kind is `derived` for a prefix section 3.1 of
+# spec 145 derives, including one review.exclude already names (its source
+# stays review.exclude), and `-` otherwise.
+POLICY=.statecraft/setup/github-actions-rust.json
+DEFAULT_CONTEXT_PATHS='AGENTS.md .statecraft/AGENTS.md .statecraft/REVIEW.md REVIEW.md standards/spec/constitution.md standards/spec/contract.md'
+: > "$TMPD/exclude-prefixes"
+: > "$TMPD/derived-notes"
+set -f
+for prefix in $EXCLUDE; do
+  printf '%s\treview.exclude\t-\n' "$prefix" >> "$TMPD/exclude-prefixes"
+done
+set +f
+plain_prefix_refusal() {
+  local p="$1" seg
+  case "$p" in
+    "") echo "is empty"; return ;;
+    .) echo "is the whole tree"; return ;;
+    /*) echo "is absolute"; return ;;
+  esac
+  if ! LC_ALL=C bash -c '[[ "$1" =~ ^[A-Za-z0-9_./-]+$ ]]' _ "$p"; then
+    echo "contains a character outside letters, digits, \`.\`, \`_\`, \`-\` and \`/\`"
+    return
+  fi
+  local IFS=/
+  for seg in ${p%/}; do
+    case "$seg" in
+      "") echo "has an empty segment"; return ;;
+      . | ..) echo "has a \`.\` or \`..\` segment"; return ;;
+    esac
+  done
+  case "${p%/}" in */ | *//*) echo "has an empty segment"; return ;; esac
+}
+# under <a> <b>: 0 when a equals b or lies inside it.
+under() {
+  case "${1%/}/" in "${2%/}"/*) return 0 ;; esac
+  return 1
+}
+# overlaps <a> <b>: 0 when a equals b, contains it or lies inside it.
+overlaps() {
+  under "$1" "$2" || under "$2" "$1"
+}
+# derived_prefix <value> <source> <request>: add it or say why not. The
+# request is the document the value was read from, "" for spec-spine.toml.
+derived_prefix() {
+  local value="$1" source="$2" request="$3" why="" p c
+  why="$(plain_prefix_refusal "$value")"
+  if [ -z "$why" ]; then
+    value="${value%/}"
+    for p in specs standards .github .claude scripts AGENTS.md REVIEW.md spec-spine.toml "$POLICY" ${request:+"$request"}; do
+      if overlaps "$value" "$p"; then why="covers or lies inside the protected path ${p}"; break; fi
+    done
+  fi
+  if [ -z "$why" ] && overlaps "$value" .statecraft; then
+    if ! under "$value" .statecraft; then
+      why="covers the .statecraft/ area"
+    elif [ -z "$derived_value" ] || ! under "$value" "$derived_value"; then
+      why="lies inside the .statecraft/ area outside its derived directory"
+    fi
+  fi
+  if [ -z "$why" ]; then
+    while IFS= read -r c; do
+      if overlaps "$value" "$c"; then why="covers or lies inside the governance context document ${c}"; break; fi
+    done < "$TMPD/derived-context"
+  fi
+  if [ -n "$why" ]; then
+    printf '  not excluded: %s (%s) %s\n' "$value" "$source" "$why" >> "$TMPD/derived-notes"
+    return
+  fi
+  # A value already present, with or without a trailing `/`, is not repeated;
+  # the present line becomes a derived prefix and keeps its source.
+  awk -F '\t' '{ p = $1; sub(/\/+$/, "", p); print p }' "$TMPD/exclude-prefixes" > "$TMPD/exclude-names"
+  if grep -qxF -- "$value" "$TMPD/exclude-names"; then
+    awk -F '\t' -v OFS='\t' -v v="$value" '{ p = $1; sub(/\/+$/, "", p) } p == v { $3 = "derived" } { print }' \
+      "$TMPD/exclude-prefixes" > "$TMPD/exclude-prefixes.new"
+    mv "$TMPD/exclude-prefixes.new" "$TMPD/exclude-prefixes"
+  else
+    printf '%s\t%s\tderived\n' "$value" "$source" >> "$TMPD/exclude-prefixes"
+  fi
+}
+# The governance-context documents the review reads at the base (spec 041):
+# the defaults and review.context_paths of the policy at the base.
+: > "$TMPD/derived-context"
+for d in $DEFAULT_CONTEXT_PATHS; do printf '%s\n' "$d" >> "$TMPD/derived-context"; done
+policy_at_base=false
+if git cat-file -e "${BASE_SHA}:${POLICY}" 2> /dev/null && git show "${BASE_SHA}:${POLICY}" > "$TMPD/derived-policy.json" 2> /dev/null; then
+  if jq -e 'type == "object"' "$TMPD/derived-policy.json" > /dev/null 2>&1; then
+    policy_at_base=true
+    jq -r '(.review.context_paths // []) | if type == "array" then .[] | select(type == "string") else empty end' \
+      "$TMPD/derived-policy.json" >> "$TMPD/derived-context" 2> /dev/null || true
+  fi
+fi
+derived_value=""
+declared_derived=.derived
+if git cat-file -e "${BASE_SHA}:spec-spine.toml" 2> /dev/null; then
+  declared="$(git show "${BASE_SHA}:spec-spine.toml" 2> /dev/null | awk '
+    /^[ \t]*\[/ { t = $0; gsub(/[ \t]/, "", t); sub(/#.*/, "", t); table = t; next }
+    !seen && table == "[layout]" && /^[ \t]*derived_dir[ \t]*=[ \t]*"[^"]*"[ \t]*(#.*)?$/ {
+      v = $0; sub(/^[^"]*"/, "", v); sub(/".*$/, "", v); print "=" v; seen = 1
+    }')"
+  if [ -n "$declared" ]; then declared_derived="${declared#=}"; fi
+fi
+if [ -z "$(plain_prefix_refusal "$declared_derived")" ]; then
+  derived_value="${declared_derived%/}"
+fi
+derived_prefix "$declared_derived" "spec-spine.toml derived_dir" ""
+if [ "$policy_at_base" = true ]; then
+  jq -r '.parameters.extraChecks // [] | if type == "array" then .[] | select(type == "object" and (keys == ["request", "verb"]) and (.verb == "reference check") and (.request | type == "string")) | .request else empty end' \
+    "$TMPD/derived-policy.json" 2> /dev/null > "$TMPD/derived-requests" || : > "$TMPD/derived-requests"
+  while IFS= read -r request; do
+    [ -n "$request" ] || continue
+    source="reference export ${request}"
+    why="$(plain_prefix_refusal "$request")"
+    if [ -n "$why" ]; then
+      printf '  not excluded: the request %s (%s) %s\n' "$request" "$source" "$why" >> "$TMPD/derived-notes"
+      continue
+    fi
+    entry="$(git ls-tree --full-tree "${BASE_SHA}" -- "$request" 2> /dev/null | awk -F '\t' -v p="$request" '$2 == p { print $1 }')"
+    mode=""
+    oid=""
+    read -r mode _ oid <<< "$entry" || true
+    case "$mode" in
+      100644 | 100755) ;;
+      *)
+        printf '  not excluded: the request %s (%s) is not a regular file at the base\n' "$request" "$source" >> "$TMPD/derived-notes"
+        continue
+        ;;
+    esac
+    out_dir="$(git cat-file blob "$oid" 2> /dev/null | jq -r 'if type == "object" and (.outputDir | type == "string") then "=" + .outputDir else empty end' 2> /dev/null)" || out_dir=""
+    if [ -z "$out_dir" ]; then
+      printf '  not excluded: the request %s (%s) is not JSON with a string outputDir\n' "$request" "$source" >> "$TMPD/derived-notes"
+      continue
+    fi
+    derived_prefix "${out_dir#=}" "$source" "$request"
+  done < "$TMPD/derived-requests"
+fi
+pathspec=(-- .)
+set -f
+while IFS=$'\t' read -r prefix _; do
+  pathspec+=(":(exclude)${prefix}")
+done < "$TMPD/exclude-prefixes"
+set +f
 range=(--no-renames "${BASE_SHA}...${HEAD_SHA}")
 git diff "${range[@]}" "${pathspec[@]}" > "$TMPD/pr-diff.txt"
 git diff --name-only "${range[@]}" "${pathspec[@]}" | sort -u > "$TMPD/changed-paths"
@@ -313,11 +457,18 @@ git diff --numstat -z "${range[@]}" "${pathspec[@]}" > "$TMPD/numstat"
 excluded_listed=0
 excluded_unlisted=0
 set -f
-for prefix in $EXCLUDE; do
+while IFS=$'\t' read -r prefix source kind; do
   git diff --name-only "${range[@]}" -- "$prefix" | LC_ALL=C sort -u > "$TMPD/excluded-names"
   n="$(wc -l < "$TMPD/excluded-names" | tr -d ' ')"
   [ "$n" -gt 0 ] || continue
-  echo "  ${prefix}: ${n} changed path(s)" >> "$TMPD/excluded-section"
+  # Revision 44 (spec 145 section 3.3): a derived prefix is shown with a
+  # trailing `/` and its source, review.exclude when that already names it;
+  # every other prefix review.exclude names is listed as in revision 43.
+  if [ "$kind" = derived ]; then
+    echo "  ${prefix%/}/ (${source}): ${n} changed path(s)" >> "$TMPD/excluded-section"
+  else
+    echo "  ${prefix}: ${n} changed path(s)" >> "$TMPD/excluded-section"
+  fi
   room=$(( 50 - excluded_listed ))
   if [ "$room" -gt 0 ]; then
     head -n "$room" "$TMPD/excluded-names" | sed 's/^/    /' >> "$TMPD/excluded-section"
@@ -328,7 +479,7 @@ for prefix in $EXCLUDE; do
   else
     excluded_listed=$(( excluded_listed + n ))
   fi
-done
+done < "$TMPD/exclude-prefixes"
 set +f
 if [ "$excluded_unlisted" -gt 0 ]; then
   echo "  ... and ${excluded_unlisted} more, not listed" >> "$TMPD/excluded-section"
@@ -347,7 +498,6 @@ half_window=$(( CONTEXT_TOKENS / 2 ))
 
 # A managed file leaves the review only when its bytes at the head are the
 # digest the head's policy records for it (3.1): never by its path alone.
-POLICY=.statecraft/setup/github-actions-rust.json
 : > "$TMPD/managed-digests"
 if git cat-file -e "${HEAD_SHA}:${POLICY}" 2> /dev/null; then
   git show "${HEAD_SHA}:${POLICY}" > "$TMPD/head-policy.json"
@@ -420,7 +570,6 @@ deletions_truncated=false
 # is a Git blob at the base commit, selected by the policy at the base; the
 # working directory, the candidate and its policy are never read for it, and
 # nothing here substitutes a candidate document for a missing base one.
-DEFAULT_CONTEXT_PATHS='AGENTS.md .statecraft/AGENTS.md .statecraft/REVIEW.md REVIEW.md standards/spec/constitution.md standards/spec/contract.md'
 MAX_CONTEXT_PATHS=32
 context_policy='{"source": "none"}'
 # A context refusal is recorded, says that no provider call was made, and
@@ -569,6 +718,10 @@ group_input() {
   if [ -s "$TMPD/excluded-section" ]; then
     echo "excluded from this review (part of the change, present at the head, not shown):"
     cat "$TMPD/excluded-section"
+  fi
+  if [ -s "$TMPD/derived-notes" ]; then
+    echo "derived exclusions not applied (revision 44, spec 145):"
+    cat "$TMPD/derived-notes"
   fi
   if [ "$ncalls" -gt 1 ]; then
     echo "this call reviews group ${g} of ${ncalls}, the files below; every other changed path is reviewed in another call:"
