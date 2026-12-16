@@ -1,0 +1,93 @@
+{
+  "record": {
+    "amends": [
+      "027-node-and-wasm-bindings",
+      "063-node-binding-parity"
+    ],
+    "created": "2026-12-16",
+    "dependsOn": [
+      "021-packaging-and-first-release",
+      "027-node-and-wasm-bindings",
+      "037-generation-steps",
+      "063-node-binding-parity",
+      "073-compile-extraction-documents-from-hosts"
+    ],
+    "id": "079-node-decide-returns-generated-text",
+    "implementation": "pending",
+    "obligations": [
+      {
+        "anchor": "3-2-mapping",
+        "id": "I-1",
+        "kind": "invariant",
+        "text": "`raw.text` from the Node binding's `decide` is byte-identical to the record canonical bytes of the `text_result` that `rustev_runtime` returns for the same plan, request, backends and clock, and `text` is those bytes parsed."
+      },
+      {
+        "anchor": "3-3-absence",
+        "id": "I-2",
+        "kind": "invariant",
+        "text": "For a plan without generate steps, and for a cancelled decision, `text` and `raw.text` are `null`, and every other member of the result keeps its bytes and value."
+      },
+      {
+        "anchor": "3-4-where-the-text-goes",
+        "id": "R-1",
+        "kind": "requirement",
+        "text": "The text result reaches the host only after the runtime's final verification (037 3.9.3) and only in the decide result: never in the sink's evidence, telemetry, gauges, an error's `detail` or a capture bundle beyond what 063 3.8 already captures."
+      }
+    ],
+    "references": [
+      {
+        "role": "context",
+        "unit": {
+          "kind": "file",
+          "path": "docs/decisions/00-founding-decisions.md"
+        }
+      }
+    ],
+    "sectionDigests": {
+      "079-the-node-binding-s-decide-returns-the-text-result-amends-027-and-063": "9590e41e4b1fb0d982ef6a7826452cb26560434fcd56bcb954721c7254c6d048",
+      "1-purpose": "6ad9afb30bb889c773c7081ab3578f8c217e393ce5ecd7ab29c2988cef4ff8cb",
+      "2-1-binding-principles": "6733647ad8c58c7d77f03a8a86575e2f25bec02241cc327a8cc2dc1fc106dc59",
+      "2-territory": "4e92261db41684d23e855724c16357b431dcd53326c8dea6250adb47d7ab2f13",
+      "3-1-the-members": "ddecae09719d8d204acbf301aa7d8cc29ff55d0d98ac2adb51d44c0fd1dd2371",
+      "3-2-mapping": "c114f5256c0a46ddac2137eb586ff672edbd136b46190d39b97e1aac40eaf008",
+      "3-3-absence": "f2c6d98925dd7c465c89551ee94039d5fe04984f25f26e6a00328ee5b6a4e5e4",
+      "3-4-where-the-text-goes": "41efa48c47a6afd4bb39b2fd268bcdd99638d22eee3d94aeabe9e34a207b0cfc",
+      "3-5-webassembly": "b26612462476c89e9f4ce90e90a5f68978c816ac262c8ef5a0273c40b1c5b752",
+      "3-6-compatibility-and-release": "7dfa727048f4fa1112ea8186bb6d5f632c183d9ba3692a442bc2d79b76177578",
+      "3-behavior": "e53a6f56ae294d8c858063c87819b7f79c6745459e4286d611e5516d82a07a30",
+      "4-out-of-scope": "10a70d9e741c69ec37dd62c4cd62553b7c41a2083ac0de95aed2a225f5ee4bee",
+      "5-observable-negative-cases": "c0ee416d158866596c9fb4e2a8c2d0323a99ee04c633ba228cafad3872117eb3",
+      "acceptance": "fa5dcb06354535a0849fe0c38dfae9a922c2b689ed565585d32593f539a9bb2d",
+      "decisions-for-the-owner": "abb7821121c9c671276e61aeb1c7cbe46c49a56b0d8d33d1693f182709e1bad9",
+      "implementation-record": "310648c0c6cb53a3974821cb4ba77e9a8aeac7bd1d8aa789f78060d8eab781d7",
+      "increments": "f4b2b363a309ea833905a10f061f156f2457dd6e6f41186391f34a741524e50a",
+      "verification": "65d62a0de070731a719346ae1be5bbe59837f2a29e9fd29109df63d5568d199a"
+    },
+    "sectionHeadings": [
+      "079: The Node binding's decide returns the text result (amends 027 and 063)",
+      "1. Purpose",
+      "2. Territory",
+      "2.1 Binding principles",
+      "3. Behavior",
+      "3.1 The members",
+      "3.2 Mapping",
+      "3.3 Absence",
+      "3.4 Where the text goes",
+      "3.5 WebAssembly",
+      "3.6 Compatibility and release",
+      "4. Out of scope",
+      "5. Observable negative cases",
+      "Increments",
+      "Acceptance",
+      "Verification",
+      "Implementation record",
+      "Decisions for the owner"
+    ],
+    "specPath": "specs/079-node-decide-returns-generated-text/spec.md",
+    "status": "draft",
+    "summary": "A proposal, for issue #640 gap 2, to return a decision's generated text through the Node binding. The runtime's `Decided` carries `text_result: Option<TextResult>` (spec 037 3.12.6), the verified `rustev.text-result/1` with every item's final field values and per-field origin (`generated`, `repaired`, `backstop{reason}`, `absent{reason}`, with `screen_blocked` among the reasons), but the Node `DecideResult` (027 3.3.3, 063 3.8) carries only the judgment, the run record, the delivery and an optional capture, and drops it. A Node host can compile a generate step (spec 073) and run it, and never sees the text. This spec adds `text` (the parsed document, or `null`) and `raw.text` (its record canonical bytes, or `null`) to `DecideResult`. A plan without generate steps returns `text: null`, and no other member changes. The generated TypeScript type `RustevTextResult1` already exists. The WebAssembly package has no `decide` and is unchanged.\n",
+    "title": "The Node binding's decide returns the text result (amends 027 and 063)"
+  },
+  "shardHash": "dca8a7799f6f6888d8447035251c6b4fb16425ef83c0d5d674bfc1563bcd377f",
+  "specVersion": "1.11.0"
+}

@@ -1,0 +1,35 @@
+{
+  "mapping": {
+    "amends": [
+      "027-node-and-wasm-bindings",
+      "063-node-binding-parity"
+    ],
+    "dependsOn": [
+      "021-packaging-and-first-release",
+      "027-node-and-wasm-bindings",
+      "037-generation-steps",
+      "063-node-binding-parity",
+      "073-compile-extraction-documents-from-hosts"
+    ],
+    "implementingPaths": [],
+    "resolvedUnits": [
+      {
+        "locations": [
+          {
+            "file": "docs/decisions/00-founding-decisions.md"
+          }
+        ],
+        "ownership": false,
+        "sourceField": "references",
+        "unit": {
+          "kind": "file",
+          "path": "docs/decisions/00-founding-decisions.md"
+        }
+      }
+    ],
+    "specId": "079-node-decide-returns-generated-text",
+    "specStatus": "draft"
+  },
+  "schemaVersion": "1.3.0",
+  "shardHash": "dca8a7799f6f6888d8447035251c6b4fb16425ef83c0d5d674bfc1563bcd377f"
+}
