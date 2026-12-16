@@ -134,8 +134,10 @@ text: Uint8Array | null;   // the text result's record canonical bytes
 ### 3.3 Absence
 
 `text` and `raw.text` are `null` exactly when the runtime returns no text
-result: a plan without generate steps (037 3.12.6) or a cancelled decision
-(037 3.12.6). A plan with generate steps whose steps were all skipped still
+result: a plan without generate steps, or a cancelled decision. 037
+3.12.6 states both: the text result member is omitted for plans without
+generate steps, and a cancelled decision returns no judgment and no text
+result. A plan with generate steps whose steps were all skipped still
 returns the document, with each step `skipped{reason}`.
 
 ### 3.4 Where the text goes
