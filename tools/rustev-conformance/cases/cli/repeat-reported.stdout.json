@@ -39,42 +39,42 @@
     {
       "name": "bundles/s-1.json",
       "path": "tools/rustev-conformance/fixtures/cli/repeat-reported.stdout/bundles/s-1.json",
-      "sha256": "8a5535dfa83374f8ad85f4bd9d2575b88de4faf8deaec721d2de114860975997"
+      "sha256": "7f88bd59970c01cec464ed31f36b08e7427e13062bbb0812174d14e7da141e74"
     },
     {
       "name": "bundles/s-2.json",
       "path": "tools/rustev-conformance/fixtures/cli/repeat-reported.stdout/bundles/s-2.json",
-      "sha256": "dcd439892f56c45fa4a07ebba9a27ad023dab80859c9f60dddfe5562dcdb8d06"
+      "sha256": "5b4706d6fdb177e5c2f189f672747ec3986a47c19efa749b0e7f4ae3fceebd51"
     },
     {
       "name": "bundles/s-3.json",
       "path": "tools/rustev-conformance/fixtures/cli/repeat-reported.stdout/bundles/s-3.json",
-      "sha256": "399fafefe88be3715f6e73c563614593b0752858fdb7f415caa7e983320195fb"
+      "sha256": "a0c1781e97f55af737e146e80bc007b24b79c230673dd5fc76e0e385f45cdb6e"
     },
     {
       "name": "bundles/s-4.json",
       "path": "tools/rustev-conformance/fixtures/cli/repeat-reported.stdout/bundles/s-4.json",
-      "sha256": "4b9e3c0ee8966614f0d9f53b81d81205928e338cfb3b5726926cd2a9c2240c21"
+      "sha256": "733e926362fdff75a196fddabf738ad16b46a9a2f89dbb6cc289db74c452fff4"
     },
     {
       "name": "bundles/s-5.json",
       "path": "tools/rustev-conformance/fixtures/cli/repeat-reported.stdout/bundles/s-5.json",
-      "sha256": "30c79fb8e6de02df4f3a4c93a0f96559f3aadbde3124431dc6164bb26f225ba1"
+      "sha256": "a929201a98c973cf20bcb68281260fb71c25e5fdfadf54023a6d2aa05d354a59"
     },
     {
       "name": "bundles/s-6.json",
       "path": "tools/rustev-conformance/fixtures/cli/repeat-reported.stdout/bundles/s-6.json",
-      "sha256": "3b67967df4e154baab2e16d943bb987e15aab6faf8945544080554d40c2157c9"
+      "sha256": "56b1ed17d74c306d720f341f0414a4c0657325415ce23bc3aa486f819d063e01"
     },
     {
       "name": "bundles/s-7.json",
       "path": "tools/rustev-conformance/fixtures/cli/repeat-reported.stdout/bundles/s-7.json",
-      "sha256": "ae795c1caacd16f406748c7facfa0e3eabcc5b596b41552abc638a426ddd6eb5"
+      "sha256": "17b7d11466edeb49f2767779e0622ad06db5e797d1309acb09e39f69acd2690d"
     },
     {
       "name": "bundles/s-8.json",
       "path": "tools/rustev-conformance/fixtures/cli/repeat-reported.stdout/bundles/s-8.json",
-      "sha256": "6b13fc7056d0a061b975f13ab8a7a45c8b95dfc0adc00d3a1e82b2eb82fbd076"
+      "sha256": "aec5129297e15c7c6c01d73513e032b17baf2c1af569795c67d1392e528beb5d"
     },
     {
       "name": "repeat-config.json",
@@ -101,14 +101,14 @@
     {
       "golden": "crates/rustev-cli/tests/golden/repeat-reported.stdout",
       "normalize": [],
-      "sha256": "097920d102e4ac8f3b8a52476c046b46f2b108c320dd50286da246bad5351847",
+      "sha256": "640cdd953d423f04ccf6dca906203401e8e0197f65b8d198d22e7b87bf0c10be",
       "stream": "stdout"
     },
     {
       "file": "b/repeat.json",
       "golden": "crates/rustev-cli/tests/golden/repeat-report.json",
       "normalize": [],
-      "sha256": "92bce0e1d7db9aec1de7371394b7973b24e5dcc9739da5a4183c8a382e68b023"
+      "sha256": "75b163fc1be250fd4ba9cb3d4952ad02844d4494d3a567e26364047fe1a19969"
     }
   ],
   "surfaces": [

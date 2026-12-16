@@ -5,7 +5,7 @@
     {
       "name": "acquire-denied.plan.json",
       "path": "tools/rustev-conformance/fixtures/acquire/acquire-denied.plan.json",
-      "sha256": "9d45e6a48992918f0cf9ec6b4f0e6911d2ed1d3406106472ca4b95cb1675250c"
+      "sha256": "866f4d96bd24a555724118497c7842006b77eab391d336c374b106644158c404"
     },
     {
       "name": "catalog.source.json",
@@ -24,7 +24,7 @@
       "file": "denied.record.json",
       "golden": "tools/rustev-conformance/expected/runtime/runtime.acquire-retry-denied/denied.record.json",
       "normalize": [],
-      "sha256": "787726dc7f535332ae3f23334ea488a0bfece1320fc22ef9073c3ec0ba33a2a9"
+      "sha256": "766ffc749d7615de55ef336747f33c16f4c61dad518b31532069fdfecd1ab7f4"
     },
     {
       "file": "denied.result.json",
@@ -36,7 +36,7 @@
       "file": "invalid.record.json",
       "golden": "tools/rustev-conformance/expected/runtime/runtime.acquire-retry-denied/invalid.record.json",
       "normalize": [],
-      "sha256": "d3cb05381f240259a6560b0a03a361fd4e4e2d4da2df8c71ed83e6400c9b06e7"
+      "sha256": "265be497c22e9e008b64d261a69dd7993a4f47d66bc14b67aec098d416cfba52"
     },
     {
       "file": "invalid.result.json",
@@ -48,7 +48,7 @@
       "file": "unnamed.record.json",
       "golden": "tools/rustev-conformance/expected/runtime/runtime.acquire-retry-denied/unnamed.record.json",
       "normalize": [],
-      "sha256": "a1fd84381b93ec58a2908ef09b7ca40e321dce8f70bee0794c39a67ab2f869bd"
+      "sha256": "9a5bf2c479ca2d328c4f55c8f0631d97eb52042906f2ffa90313f73f1c4b9900"
     },
     {
       "file": "unnamed.result.json",

@@ -5,7 +5,7 @@
     {
       "name": "acquire-widen.plan.json",
       "path": "tools/rustev-conformance/fixtures/acquire/acquire-widen.plan.json",
-      "sha256": "fa2bcd7902a6ab534f141ca9c6681e398be9b759fff263e6c7a4983e80879a01"
+      "sha256": "6f8b3d67829acbcbc7757ef5c86545bb58b341a740ac23134dede8421d8acb86"
     },
     {
       "name": "catalog.source.json",
@@ -29,7 +29,7 @@
       "file": "widen.record.json",
       "golden": "tools/rustev-conformance/expected/runtime/runtime.acquire-widen/widen.record.json",
       "normalize": [],
-      "sha256": "11cf3fe29d2dbdd61527e26af6c353cd734c0cf0a9a6a2cc0e3dfd949153b7c1"
+      "sha256": "7f419f176d024750d852930f7849dd252ed5f4634e1dbbef745f42406275efb7"
     },
     {
       "file": "widen.result.json",
