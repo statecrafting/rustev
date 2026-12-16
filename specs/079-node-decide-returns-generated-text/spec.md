@@ -1,11 +1,12 @@
 ---
 id: "079-node-decide-returns-generated-text"
 title: "The Node binding's decide returns the text result (amends 027 and 063)"
-status: draft
+status: approved
 implementation: pending
 created: "2026-12-16"
 summary: >
-  A proposal, for issue #640 gap 2, to return a decision's generated text
+  Ratified by the owner on 2026-12-16 (A-97) for release 0.9.0, for
+  issue #640 gap 2: returns a decision's generated text
   through the Node binding. The runtime's `Decided` carries
   `text_result: Option<TextResult>` (spec 037 3.12.6), the verified
   `rustev.text-result/1` with every item's final field values and per-field
@@ -22,6 +23,15 @@ summary: >
 amends:
   - "027-node-and-wasm-bindings"
   - "063-node-binding-parity"
+extends:
+  # The native `DecideResult` member, the wrapper in `index.js`, `index.d.ts`
+  # and the Node tests (3.1 to 3.4).
+  - { spec: "027-node-and-wasm-bindings", unit: { kind: directory, path: "integrations/rustev-node/" }, nature: amending }
+  # A native conformance case for 3.2.
+  - { spec: "027-node-and-wasm-bindings", unit: { kind: directory, path: "tools/rustev-conformance/" }, nature: additive }
+  # Adds 079 to `make verify` and a CI acceptance group at completion.
+  - { spec: "001-boundaries-and-authority", unit: { kind: file, path: "Makefile" }, nature: additive }
+  - { spec: "001-boundaries-and-authority", unit: { kind: directory, path: "scripts/acceptance/" }, nature: additive }
 depends_on:
   - "021-packaging-and-first-release"
   - "027-node-and-wasm-bindings"
@@ -47,9 +57,9 @@ obligations:
 
 # 079: The Node binding's decide returns the text result (amends 027 and 063)
 
-Draft: a proposal for the owner's ratification, never a claim about code.
-It declares no `extends` edge while it is a draft, so it claims no path;
-the edges listed in section 2 are added at ratification. The approved texts
+Approved: ratified by the owner on 2026-12-16 (A-97) for release 0.9.0,
+accepting every recommendation the draft wrote; implementation is pending.
+The approved texts
 of 027 and 063 are not edited; this spec records what it adds to them.
 
 ## 1. Purpose
@@ -68,7 +78,7 @@ see which fields fell back and why.
 
 ## 2. Territory
 
-Proposed `extends` edges, added at ratification:
+The `extends` edges, added at ratification:
 
 - `integrations/rustev-node/` (027, amending): the native `DecideResult`
   member, the JavaScript wrapper in `index.js`, the hand-written
@@ -154,8 +164,8 @@ WebAssembly `DecideResult` has no counterpart. It is unchanged.
 2. The npm package gains two members on a result type, an additive change
    for TypeScript consumers. `rustev-node` is not published to crates.io.
    Spec 021 3.2 assigns a consumer-contract addition to the minor version
-   before 1.0, so the proposed target is 0.9.0, with spec 078; the owner
-   decides the release.
+   before 1.0, so the target is 0.9.0, with spec 078, as the owner
+   decided (A-97).
 
 ## 4. Out of scope
 
@@ -197,8 +207,9 @@ and closure (079 joins `make verify` and CI's acceptance group).
 
 ## Verification
 
-To be declared at ratification for `spec-spine verify
-079-node-decide-returns-generated-text`, in the form of 073's, with the
+Declared as `verify:cli` for `spec-spine verify
+079-node-decide-returns-generated-text` by the closing increment, in the
+form of 073's, with the
 Node test `integrations/rustev-node/test/generation.test.mjs` running in
 `make bindings` (CI's `bindings` job).
 
@@ -206,10 +217,13 @@ Node test `integrations/rustev-node/test/generation.test.mjs` running in
 
 Not started.
 
-## Decisions for the owner
+## Decisions at ratification
+
+The owner ratified this spec on 2026-12-16 (A-97), accepting each
+recommendation below as written, and opened the 0.9.0 cycle.
 
 1. **Ratify, and choose the release.** Recommended: ratify as written and
-   ship in 0.9.0 with spec 078. Opening the cycle is the owner's.
+   ship in 0.9.0 with spec 078. Decided: 0.9.0.
 2. **The document, not a flattened view.** Recommended: return the
    contract's `rustev.text-result/1` as is, as the judgment and evidence
    are returned. A flattened `{field: {text, origin}}` map loses step,
