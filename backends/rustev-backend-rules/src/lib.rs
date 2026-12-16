@@ -25,6 +25,7 @@
 mod check;
 mod eval;
 pub mod program;
+pub mod screen;
 
 use rustev_contract::definition::{Determinism, Operation};
 use rustev_contract::descriptor::{
@@ -41,6 +42,9 @@ use rustev_core::seams::{
 pub use check::{PlanMismatch, PlanMismatchKind};
 pub use eval::Evaluated;
 pub use program::{ProgramError, ProgramErrorKind, RulesProgram};
+pub use screen::{
+    ScreenProgramError, ScreenProgramErrorKind, ScreenRulesBackend, ScreenRulesProgram,
+};
 
 use program::{CTask, ProgramErrorKind as K};
 
@@ -210,5 +214,7 @@ impl DecisionBackend for RulesBackend {
     }
 }
 
+#[cfg(test)]
+mod screen_tests;
 #[cfg(test)]
 mod tests;
