@@ -1,11 +1,12 @@
 ---
 id: "078-deterministic-output-phrase-screening"
 title: "A deterministic phrase screener for generated text (amends 005, 035 and 037)"
-status: draft
+status: approved
 implementation: pending
 created: "2026-12-16"
 summary: >
-  A proposal, for issue #640 gap 1, to ship a deterministic output screener
+  Ratified by the owner on 2026-12-16 (A-97) for release 0.9.0, for
+  issue #640 gap 1: ships a deterministic output screener
   for generation steps. Spec 037 3.11 item 5 already screens each valid
   generated text field through a backend serving spec 035's `screen`
   operation and gives a blocked field its backstop with `screen_blocked`,
@@ -30,6 +31,26 @@ amends:
   - "005-reference-backends"
   - "035-screening-seam"
   - "037-generation-steps"
+extends:
+  # The screen-rules document, validation, matcher, descriptor, plan check,
+  # `ScreenRulesBackend` and the schema-dispatching loader (3.1 to 3.7).
+  - { spec: "005-reference-backends", unit: { kind: directory, path: "backends/rustev-backend-rules/" }, nature: amending }
+  # The optional `scope` member of the screen profile and its JSON Schema (3.8.1).
+  - { spec: "002-decision-contract-and-pure-core", unit: { kind: directory, path: "crates/rustev-contract/" }, nature: additive }
+  # The input-screening candidate filter and the field-scoped request
+  # projection and its bound (3.8.2, 3.8.3).
+  - { spec: "002-decision-contract-and-pure-core", unit: { kind: directory, path: "crates/rustev-core/" }, nature: amending }
+  # `--rules`, `rulesBackends` and `command`'s rules input call the loader (3.6.3).
+  - { spec: "006-cli-surface", unit: { kind: directory, path: "crates/rustev-cli/" }, nature: additive }
+  - { spec: "027-node-and-wasm-bindings", unit: { kind: directory, path: "integrations/rustev-node/" }, nature: additive }
+  # Tests only: generation end to end and replay (3.9).
+  - { spec: "003-runtime-execution-and-evidence", unit: { kind: directory, path: "crates/rustev-runtime/" }, nature: additive }
+  - { spec: "004-evaluation-and-replay", unit: { kind: directory, path: "crates/rustev-eval/" }, nature: additive }
+  # New source files join the reviewed archive lists.
+  - { spec: "031-public-api-and-release-family", unit: { kind: directory, path: "tools/rustev-release/" }, nature: additive }
+  # Adds 078 to `make verify` and a CI acceptance group at completion.
+  - { spec: "001-boundaries-and-authority", unit: { kind: file, path: "Makefile" }, nature: additive }
+  - { spec: "001-boundaries-and-authority", unit: { kind: directory, path: "scripts/acceptance/" }, nature: additive }
 depends_on:
   - "002-decision-contract-and-pure-core"
   - "005-reference-backends"
@@ -67,9 +88,9 @@ obligations:
 
 # 078: A deterministic phrase screener for generated text (amends 005, 035 and 037)
 
-Draft: a proposal for the owner's ratification, never a claim about code.
-It declares no `extends` edge while it is a draft, so it claims no path;
-the edges listed in section 2 are added at ratification. The approved
+Approved: ratified by the owner on 2026-12-16 (A-97) for release 0.9.0,
+accepting every recommendation the draft wrote; implementation is pending.
+The approved
 texts of 005, 035 and 037 are not edited; this spec records what it changes
 in them. Section numbers such as "037 3.11" refer to those specs.
 
@@ -110,7 +131,7 @@ supplies its own.
 
 ## 2. Territory
 
-Proposed `extends` edges, added at ratification:
+The `extends` edges, added at ratification:
 
 - `backends/rustev-backend-rules/` (005, amending): the
   `rustev.screen-rules/1` document, its validation, matcher, descriptor
@@ -349,7 +370,7 @@ With a screen program bound as a generate step's output screener:
 3. **Release.** New public items in `rustev-backend-rules` and the new
    profile member in `rustev-contract` are public API additions, which
    spec 021 3.2 assigns to the minor version before 1.0. The proposed
-   target is 0.9.0; the owner decides the release (decision 1).
+   target is 0.9.0, as the owner decided (decision 1).
 
 ### 3.11 What this spec amends in 005, 035 and 037
 
@@ -437,8 +458,9 @@ fewer (generated files excluded), in this order:
 
 ## Verification
 
-To be declared at ratification for `spec-spine verify
-078-deterministic-output-phrase-screening`, in this form:
+Declared as `verify:cli` for `spec-spine verify
+078-deterministic-output-phrase-screening` by the closing increment, when
+the tests exist, in this form:
 
 ```text
 cargo test -p rustev-backend-rules --locked
@@ -451,12 +473,14 @@ cargo test -p rustev-eval --locked --test generation_replay
 
 Not started.
 
-## Decisions for the owner
+## Decisions at ratification
+
+The owner ratified this spec on 2026-12-16 (A-97), accepting each
+recommendation below as written, and opened the 0.9.0 cycle.
 
 1. **Ratify, and choose the release.** Recommended: ratify as written and
    ship in 0.9.0 with spec 079 (both add public API, a minor version
-   before 1.0). The version bump opens a release cycle, which only the
-   owner authorizes.
+   before 1.0). Decided: 0.9.0.
 2. **A program kind in the rules crate, not a new crate or a host-only
    route.** Recommended as written: the rules crate already owns
    deterministic, identified programs, and every surface already loads it.
