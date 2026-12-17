@@ -5,6 +5,7 @@
       "063-node-binding-parity"
     ],
     "created": "2026-12-16",
+    "declaresAcceptance": true,
     "dependsOn": [
       "021-packaging-and-first-release",
       "027-node-and-wasm-bindings",
@@ -47,7 +48,7 @@
       }
     ],
     "id": "079-node-decide-returns-generated-text",
-    "implementation": "pending",
+    "implementation": "complete",
     "obligations": [
       {
         "anchor": "3-2-mapping",
@@ -78,7 +79,7 @@
       }
     ],
     "sectionDigests": {
-      "079-the-node-binding-s-decide-returns-the-text-result-amends-027-and-063": "90a200218056264ec610c95203379d8756b074941ca1d58ae6bb9dbe446b6850",
+      "079-the-node-binding-s-decide-returns-the-text-result-amends-027-and-063": "5f8031bf16ed20236baecafee4aa2833b149def92bf22c2fa29678da8575dafe",
       "1-purpose": "6ad9afb30bb889c773c7081ab3578f8c217e393ce5ecd7ab29c2988cef4ff8cb",
       "2-1-binding-principles": "6733647ad8c58c7d77f03a8a86575e2f25bec02241cc327a8cc2dc1fc106dc59",
       "2-territory": "74a45632bd575df5d0ae382b42dd883623aa42a51438bd7aac1451aec87c4f2a",
@@ -93,9 +94,9 @@
       "5-observable-negative-cases": "c0ee416d158866596c9fb4e2a8c2d0323a99ee04c633ba228cafad3872117eb3",
       "acceptance": "fa5dcb06354535a0849fe0c38dfae9a922c2b689ed565585d32593f539a9bb2d",
       "decisions-at-ratification": "b5423d2cf700541b32af2ba4201bfd9eb23731e6e556b33f80a8a84a7d5f4670",
-      "implementation-record": "310648c0c6cb53a3974821cb4ba77e9a8aeac7bd1d8aa789f78060d8eab781d7",
+      "implementation-record": "7707f554b64e1cb2412c4e0039e38081d419385defc345e1c13b243f9c29ab18",
       "increments": "f4b2b363a309ea833905a10f061f156f2457dd6e6f41186391f34a741524e50a",
-      "verification": "9867172fc497c67a9f2ac0e6c0d102820ab2db9c0fe028448139e3e0633a9ff0"
+      "verification": "614a045e6b0a9d6068e0b460348410fd91b23ba2a2ed467ab74705e8d0b4f039"
     },
     "sectionHeadings": [
       "079: The Node binding's decide returns the text result (amends 027 and 063)",
@@ -122,6 +123,6 @@
     "summary": "Ratified by the owner on 2026-12-16 (A-97) for release 0.9.0, for issue #640 gap 2: returns a decision's generated text through the Node binding. The runtime's `Decided` carries `text_result: Option<TextResult>` (spec 037 3.12.6), the verified `rustev.text-result/1` with every item's final field values and per-field origin (`generated`, `repaired`, `backstop{reason}`, `absent{reason}`, with `screen_blocked` among the reasons), but the Node `DecideResult` (027 3.3.3, 063 3.8) carries only the judgment, the run record, the delivery and an optional capture, and drops it. A Node host can compile a generate step (spec 073) and run it, and never sees the text. This spec adds `text` (the parsed document, or `null`) and `raw.text` (its record canonical bytes, or `null`) to `DecideResult`. A plan without generate steps returns `text: null`, and no other member changes. The generated TypeScript type `RustevTextResult1` already exists. The WebAssembly package has no `decide` and is unchanged.\n",
     "title": "The Node binding's decide returns the text result (amends 027 and 063)"
   },
-  "shardHash": "058bfb0d9cd6efbcece760814da4e8ffba4fc5f2a40202b1d60c23bfcb420278",
+  "shardHash": "41ab7db3995606caba5c8d8512a8a6b8e91bda13335d5d7a959b3f5743f8e200",
   "specVersion": "1.11.0"
 }

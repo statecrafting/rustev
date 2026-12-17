@@ -1553,3 +1553,86 @@ fn rules_first_cases() {
         );
     }
 }
+
+/// Spec 079, 3.2: a decision's text result, as record canonical bytes,
+/// over the capture suite's generation plan. `headline` and `why` are
+/// generated; `tags` names a word outside its vocabulary, has no backstop
+/// and is listed absent. A binding's `raw.text` must equal these bytes.
+#[test]
+fn text_result_case() {
+    let id = "runtime.text-result";
+    let names = [
+        "capture-generation.descriptor.json",
+        "capture-generation.plan.json",
+        "capture-generation.snapshot.json",
+    ];
+    // The capture case's committed fixtures, read, never rewritten here.
+    let fx: BTreeMap<String, Vec<u8>> = names
+        .iter()
+        .map(|n| {
+            let path = root().join(DIR).join("fixtures").join(fixture(n));
+            (n.to_string(), std::fs::read(path).unwrap())
+        })
+        .collect();
+    let mut backend = head(
+        json!({"*": [{"output": {"output": {"text_record": {
+            "headline": {"text": "Hello synthetic reader"},
+            "why": {"text": "A useful choice"},
+            "tags": {"list": ["not-in-vocabulary"]}}},
+            "charge": {"observed": {"units": 1}}}}]}),
+        json!({}),
+        json!("ignore"),
+        1,
+    );
+    backend["descriptor"] = json!("capture-generation.descriptor.json");
+    let block = json!({
+        "plan": "capture-generation.plan.json",
+        "descriptors": ["capture-generation.descriptor.json"],
+        "calibrations": [], "config": config(2, 0, 1), "backends": [backend],
+        "requests": [{"decision_id": "text", "snapshot": "capture-generation.snapshot.json",
+                      "evaluation_time_ms": NOW}],
+        "drive": ["start"],
+        "text": true,
+    });
+    let case: RuntimeCase = serde_json::from_value(block.clone()).unwrap();
+    let out = runtime::run(&case, &fx).unwrap();
+    // What the mirrored test asserts: validated text only in the text
+    // result, never in the run record.
+    let text: Json = serde_json::from_slice(&out["text.text.json"]).unwrap();
+    assert_eq!(text["schema"], "rustev.text-result/1");
+    assert_eq!(text["counts"]["generated"], 2);
+    assert_eq!(text["counts"]["absent"], 1);
+    let fields = &text["steps"][0]["items"][0]["generated"];
+    assert_eq!(
+        fields["headline"]["value"]["text"],
+        "Hello synthetic reader"
+    );
+    assert_eq!(fields["headline"]["origin"], "generated");
+    assert_eq!(
+        fields["tags"]["origin"],
+        json!({"absent": {"reason": "invalid_output"}})
+    );
+    assert!(fields["tags"].get("value").is_none());
+    let record = &out["text.record.json"];
+    assert!(!String::from_utf8_lossy(record).contains("Hello synthetic"));
+    assert_eq!(
+        status(&out, "text"),
+        json!({"decision_id": "text", "status": "judged"})
+    );
+    let mut outputs = vec![];
+    for (file, bytes) in &out {
+        let rel = format!("expected/runtime/{id}/{file}");
+        keep(&rel, bytes);
+        outputs.push(json!({"file": file, "golden": format!("{DIR}/{rel}"),
+            "sha256": sha256_hex(bytes), "normalize": []}));
+    }
+    let c = json!({"id": id, "command": "decide", "surfaces": ["rust-api", "native"],
+        "mirrors": "crates/rustev-runtime/tests/generation.rs::success_and_run_record_contain_only_validated_text_or_digests",
+        "inputs": names.iter().map(|n| json!({"name": n, "path": format!("{DIR}/fixtures/{}", fixture(n)),
+            "sha256": sha256_hex(&fx[*n])})).collect::<Vec<_>>(),
+        "runtime": block, "outputs": outputs});
+    keep(
+        &format!("cases/runtime/{id}.json"),
+        &line(serde_json::to_vec_pretty(&c).unwrap()),
+    );
+}

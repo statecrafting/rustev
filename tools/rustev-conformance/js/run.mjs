@@ -630,6 +630,9 @@ async function nativeAdapter() {
     for (const [i, d] of done.entries()) {
       const id = rt.requests[i].decision_id;
       settled(out, id, d);
+      // Spec 079 3.2: the text result's record canonical bytes, as the
+      // Rust runner writes them.
+      if (rt.text && d.ok?.raw.text) out.set(`${id}.text.json`, Buffer.concat([Buffer.from(d.ok.raw.text), Buffer.from('\n')]));
       if (rt.capture) {
         const captured = d.ok?.capture;
         if (!captured?.bundle || captured.error) throw new Error(`${id}: capture failed`);

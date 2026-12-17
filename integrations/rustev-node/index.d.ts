@@ -239,9 +239,17 @@ export interface DecideResult {
   judgment: unknown | null;
   /** The parsed run record. */
   evidence: unknown;
+  /** The decision's `rustev.text-result/1`, parsed; null when the plan has
+   * no generate step or the decision was cancelled (spec 079). */
+  text: import('./types/rustev-documents').RustevTextResult1.RustevTextResult1 | null;
   delivery: { kind: 'acknowledged'; receipt: string } | { kind: 'queued' } | { kind: 'dropped'; droppedTotal: number };
   /** The contract's canonical bytes: for evidence-grade use. */
-  raw: { judgment: Uint8Array | null; evidence: Uint8Array };
+  raw: {
+    judgment: Uint8Array | null;
+    evidence: Uint8Array;
+    /** The text result's record canonical bytes; null with `text`. */
+    text: Uint8Array | null;
+  };
 }
 
 export declare class PlanHandle {

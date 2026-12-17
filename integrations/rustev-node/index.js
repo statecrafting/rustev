@@ -496,15 +496,19 @@ class PlanHandle {
         throw error;
       }
       const judgment = r.judgment ?? null;
+      // Spec 079 3.2: the text result's record canonical bytes, parsed as
+      // the judgment is; null without a generate step or when cancelled.
+      const text = r.text ?? null;
       return {
         completion: r.completion,
         ...(r.capture == null ? {} : { capture: r.capture }),
         ...(r.trace == null ? {} : { trace: r.trace }),
         judgment: judgment && JSON.parse(Buffer.from(judgment).toString('utf8')),
         evidence: JSON.parse(Buffer.from(r.evidence).toString('utf8')),
+        text: text && JSON.parse(Buffer.from(text).toString('utf8')),
         // The native layer returns the delivery as a JSON string.
         delivery: JSON.parse(r.delivery),
-        raw: { judgment, evidence: r.evidence },
+        raw: { judgment, evidence: r.evidence, text },
       };
     } catch (e) {
       throw typed(e);

@@ -1,0 +1,191 @@
+// Spec 079: `decide` returns the decision's `rustev.text-result/1` as `text`
+// (parsed) and `raw.text` (its record canonical bytes). One test per row of
+// section 5, with scripted host backends: a generate step and a host output
+// screener. Every input is SYNTHETIC; the clock is manual.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+
+const rustev = createRequire(import.meta.url)('../index.js');
+const root = resolve(import.meta.dirname, '../../..');
+const read = (p) => readFileSync(join(root, 'tools/rustev-conformance', p));
+// The conformance suite's generation plan: one generate step, `item_text`,
+// for a `recommend` proposal; `headline` and `why` required with
+// backstops, `tags` optional without one.
+const generationPlan = JSON.parse(read('fixtures/capture/capture-generation.plan.json'));
+const descriptor = JSON.parse(read('fixtures/capture/capture-generation.descriptor.json'));
+const snapshot = read('fixtures/capture/capture-generation.snapshot.json');
+const template = { schema: 'rustev.prompt-template/1', id: 'item-text', version: '1.0.0',
+  instructions: 'Describe the item.', params: [] };
+const NOW = 1_790_164_800_000;
+const CANARY = 'GENERATED-CANARY-079';
+const charge = { observed: { units: 1 } };
+const record = (fields) => ({ output: { text_record: fields }, charge, remote: 'finished' });
+const valid = { headline: { text: `Hello ${CANARY}` }, why: { text: 'A useful choice' }, tags: { list: ['quiet'] } };
+const json = (bytes) => JSON.parse(Buffer.from(bytes).toString('utf8'));
+const isScreen = (call) => json(call.projection).task === 'rustev.screen/1';
+
+/** The plan's definition, edited by `edit`. */
+function definition(edit = () => {}) {
+  const d = structuredClone(generationPlan.definition);
+  edit(d, d.steps[0]?.body.generate);
+  return d;
+}
+
+/** A host output screener on the same backend (spec 037 3.8, 078). */
+function screened(d, g) {
+  g.screen.output = { screener: { backend: { ...g.backend, binding: { backend: descriptor.backend_id } } } };
+  d.limits.max_semantic_requests = 4;
+}
+const screenerDescriptor = {
+  ...descriptor,
+  operations: [...descriptor.operations, { operation: 'proposition', output: 'screen', max_options: 2,
+    screen: { policy_version: 'synthetic/1', categories: ['injection'], max_text_bytes: 400, text_unit_bytes: 16 } }],
+};
+
+async function engine(t, infer, { telemetry, desc = descriptor } = {}) {
+  const delivered = [];
+  const e = await rustev.Engine.create({
+    clock: 'manual',
+    runtime: { maxInFlight: 2, maxQueued: 0, maxParallelRequests: 1, sinkTimeoutMs: 20_000 },
+    sink: { queueCapacity: 8, acceptsRun3: true, deliver: async (r, { decisionId }) => { delivered.push(Buffer.from(r)); return `ack:${decisionId}`; } },
+    backends: [{ descriptor: desc, costModel: 'bounded', costBound: { bounded: { max_units: 1 } },
+      maxConcurrency: 8, queueCapacity: 64, infer }],
+    ...(telemetry ? { telemetry } : {}),
+  });
+  t.after(() => e.shutdown({ drainMs: 1000 }));
+  return { e, delivered };
+}
+async function decide(t, def, infer, options = {}) {
+  const { e, delivered } = await engine(t, infer, options);
+  const p = await e.compile({ definition: def, descriptors: [options.desc ?? descriptor], templates: [template] });
+  const r = await p.decide({ decisionId: 'd', snapshot, evaluationTimeMs: NOW }, options.decide);
+  return { r, delivered, e };
+}
+const item = (r) => r.text.steps[0].items[0];
+
+test('a decision with a generate step returns its text result, parsed from raw.text', async (t) => {
+  const { r } = await decide(t, definition(), async () => record(valid));
+  assert.equal(r.completion, 'judged');
+  assert.ok(r.raw.text instanceof Uint8Array);
+  assert.deepEqual(r.text, json(r.raw.text));
+  assert.equal(r.text.schema, 'rustev.text-result/1');
+  assert.equal(r.text.decision_id, 'd');
+  assert.equal(r.text.plan_id, r.judgment.plan_id);
+  const g = item(r).generated;
+  assert.deepEqual(g.headline.value, { text: `Hello ${CANARY}` });
+  assert.equal(g.headline.origin, 'generated');
+  assert.deepEqual(r.text.counts.generated, 3);
+});
+
+test('row 1: a plan without generate steps has null text and no other change', async (t) => {
+  const d = definition((d) => { d.schema = 'rustev.definition/1'; d.steps = []; });
+  const { e } = await engine(t, async () => { throw new Error('no inference'); });
+  const p = await e.compile({ definition: d, descriptors: [descriptor] });
+  const r = await p.decide({ decisionId: 'd', snapshot, evaluationTimeMs: NOW });
+  assert.equal(r.completion, 'judged');
+  assert.equal(r.text, null);
+  assert.equal(r.raw.text, null);
+  assert.deepEqual(Object.keys(r).sort(), ['completion', 'delivery', 'evidence', 'judgment', 'raw', 'text']);
+  assert.deepEqual(Object.keys(r.raw).sort(), ['evidence', 'judgment', 'text']);
+  assert.deepEqual(r.judgment, json(r.raw.judgment));
+  assert.deepEqual(r.evidence, json(r.raw.evidence));
+  assert.deepEqual(r.delivery, { kind: 'acknowledged', receipt: 'ack:d' });
+});
+
+test('row 2: a cancelled decision has null text', async (t) => {
+  const controller = new AbortController();
+  let dispatched = 0;
+  const infer = (call) => new Promise((_, reject) => {
+    dispatched++;
+    call.signal.addEventListener('abort', () => reject(new rustev.SeamFailure({
+      failureClass: 'cancelled', charge: 'unknown', remote: 'possibly_continuing', cancel: 'unconfirmed' })));
+  });
+  const { e } = await engine(t, infer);
+  const p = await e.compile({ definition: definition(), descriptors: [descriptor], templates: [template] });
+  const d = p.decide({ decisionId: 'd', snapshot, evaluationTimeMs: NOW }, { signal: controller.signal });
+  const end = Date.now() + 120_000;
+  while (dispatched === 0) {
+    assert.ok(Date.now() < end, 'the generate request was never dispatched');
+    await new Promise((r) => setImmediate(r));
+  }
+  controller.abort();
+  const r = await d;
+  assert.equal(r.completion, 'cancelled');
+  assert.equal(r.judgment, null);
+  assert.equal(r.text, null);
+  assert.equal(r.raw.text, null);
+});
+
+test('row 3: a generate step whose when does not match is skipped, and text is present', async (t) => {
+  // `recommend` is proposed only under a condition that never holds.
+  const d = definition((d) => {
+    const never = structuredClone(d.policy.rules[0]);
+    Object.assign(never, { id: 'never', when: { not: 'always' } });
+    d.policy.rules[0].then.propose.action = 'escalate';
+    d.policy.rules.unshift(never);
+  });
+  const { r } = await decide(t, d, async () => { throw new Error('no inference'); });
+  assert.notEqual(r.text, null);
+  assert.deepEqual(r.text.steps[0].state, { skipped: { reason: 'outcome_not_matched' } });
+  assert.deepEqual(r.text.steps[0].items, []);
+  assert.deepEqual(r.text, json(r.raw.text));
+});
+
+test('row 4: an invalid backend output takes the backstop with invalid_output', async (t) => {
+  // A single-line field answered with two lines, in the first round and in
+  // the repair round.
+  const { r } = await decide(t, definition(), async () => record({ ...valid, headline: { text: 'two\nlines' } }));
+  const h = item(r).generated.headline;
+  assert.deepEqual(h.origin, { backstop: { reason: 'invalid_output' } });
+  assert.deepEqual(h.value, { text: 'An option' });
+  assert.equal(item(r).generated.why.origin, 'generated');
+});
+
+test('row 5: a field blocked by a host output screener takes the backstop with screen_blocked', async (t) => {
+  const infer = async (call) => isScreen(call)
+    ? { output: { screen: { blocked: true, categories: [], units: 'not_reported' } }, charge, remote: 'finished' }
+    : record(valid);
+  const { r } = await decide(t, definition(screened), infer, { desc: screenerDescriptor });
+  for (const field of ['headline', 'why']) {
+    assert.deepEqual(item(r).generated[field].origin, { backstop: { reason: 'screen_blocked' } }, field);
+  }
+  assert.equal(r.text.counts.reasons.screen_blocked >= 2, true);
+  assert.ok(!Buffer.from(r.raw.text).toString().includes(CANARY));
+});
+
+test('row 6: an optional field without a backstop that failed is absent, with no value', async (t) => {
+  const { r } = await decide(t, definition(), async () => record({ ...valid, tags: { list: ['not-in-vocabulary'] } }));
+  const tags = item(r).generated.tags;
+  assert.deepEqual(tags.origin, { absent: { reason: 'invalid_output' } });
+  assert.equal(Object.hasOwn(tags, 'value'), false);
+  assert.equal(r.text.counts.absent, 1);
+});
+
+test('row 7: raw.text is the Rust runtime\'s bytes for the same inputs', async (t) => {
+  // The conformance case `runtime.text-result` pins the Rust runtime's
+  // record canonical bytes for this plan, request, answer and clock.
+  const c = JSON.parse(read('cases/runtime/runtime.text-result.json'));
+  const answer = c.runtime.backends[0].answers['*'][0].output;
+  const { e } = await engine(t, async () => ({ ...answer, remote: 'finished' }));
+  const p = await e.compile({ plan: read(c.inputs.find((i) => i.name === c.runtime.plan).path.replace('tools/rustev-conformance/', '')), descriptors: [descriptor] });
+  const r = await p.decide({ decisionId: c.runtime.requests[0].decision_id, snapshot, evaluationTimeMs: c.runtime.requests[0].evaluation_time_ms });
+  const golden = read(c.outputs.find((o) => o.file.endsWith('.text.json')).golden.replace('tools/rustev-conformance/', ''));
+  assert.deepEqual(Buffer.concat([Buffer.from(r.raw.text), Buffer.from('\n')]), golden);
+  assert.deepEqual(r.text, JSON.parse(golden));
+});
+
+test('row 8: the sink\'s record carries no generated text', async (t) => {
+  // R-1: the text reaches only the decide result. (A Node engine with
+  // telemetry refuses to prepare a plan whose records are rustev.run/3, so
+  // no generation decision reaches telemetry; see the report on 079.)
+  const { r, delivered, e } = await decide(t, definition(), async () => record(valid));
+  assert.ok(Buffer.from(r.raw.text).toString().includes(CANARY));
+  assert.equal(delivered.length, 1);
+  assert.deepEqual(delivered[0], Buffer.from(r.raw.evidence));
+  assert.ok(!delivered[0].toString().includes(CANARY));
+  assert.ok(!Buffer.from(r.raw.judgment).toString().includes(CANARY));
+  assert.ok(!JSON.stringify(e.gauges()).includes(CANARY));
+});

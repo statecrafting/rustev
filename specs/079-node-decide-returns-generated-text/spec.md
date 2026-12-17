@@ -2,7 +2,7 @@
 id: "079-node-decide-returns-generated-text"
 title: "The Node binding's decide returns the text result (amends 027 and 063)"
 status: approved
-implementation: pending
+implementation: complete
 created: "2026-12-16"
 summary: >
   Ratified by the owner on 2026-12-16 (A-97) for release 0.9.0, for
@@ -58,7 +58,8 @@ obligations:
 # 079: The Node binding's decide returns the text result (amends 027 and 063)
 
 Approved: ratified by the owner on 2026-12-16 (A-97) for release 0.9.0,
-accepting every recommendation the draft wrote; implementation is pending.
+accepting every recommendation the draft wrote; implemented in one
+increment (see the implementation record).
 The approved texts
 of 027 and 063 are not edited; this spec records what it adds to them.
 
@@ -209,15 +210,48 @@ and closure (079 joins `make verify` and CI's acceptance group).
 
 ## Verification
 
-Declared as `verify:cli` for `spec-spine verify
-079-node-decide-returns-generated-text` by the closing increment, in the
-form of 073's, with the
-Node test `integrations/rustev-node/test/generation.test.mjs` running in
-`make bindings` (CI's `bindings` job).
+Declared for `spec-spine verify 079-node-decide-returns-generated-text`;
+079 is in `make verify` and in CI's `runtime-evidence` acceptance group
+beside 027 and 063. The Node test
+`integrations/rustev-node/test/generation.test.mjs` and the native
+conformance runner run in `make bindings` (CI's `bindings` job); the
+native conversion's test runs with the `rustev-node` crate tests in
+`make code`.
+
+```verify:cli
+# 3.2 and I-1: the Rust runner's text result bytes for
+# `runtime.text-result`; every other runtime case keeps its bytes (I-2).
+cargo test -p rustev-conformance --locked --test runtime --test manifest
+```
 
 ## Implementation record
 
-Not started.
+- **The single increment.** `integrations/rustev-node`: the native
+  `DecideResult` gains `text`, the text result's record canonical bytes,
+  serialized in `decided` in the call that converts the judgment, and
+  absent for a plan without generate steps, a cancelled decision and a
+  captured sink failure (3.2.1, 3.4.1). `index.js` returns `text` (those
+  bytes parsed) and `raw.text` (the bytes, or `null`); `index.d.ts`
+  declares both with the generated `RustevTextResult1`, and no generated
+  type changed (3.1). `test/generation.test.mjs` runs the conformance
+  suite's generation plan, recompiled from its definition with the prompt
+  template, against scripted host backends: a decision with text, and
+  section 5's rows 1 to 8 (row 5 through a host output screener on the
+  same backend). Row 9 (`GenerationFailed`) is a unit test of `decided`
+  in `src/lib.rs`: the runtime raises it only for an invariant failure of
+  the generation stage, which no host seam can cause and no loadable plan
+  carries (a plan is recompiled when loaded), so `decide` cannot reach it
+  from Node. Row 8 checks the sink's record, the judgment and the gauges;
+  a Node engine with telemetry refuses to prepare a plan whose records are
+  `rustev.run/3` (`sink_version_unsupported`, the OpenTelemetry sink
+  accepts only `rustev.run/1`), so no generation decision reaches
+  telemetry today. `tools/rustev-conformance`: a runtime case may set
+  `text`, and both runners then write `<decision>.text.json`; the new case
+  `runtime.text-result` (surfaces `rust-api` and `native`) runs the
+  capture suite's generation fixtures with `headline` and `why` generated
+  and `tags` absent, and the native runner compares `raw.text` with the
+  Rust bytes (3.2, I-1). No existing case, fixture or expected output
+  changed. Closure: 079 joins `make verify` and `runtime-evidence`.
 
 ## Decisions at ratification
 

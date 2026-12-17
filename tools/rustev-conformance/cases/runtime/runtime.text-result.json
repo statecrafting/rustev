@@ -1,0 +1,113 @@
+{
+  "command": "decide",
+  "id": "runtime.text-result",
+  "inputs": [
+    {
+      "name": "capture-generation.descriptor.json",
+      "path": "tools/rustev-conformance/fixtures/capture/capture-generation.descriptor.json",
+      "sha256": "7cbb083f6dc689dd9da2d0b0886df2304171f685545b1e84f8dd4f4b546f43fd"
+    },
+    {
+      "name": "capture-generation.plan.json",
+      "path": "tools/rustev-conformance/fixtures/capture/capture-generation.plan.json",
+      "sha256": "2ce2ba359463bd1a986f948e99590e0fdaca86602c18fe1c24c3f5f8a737dea9"
+    },
+    {
+      "name": "capture-generation.snapshot.json",
+      "path": "tools/rustev-conformance/fixtures/capture/capture-generation.snapshot.json",
+      "sha256": "b34d8feb906cb18dfe773a01c18e3645ae091132b99060eed8787e148ceddf82"
+    }
+  ],
+  "mirrors": "crates/rustev-runtime/tests/generation.rs::success_and_run_record_contain_only_validated_text_or_digests",
+  "outputs": [
+    {
+      "file": "text.record.json",
+      "golden": "tools/rustev-conformance/expected/runtime/runtime.text-result/text.record.json",
+      "normalize": [],
+      "sha256": "5cb2849ee9b4c34c754b84f9d9fad6eb56eb976c3718fc925b62060c6d8232eb"
+    },
+    {
+      "file": "text.result.json",
+      "golden": "tools/rustev-conformance/expected/runtime/runtime.text-result/text.result.json",
+      "normalize": [],
+      "sha256": "ed8ddd960aa637cd4a13103b516d08ce4e927802f6c262c141dfa868060e96a8"
+    },
+    {
+      "file": "text.text.json",
+      "golden": "tools/rustev-conformance/expected/runtime/runtime.text-result/text.text.json",
+      "normalize": [],
+      "sha256": "a3ed8caa33963f2eadce22410aac75fe8f77c2989bf66e2cd2181dec50547f93"
+    }
+  ],
+  "runtime": {
+    "backends": [
+      {
+        "answers": {
+          "*": [
+            {
+              "output": {
+                "charge": {
+                  "observed": {
+                    "units": 1
+                  }
+                },
+                "output": {
+                  "text_record": {
+                    "headline": {
+                      "text": "Hello synthetic reader"
+                    },
+                    "tags": {
+                      "list": [
+                        "not-in-vocabulary"
+                      ]
+                    },
+                    "why": {
+                      "text": "A useful choice"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "cost_bound": {
+          "bounded": {
+            "max_units": 1
+          }
+        },
+        "cost_model": "bounded",
+        "descriptor": "capture-generation.descriptor.json",
+        "max_concurrency": 8,
+        "on_cancel": "ignore",
+        "on_release": {},
+        "remote": "finished"
+      }
+    ],
+    "calibrations": [],
+    "config": {
+      "max_in_flight": 2,
+      "max_parallel_requests": 1,
+      "max_queued": 0,
+      "sink_timeout_ms": 1000
+    },
+    "descriptors": [
+      "capture-generation.descriptor.json"
+    ],
+    "drive": [
+      "start"
+    ],
+    "plan": "capture-generation.plan.json",
+    "requests": [
+      {
+        "decision_id": "text",
+        "evaluation_time_ms": 1790164800000,
+        "snapshot": "capture-generation.snapshot.json"
+      }
+    ],
+    "text": true
+  },
+  "surfaces": [
+    "rust-api",
+    "native"
+  ]
+}
