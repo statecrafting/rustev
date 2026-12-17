@@ -2,7 +2,7 @@
 id: "078-deterministic-output-phrase-screening"
 title: "A deterministic phrase screener for generated text (amends 005, 035 and 037)"
 status: approved
-implementation: pending
+implementation: in-progress
 created: "2026-12-16"
 summary: >
   Ratified by the owner on 2026-12-16 (A-97) for release 0.9.0, for
@@ -89,7 +89,8 @@ obligations:
 # 078: A deterministic phrase screener for generated text (amends 005, 035 and 037)
 
 Approved: ratified by the owner on 2026-12-16 (A-97) for release 0.9.0,
-accepting every recommendation the draft wrote; implementation is pending.
+accepting every recommendation the draft wrote; implementation is in
+progress (see the implementation record).
 The approved
 texts of 005, 035 and 037 are not edited; this spec records what it changes
 in them. Section numbers such as "037 3.11" refer to those specs.
@@ -471,7 +472,29 @@ cargo test -p rustev-eval --locked --test generation_replay
 
 ## Implementation record
 
-Not started.
+Planned increments, each a separately reviewed pull request: (1) the
+program and matcher; (2) field scope and the descriptor; (3) end to end and
+closure (see Increments).
+
+**Increment 1 (2026-12-16): the program and matcher.**
+`backends/rustev-backend-rules/src/screen.rs` adds the
+`rustev.screen-rules/1` document (`ScreenRulesProgram`), its validation
+with every limit of 3.2 (`ScreenProgramError`, a type of its own, so
+`ProgramErrorKind` of `rustev.rules/1` is unchanged), the request reader
+of 3.3.1, matching of 3.4 and the verdict of 3.5, and identity of 3.7
+(`ScreenRulesBackend::new`, `from_bytes`, `artifact`, `evaluate`).
+Matching precomputes, for each position, where the whitespace and digit
+runs starting there end, so every atom is a constant-time step or a
+literal comparison and nothing backtracks. A request failure's message
+names the reason only, never any part of the projection, since a parse
+error's text could quote it. The backend does not yet implement
+`DecisionBackend` or derive a descriptor: both need the `scope` member
+of 3.8.1 and come in increment 2. Tests:
+`backends/rustev-backend-rules/src/screen_tests.rs` (13: every row of
+section 5 the crate alone reaches, each limit at and one past its bound,
+the whitespace set, case modes, anchors, boundaries, possessive atoms, a
+canary that never appears in an output or error, byte-identical repeats,
+cancellation, identity under each program item, and adversarial inputs).
 
 ## Decisions at ratification
 

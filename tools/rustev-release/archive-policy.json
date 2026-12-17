@@ -263,6 +263,8 @@
         "src/eval.rs",
         "src/lib.rs",
         "src/program.rs",
+        "src/screen.rs",
+        "src/screen_tests.rs",
         "src/tests.rs"
       ],
       "max_archive_bytes": 98304,
