@@ -770,6 +770,28 @@ of dry run 48908527352 at `89dba390`, with the database built
 stale entry. As for earlier releases, the version-move commit itself is
 not tagged; `v0.8.1` goes on the commit that lands this note.
 
+**The 0.9.0 version move (2026-12-16).** The owner authorized on
+2026-12-16 (A-97, recorded in rustev#641) opening the cycle of the release
+after 0.8.1 (tagged at `v0.8.1`) as 0.9.0, carrying specs 078 (a
+deterministic phrase screener for generated text, rustev#641) and 079
+(the Node binding's decide returns the text result, rustev#642), which
+add public API, and the later work of the cycle. The move lands first in
+the cycle, on a quiet `main`, so that a change in the cycle that 031
+3.8's npm declaration check or `cargo semver-checks` classes as breaking
+over the 0.8.1 baseline is reported rather than refused; before 1.0 the
+breaking position is the minor number. It is therefore a
+breaking-position step, as 0.8.0 was: every release-set crate and npm
+package moves from `0.8.1` to `0.9.0` in lockstep, in the same sites as
+the 0.8.1 move, and every fixture carrying a PlanId, including those
+added since 0.8.1, is regenerated through the same bless and harvest
+paths, with byte copies where a file mirrors another and the
+`rustev-serve` Sigstore fixture re-signed with its throwaway keys. The
+move itself changes no behavior. For consumers, every PlanId changes
+from 0.8.1 to 0.9.0, even for an unchanged definition (031 3.6.4, which
+the 0.9.0 changelog states for each reference plan): anything keyed by a
+PlanId, such as evaluation baselines, ledgers and cache keys, must be
+re-derived with 0.9.0 when upgrading.
+
 ## Open questions for the owner
 
 Settled at ratification (A-61): the `release` Environment has no

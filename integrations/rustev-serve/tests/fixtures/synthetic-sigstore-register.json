@@ -5,7 +5,7 @@
     "compile_report": {
       "command": "plan compile",
       "out": "plan.json",
-      "plan_id": "sha256:fb0fba14c1f583de5e54217d459acc45ce3e03d60aa4b4edb8c49c9ee4d7b71a",
+      "plan_id": "sha256:bf8b92bfd4a8431891e758fe6fad8cf426e5cc9066b6547b7f9de27ff5c3ccb7",
       "status": "compiled"
     },
     "definition": {
@@ -46,48 +46,48 @@
   "signature": {
     "some": {
       "schema": "rustev.plan-bundle-signature/1",
-      "bundle_digest": "sha256:a9a3edffdf5445f3f7d27078ed99a11ef9d33e25ef075463a6ee45974f83d1ff",
+      "bundle_digest": "sha256:5b61f853436dd4963507e881babf4a4f036b25fc9d95261edd646b2c7e42e6a2",
       "scheme": {
         "sigstore": {
           "bundle": {
             "mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json",
             "verificationMaterial": {
               "certificate": {
-                "rawBytes": "MIICTDCCAfKgAwIBAgIBKjAKBggqhkjOPQQDAjAiMSAwHgYDVQQDDBdTeW50aGV0aWMgUnVzdGV2IEZ1bGNpbzAeFw0yNjEyMTIwNDAwMzhaFw0zNjEyMDkwNDAwMzhaMCIxIDAeBgNVBAMMF1N5bnRoZXRpYyBSdXN0ZXYgc2lnbmVyMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEiMuI/gP6MtvBbm+Lr7hioaNqBpKgiyL+SkWP1vAm8uS0ISYat/oqlVKe7TbGMzE0JER9S9Apj5mv1EjiDkPM8aOCARcwggETMAwGA1UdEwEB/wQCMAAwDgYDVR0PAQH/BAQDAgeAMBMGA1UdJQQMMAoGCCsGAQUFBwMDMCEGA1UdEQQaMBiBFnJ1c3RldkBleGFtcGxlLmludmFsaWQwLgYKKwYBBAGDvzABCAQgDB5odHRwczovL2lzc3Vlci5leGFtcGxlLmludmFsaWQwgYoGCisGAQQB1nkCBAIEfAR6AHgAdgAKMRdDR6hLIXE12htO8Um3iCINDEq8ysGbW0L6XrMOogAAAaJoaPJwAAAEAwBHMEUCIHN/zr4e5LaDDwAbx9LhpB9udNeNrr4w+kCgDhexjSBoAiEAugZ1dS/Eqn5F0cQcRv5qvI2pn5Ur28hKSV+0fp2qBAMwCgYIKoZIzj0EAwIDSAAwRQIgQJU/+d3Dyb9gL9/ExQqPUKOtoZ16BAtFYIX0F1a2PGQCIQCLwcf3pxMvIFK08Rp8UgBsKpWO7FWh3nVgv/9m4SEe7A=="
+                "rawBytes": "MIICSzCCAfGgAwIBAgIBKjAKBggqhkjOPQQDAjAiMSAwHgYDVQQDDBdTeW50aGV0aWMgUnVzdGV2IEZ1bGNpbzAeFw0yNjEyMTYxNDA1MzRaFw0zNjEyMTMxNDA1MzRaMCIxIDAeBgNVBAMMF1N5bnRoZXRpYyBSdXN0ZXYgc2lnbmVyMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEWGh6/0bnLj2J+Ugj6/GuwGueOD84pAkKxgG93oLtX99AZCL5dUvisSMprm1juCcQ82Rm5p6fFx8JoDraeWWYhqOCARYwggESMAwGA1UdEwEB/wQCMAAwDgYDVR0PAQH/BAQDAgeAMBMGA1UdJQQMMAoGCCsGAQUFBwMDMCEGA1UdEQQaMBiBFnJ1c3RldkBleGFtcGxlLmludmFsaWQwLgYKKwYBBAGDvzABCAQgDB5odHRwczovL2lzc3Vlci5leGFtcGxlLmludmFsaWQwgYkGCisGAQQB1nkCBAIEewR5AHcAdQB5LYquOWEsePK/Jq8tDi47tp72SrNlx8YcV8Zbe9SibQAAAaJ/LDewAAAEAwBGMEQCIQDyfs9V6xyVAw26gUzKxuDY6tkbOlLBKwwfQU/ydVuGyAIfGN3AhfQzhuN9IT4TXzVbuykMUpVmaMMaxnZzE11JMjAKBggqhkjOPQQDAgNIADBFAiEAsRltgwPx52xF7csIucd11ww6/ADghgTONwjgCRr6BIkCIAUJNcO8NLp3r3srfrXjWYJ3ZmXFLyfllJkb8nh+Hgu3"
               },
               "tlogEntries": [
                 {
                   "logIndex": "0",
                   "logId": {
-                    "keyId": "3oBbz1Jq7aNduFoQt3nFQFceZJDYg0yvr0+L7pOR0zg="
+                    "keyId": "cVfQ07xlBSt0x6Z/EDL5t8xIyb8dURiEYfhbOfC+SHc="
                   },
                   "kindVersion": {
                     "kind": "hashedrekord",
                     "version": "0.0.1"
                   },
-                  "integratedTime": "1797048038",
+                  "integratedTime": "1797429934",
                   "inclusionPromise": {
-                    "signedEntryTimestamp": "MEUCIHdc2NIYFwzDQQlZxuVIbo6Ya666l7KYOmRwzOU3wr4EAiEAxKtmUKYJ2BKXyUUnxhX8GVWoJBfyFBmO8O6zA+u0daE="
+                    "signedEntryTimestamp": "MEUCIQDw34hwzEJTy0KAhTR0/xPtPr8mxe27M0Y40y+XTClF3wIgEHXOYY6SehdyFL7j/56oWZImteU3LSZ9Y/CE/pFWhRI="
                   },
                   "inclusionProof": {
                     "logIndex": "0",
-                    "rootHash": "OHGAVN+MAUt11QGZu4zSJyopGDNmXd39ycyyuvSAFRY=",
+                    "rootHash": "wE5b2pKmf/c4kzNvJeJH6qIMbQAqUFnJpkOvf7v3rOw=",
                     "treeSize": "1",
                     "hashes": [],
                     "checkpoint": {
-                      "envelope": "synthetic.rekor.example.invalid\n1\nOHGAVN+MAUt11QGZu4zSJyopGDNmXd39ycyyuvSAFRY=\n\n\u2014 synthetic.rekor.example.invalid 3oBbzzBFAiEA5ykTMjn2353P6OnnqNHD25ESLDo2HsYuvH3zVbeG/YkCIBg1uNopohQmvsK6OJMdphjbMRGNVIuwsb+XFd1Jkvfo\n"
+                      "envelope": "synthetic.rekor.example.invalid\n1\nwE5b2pKmf/c4kzNvJeJH6qIMbQAqUFnJpkOvf7v3rOw=\n\n\u2014 synthetic.rekor.example.invalid cVfQ0zBFAiB3tudpxWcyZfdp9h2wbqrstRPzR2YKrb3gPeOdcUOohAIhAIGFpWZ+DX7Fo9Jc/Iru0I1/p2Y329ZZFKU/7yzgrlRx\n"
                     }
                   },
-                  "canonicalizedBody": "eyJhcGlWZXJzaW9uIjoiMC4wLjEiLCJraW5kIjoiaGFzaGVkcmVrb3JkIiwic3BlYyI6eyJkYXRhIjp7Imhhc2giOnsiYWxnb3JpdGhtIjoic2hhMjU2IiwidmFsdWUiOiIwZDJkNjRhOGJjMDE3YzY1NTBiZThhZjUyOWM5MWNjNjU1NGEwMzg3ZGMzN2Q4NzM1ODUwYmFjODU5ZmEyNDQ0In19LCJzaWduYXR1cmUiOnsiY29udGVudCI6Ik1FVUNJQlJ2UDdEZmVNSGVLMXd3d3dqOFBBRk43VXJFeGFtNU1iQW9DR1lxb2VWUEFpRUFrUTRReWRXa0NMcCtXNi9POVN5ekd3OWg3TWIrWFpxNTFndlFjWEI0Q05rPSIsInB1YmxpY0tleSI6eyJjb250ZW50IjoiTFMwdExTMUNSVWRKVGlCRFJWSlVTVVpKUTBGVVJTMHRMUzB0Q2sxSlNVTlVSRU5EUVdaTFowRjNTVUpCWjBsQ1MycEJTMEpuWjNGb2EycFBVRkZSUkVGcVFXbE5VMEYzU0dkWlJGWlJVVVJFUW1SVVpWYzFNR0ZIVmpCaFYwMW5WVzVXZW1SSFZqSUtTVVZhTVdKSFRuQmlla0ZsUm5jd2VVNXFSWGxOVkVsM1RrUkJkMDE2YUdGR2R6QjZUbXBGZVUxRWEzZE9SRUYzVFhwb1lVMURTWGhKUkVGbFFtZE9Wa0pCVFUxR01VNDFZbTVTYndwYVdGSndXWGxDVTJSWVRqQmFXRmxuWXpKc2JtSnRWbmxOUm10M1JYZFpTRXR2V2tsNmFqQkRRVkZaU1V0dldrbDZhakJFUVZGalJGRm5RVVZwVFhWSkwyZFFOazEwZGtKaWJTdE1DbkkzYUdsdllVNXhRbkJMWjJsNVRDdFRhMWRRTVhaQmJUaDFVekJKVTFsaGRDOXZjV3hXUzJVM1ZHSkhUWHBGTUVwRlVqbFRPVUZ3YWpWdGRqRkZhbWxFYTFCTk9HRlBRMEZTWTNjS1oyZEZWRTFCZDBkQk1WVmtSWGRGUWk5M1VVTk5RVUYzUkdkWlJGWlNNRkJCVVVndlFrRlJSRUZuWlVGTlFrMUhRVEZWWkVwUlVVMU5RVzlIUTBOelIwRlJWVVpDZDAxRVRVTkZSd3BCTVZWa1JWRlJZVTFDYVVKR2Jrb3hZek5TYkdSclFteGxSMFowWTBkNGJFeHRiSFZrYlVaellWZFJkMHhuV1V0TGQxbENRa0ZIUkhaNlFVSkRRVkZuUkVJMWIyUklVbmRqZW05MkNrd3liSHBqTTFac1kyazFiR1ZIUm5SalIzaHNURzFzZFdSdFJuTmhWMUYzWjFsdlIwTnBjMGRCVVZGQ01XNXJRMEpCU1VWbVFWSTJRVWhuUVdSblFVdE5VbVJFVWpab1RFbFlSVEVLTW1oMFR6aFZiVE5wUTBsT1JFVnhPSGx6UjJKWE1FdzJXSEpOVDI5blFVRkJZVXB2WVZCS2QwRkJRVVZCZDBKSVRVVlZRMGxJVGk5NmNqUmxOVXhoUkVSM1FXSjRPVXhvY0VJNWRRcGtUbVZPY25JMGR5dHJRMmRFYUdWNGFsTkNiMEZwUlVGMVoxb3haRk12UlhGdU5VWXdZMUZqVW5ZMWNYWkpNbkJ1TlZWeU1qaG9TMU5XS3pCbWNESnhRa0ZOZDBObldVbExiMXBKQ25wcU1FVkJkMGxFVTBGQmQxSlJTV2RSU2xVdksyUXpSSGxpT1dkTU9TOUZlRkZ4VUZWTFQzUnZXakUyUWtGMFJsbEpXREJHTVdFeVVFZFJRMGxSUTB4M1kyWXpjSGhOZGtsR1N6QUtPRkp3T0ZWblFuTkxjRmRQTjBaWGFETnVWbWQyTHpsdE5GTkZaVGRCUFQwS0xTMHRMUzFGVGtRZ1EwVlNWRWxHU1VOQlZFVXRMUzB0TFFvPSJ9fX19"
+                  "canonicalizedBody": "eyJhcGlWZXJzaW9uIjoiMC4wLjEiLCJraW5kIjoiaGFzaGVkcmVrb3JkIiwic3BlYyI6eyJkYXRhIjp7Imhhc2giOnsiYWxnb3JpdGhtIjoic2hhMjU2IiwidmFsdWUiOiIwNGRlZWUwOTM4NTQzODhmNTE4OWE4YmFhYTVhODQ5MmViZGUyY2U3MjQ2Y2YzYjU4Zjc2Njc5ZjU0ZDkzNTgxIn19LCJzaWduYXR1cmUiOnsiY29udGVudCI6Ik1FWUNJUUNmdm9qMlBibmpVV0w4SGNJOGQzbEtKc2xWZ0tPU0JsQWlZeEV0NzhUL0Z3SWhBTEFwQXY5YnB3RzkrSndSb3NpZjQ0eXRoT0R0L3Uxa0pLcmdJSWFCRDdHUCIsInB1YmxpY0tleSI6eyJjb250ZW50IjoiTFMwdExTMUNSVWRKVGlCRFJWSlVTVVpKUTBGVVJTMHRMUzB0Q2sxSlNVTlRla05EUVdaSFowRjNTVUpCWjBsQ1MycEJTMEpuWjNGb2EycFBVRkZSUkVGcVFXbE5VMEYzU0dkWlJGWlJVVVJFUW1SVVpWYzFNR0ZIVmpCaFYwMW5WVzVXZW1SSFZqSUtTVVZhTVdKSFRuQmlla0ZsUm5jd2VVNXFSWGxOVkZsNFRrUkJNVTE2VW1GR2R6QjZUbXBGZVUxVVRYaE9SRUV4VFhwU1lVMURTWGhKUkVGbFFtZE9Wa0pCVFUxR01VNDFZbTVTYndwYVdGSndXWGxDVTJSWVRqQmFXRmxuWXpKc2JtSnRWbmxOUm10M1JYZFpTRXR2V2tsNmFqQkRRVkZaU1V0dldrbDZhakJFUVZGalJGRm5RVVZYUjJnMkx6Qmlia3hxTWtvclZXZHFDall2UjNWM1IzVmxUMFE0TkhCQmEwdDRaMGM1TTI5TWRGZzVPVUZhUTB3MVpGVjJhWE5UVFhCeWJURnFkVU5qVVRneVVtMDFjRFptUm5nNFNtOUVjbUZsVjFkWmFIRlBRMEZTV1hjS1oyZEZVMDFCZDBkQk1WVmtSWGRGUWk5M1VVTk5RVUYzUkdkWlJGWlNNRkJCVVVndlFrRlJSRUZuWlVGTlFrMUhRVEZWWkVwUlVVMU5RVzlIUTBOelIwRlJWVVpDZDAxRVRVTkZSd3BCTVZWa1JWRlJZVTFDYVVKR2Jrb3hZek5TYkdSclFteGxSMFowWTBkNGJFeHRiSFZrYlVaellWZFJkMHhuV1V0TGQxbENRa0ZIUkhaNlFVSkRRVkZuUkVJMWIyUklVbmRqZW05MkNrd3liSHBqTTFac1kyazFiR1ZIUm5SalIzaHNURzFzZFdSdFJuTmhWMUYzWjFsclIwTnBjMGRCVVZGQ01XNXJRMEpCU1VWbGQxSTFRVWhqUVdSUlFqVk1XWEYxVDFkRmMyVlFTeThLU25FNGRFUnBORGQwY0RjeVUzSk9iSGc0V1dOV09GcGlaVGxUYVdKUlFVRkJZVW92VEVSbGQwRkJRVVZCZDBKSFRVVlJRMGxSUkhsbWN6bFdObmg1VmtGM01qWm5WWHBMZUhWRVdRbzJkR3RpVDJ4TVFrdDNkMlpSVlM5NVpGWjFSM2xCU1daSFRqTkJhR1pSZW1oMVRqbEpWRFJVV0hwV1luVjVhMDFWY0ZadFlVMU5ZWGh1V25wRk1URktUV3BCUzBKblozRm9hMnBQQ2xCUlVVUkJaMDVKUVVSQ1JrRnBSVUZ6VW14MFozZFFlRFV5ZUVZM1kzTkpkV05rTVRGM2R6WXZRVVJuYUdkVVQwNTNhbWREVW5JMlFrbHJRMGxCVlVwT1kwODRUa3h3TTNJemMzSUtabkpZYWxkWlNqTmFiVmhHVEhsbWJHeEthMkk0Ym1nclNHZDFNd290TFMwdExVVk9SQ0JEUlZKVVNVWkpRMEZVUlMwdExTMHRDZz09In19fX0="
                 }
               ]
             },
             "messageSignature": {
               "messageDigest": {
                 "algorithm": "SHA2_256",
-                "digest": "DS1kqLwBfGVQvor1KckcxlVKA4fcN9hzWFC6yFn6JEQ="
+                "digest": "BN7uCThUOI9Riai6qlqEkuveLOckbPO1j3Znn1TZNYE="
               },
-              "signature": "MEUCIBRvP7DfeMHeK1wwwwj8PAFN7UrExam5MbAoCGYqoeVPAiEAkQ4QydWkCLp+W6/O9SyzGw9h7Mb+XZq51gvQcXB4CNk="
+              "signature": "MEYCIQCfvoj2PbnjUWL8HcI8d3lKJslVgKOSBlAiYxEt78T/FwIhALApAv9bpwG9+JwRosif44ythODt/u1kJKrgIIaBD7GP"
             }
           }
         }

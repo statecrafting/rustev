@@ -5,7 +5,7 @@
     {
       "name": "acquire-window.plan.json",
       "path": "tools/rustev-conformance/fixtures/acquire/acquire-window.plan.json",
-      "sha256": "e4ad87574c57bdb31fd99fc67366993039acbd79113877b8e857d63a9cd39c86"
+      "sha256": "184675333c0946480770508078fdaf3b763d57e954a4b27f0a88c043b244ef60"
     },
     {
       "name": "catalog.source.json",
@@ -24,7 +24,7 @@
       "file": "expiry.record.json",
       "golden": "tools/rustev-conformance/expected/runtime/runtime.acquire-window/expiry.record.json",
       "normalize": [],
-      "sha256": "59c01eeb6897ca8118d859b18bf623873f9922e3ce5ac4c86cc1abc1f84c9606"
+      "sha256": "6d3e93696ac1db1dc8582f65b8b6c3eae8b5069aa742c31a548e82622264aaf1"
     },
     {
       "file": "expiry.result.json",
