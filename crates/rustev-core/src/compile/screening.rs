@@ -3,6 +3,7 @@
 use super::*;
 use rustev_contract::actionability::Address;
 use rustev_contract::definition::{BackendReq, Determinism, ExactDecl, ForEach, StepDecl};
+use rustev_contract::descriptor::ScreenScope;
 use rustev_contract::screening::{
     OnBlock, OnUnavailable, PlanScreening, ScreenerBinding, ScreeningItemId, ScreeningStep,
 };
@@ -213,13 +214,23 @@ pub(super) fn lower(
 }
 
 /// Same seven-member envelope as every semantic projection, with no identity.
-pub(crate) fn projection(text: serde_json::Value) -> serde_json::Value {
-    json!({"candidates": [], "instance": {}, "operation": "proposition", "options": ["false", "true"], "question": "screen", "task": "rustev.screen/1", "values": {"text": text}})
+/// A field-scoped screener's request names the screened field in `instance`
+/// (spec 078 3.8.3); a value-scoped request keeps `instance: {}`.
+pub(crate) fn projection(text: serde_json::Value, field: Option<&str>) -> serde_json::Value {
+    let instance = match field {
+        Some(name) => json!({"field": name}),
+        None => json!({}),
+    };
+    json!({"candidates": [], "instance": instance, "operation": "proposition", "options": ["false", "true"], "question": "screen", "task": "rustev.screen/1", "values": {"text": text}})
 }
 
-pub(crate) fn projection_bound(max_bytes: u64) -> u64 {
+/// The worst-case projection for `max_bytes` of text; `field` is the longest
+/// field name a field-scoped screener's request can carry.
+pub(crate) fn projection_bound(max_bytes: u64, field: Option<&str>) -> u64 {
     // Each UTF-8 byte can require six JSON bytes (a control-byte escape).
-    (canonical_value_bytes(&projection(json!(""))).unwrap().len() as u64)
+    (canonical_value_bytes(&projection(json!(""), field))
+        .unwrap()
+        .len() as u64)
         .saturating_add(max_bytes.saturating_mul(6))
 }
 
@@ -561,12 +572,17 @@ pub(super) fn candidate(
     };
     let checked = check_candidate(d, b, required, options, bound);
     let mut reasons = checked.as_ref().err().cloned().unwrap_or_default();
-    match b
+    let profile = b
         .operations
         .iter()
         .find(|o| o.operation == Operation::Proposition && o.output == OutputKind::Screen)
-        .and_then(|o| o.screen.as_ref())
-    {
+        .and_then(|o| o.screen.as_ref());
+    // Spec 078 3.8.2: input screening never names a field, so a field-scoped
+    // screener is no candidate for a `screening` entry.
+    if profile.is_some_and(|p| p.scope == ScreenScope::Field) {
+        reasons.push(ShortfallReason::FieldScoped);
+    }
+    match profile {
         None => reasons.push(ShortfallReason::ScreenProfile),
         Some(p) if p.text_unit_bytes == 0 => reasons.push(ShortfallReason::ScreenProfile),
         Some(p) if p.max_text_bytes < field.max_bytes => {
@@ -691,7 +707,8 @@ pub(crate) fn request_projection(
     let Some(Value::Text(text)) = value else {
         return Err(Unresolved::invalid([], "screening projection has no text"));
     };
-    canonical_value_bytes(&projection(json!(text)))
+    // Input screening binds only value-scoped screeners (spec 078 3.8.2).
+    canonical_value_bytes(&projection(json!(text), None))
         .map_err(|e| Unresolved::invalid([], e.to_string()))
 }
 

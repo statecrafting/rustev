@@ -106,6 +106,8 @@ pub enum ShortfallReason {
         needed: u64,
     },
     ScreenInputExcess,
+    /// Spec 078 3.8.2: a field-scoped screener serves only output screening.
+    FieldScoped,
     Operation(Operation),
     OutputKind {
         offered: OutputKind,
@@ -212,6 +214,8 @@ pub(crate) enum StepInfo {
 pub(crate) struct Info {
     pub extraction_calibrations: Vec<CalibrationArtifact>,
     pub screen_categories: BTreeMap<String, Vec<String>>,
+    /// Screeners whose profile is field-scoped (spec 078 3.8.3), by backend.
+    pub field_scoped_screeners: BTreeSet<String>,
     pub generation: BTreeMap<String, crate::generation::Checked>,
     pub inputs: BTreeMap<String, (Ty, InputDecl)>,
     /// Declaration order.
@@ -1740,7 +1744,7 @@ fn compile_generation(
                 let bound = screens
                     .iter()
                     .find(|f| &f.step == id)
-                    .map_or(bound, |f| screening::projection_bound(f.max_bytes));
+                    .map_or(bound, |f| screening::projection_bound(f.max_bytes, None));
                 projection_bounds.insert(id.clone(), bound);
                 max_requests.insert(id.clone(), requests);
                 let kind = sem_kind(d.operation, d.requires);
@@ -2380,6 +2384,17 @@ fn compile_generation(
                         .find_map(|op| op.screen.as_ref())
                         .map(|p| (d.backend_id.clone(), p.categories.clone()))
                 })
+                .collect(),
+            field_scoped_screeners: descriptors
+                .iter()
+                .filter(|d| {
+                    d.operations.iter().any(|op| {
+                        op.screen.as_ref().is_some_and(|p| {
+                            p.scope == rustev_contract::descriptor::ScreenScope::Field
+                        })
+                    })
+                })
+                .map(|d| d.backend_id.clone())
                 .collect(),
             generation: generated,
             inputs,

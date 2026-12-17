@@ -29,6 +29,7 @@ fn compiled(d: &Definition) -> Compiled {
         categories: vec!["injection".into()],
         max_text_bytes: 48,
         text_unit_bytes: 16,
+        scope: rustev_contract::descriptor::ScreenScope::Value,
     });
     let backends: Vec<BackendDescriptor> = vec![screen, label_only()];
     compile(d, &backends, &[]).unwrap()

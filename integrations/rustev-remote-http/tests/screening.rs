@@ -33,6 +33,7 @@ fn descriptor(isolated: bool) -> BackendDescriptor {
         categories: vec!["injection".into()],
         max_text_bytes: 1024,
         text_unit_bytes: 100,
+        scope: rustev_contract::descriptor::ScreenScope::Value,
     });
     BackendDescriptor::parse(&d.canonical().unwrap()).unwrap()
 }

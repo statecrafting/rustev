@@ -57,6 +57,7 @@ fn reason_json(r: &ShortfallReason) -> Value {
             json!({"kind": "screen_text_limit", "max": max, "needed": needed})
         }
         ShortfallReason::ScreenInputExcess => json!({"kind": "screen_input_excess"}),
+        ShortfallReason::FieldScoped => json!({"kind": "field_scoped"}),
         ShortfallReason::OutputLimit { max, needed } => {
             json!({"kind": "output_limit", "max": max, "needed": needed})
         }

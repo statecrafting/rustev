@@ -942,3 +942,78 @@ fn output_screening_is_terminal_once_per_field_across_repairs() {
         }
     }
 }
+
+// Spec 078 3.8.2 and 3.8.3: a field-scoped output screener binds, and its
+// request names the screened field; a value-scoped request is unchanged.
+fn scoped(
+    scope: rustev_contract::descriptor::ScreenScope,
+    limit: u64,
+) -> Result<Compiled, rustev_core::Refusal> {
+    let (mut d, p, mut b) = fixture();
+    output_screening::configure(&mut d, &mut b);
+    let mut screen = b.clone();
+    screen.backend_id = "screen".into();
+    screen.operations = vec![b.operations.pop().unwrap()];
+    screen.operations[0].screen.as_mut().unwrap().scope = scope;
+    screen.input_limit.max_bytes = limit;
+    let StepBody::Generate(g) = &mut d.steps[0].body else {
+        panic!()
+    };
+    let ScreenOutput::Screener { backend } = &mut g.screen.output else {
+        panic!()
+    };
+    backend.binding = BindingChoice::Backend("screen".into());
+    compile_with_templates(&d, &[b, screen], &[], &[], None, std::slice::from_ref(&p))
+}
+fn screen_request(c: &Compiled) -> String {
+    let mut ev = stage(c);
+    ev.supply("item_text", &[], output("A headline", "A reason"))
+        .unwrap();
+    let pending = ev.pending();
+    assert!(pending[0].document.step.ends_with(":headline"));
+    String::from_utf8(pending[0].screen_projection.clone().unwrap()).unwrap()
+}
+const SCREEN_HEAD: &str = r#"{"candidates":[],"instance":"#;
+const SCREEN_TAIL: &str = r#","operation":"proposition","options":["false","true"],"question":"screen","task":"rustev.screen/1","values":{"text":""}}"#;
+
+#[test]
+fn field_scoped_output_screener_names_the_field_and_bounds_it() {
+    use rustev_contract::descriptor::ScreenScope;
+    // The worst-case bound: the empty-text envelope plus six bytes for each
+    // byte of the longest screened text field (`why`, 400 bytes), plus, for
+    // field scope, the `instance` member for the longest field name
+    // (`headline`; `tags` is a list field and is not screened).
+    let value_bound = (SCREEN_HEAD.len() + "{}".len() + SCREEN_TAIL.len()) as u64 + 400 * 6;
+    let field_bound = value_bound + (r#"{"field":"headline"}"#.len() - "{}".len()) as u64;
+
+    let value = scoped(ScreenScope::Value, value_bound).unwrap();
+    assert_eq!(
+        screen_request(&value),
+        r#"{"candidates":[],"instance":{},"operation":"proposition","options":["false","true"],"question":"screen","task":"rustev.screen/1","values":{"text":"A headline"}}"#
+    );
+    // The value bound is tight: one byte less refuses.
+    let r = scoped(ScreenScope::Value, value_bound - 1).unwrap_err();
+    assert_eq!(r.category, rustev_core::Category::NoCapableBackend, "{r}");
+
+    // A field-scoped screener satisfies `screen.output: screener{backend}`
+    // and its request carries the field name in `instance`.
+    let field = scoped(ScreenScope::Field, field_bound).unwrap();
+    assert_eq!(
+        screen_request(&field),
+        r#"{"candidates":[],"instance":{"field":"headline"},"operation":"proposition","options":["false","true"],"question":"screen","task":"rustev.screen/1","values":{"text":"A headline"}}"#
+    );
+    // Its bound adds exactly the member for the longest field name.
+    let r = scoped(ScreenScope::Field, field_bound - 1).unwrap_err();
+    assert_eq!(r.category, rustev_core::Category::NoCapableBackend, "{r}");
+    // The scope is in the screener's descriptor, which the plan binds.
+    assert_ne!(field.id, value.id);
+
+    // A value-scoped plan is the same whether `scope` is defaulted or set.
+    let (mut d, p, mut b) = fixture();
+    output_screening::configure(&mut d, &mut b);
+    assert!(
+        !String::from_utf8(compile(&d, &p, &b).canonical())
+            .unwrap()
+            .contains("\"scope\"")
+    );
+}

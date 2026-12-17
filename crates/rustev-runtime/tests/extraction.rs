@@ -555,6 +555,7 @@ async fn screening_controls_dispatch_and_exact_fallback_reads_original_text() {
                 categories: vec!["injection".into()],
                 max_text_bytes: 128,
                 text_unit_bytes: 16,
+                scope: rustev_contract::descriptor::ScreenScope::Value,
             });
             let screener = Scripted::new(screen.clone(), move |_| {
                 if offline {

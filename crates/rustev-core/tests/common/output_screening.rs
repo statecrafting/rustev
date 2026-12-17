@@ -21,6 +21,7 @@ pub fn configure(d: &mut Definition, b: &mut BackendDescriptor) {
             categories: vec!["injection".into()],
             max_text_bytes: 400,
             text_unit_bytes: 16,
+            scope: rustev_contract::descriptor::ScreenScope::Value,
         }),
     });
 }

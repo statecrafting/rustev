@@ -40,6 +40,7 @@ fn backends() -> Vec<BackendDescriptor> {
         categories: vec!["injection".into()],
         max_text_bytes: 48,
         text_unit_bytes: 16,
+        scope: rustev_contract::descriptor::ScreenScope::Value,
     });
     vec![screen, label_only()]
 }
@@ -453,4 +454,40 @@ fn text_units_round_up_and_list_multiplicity_counts() {
     refuse(&d, Category::Budget, "screening");
     d.screening.as_mut().unwrap().max_text_units = 10;
     assert!(run(&d).is_ok());
+}
+
+#[test]
+fn field_scoped_screener_is_no_input_screening_candidate() {
+    // Spec 078 3.8.2: a `screening` entry never binds a field-scoped
+    // screener; with no candidate left the refusal is category 5 with the
+    // shortfall `field_scoped`.
+    use rustev_contract::descriptor::ScreenScope;
+    use rustev_core::compile::ShortfallReason;
+    let mut b = backends();
+    b[0].operations[0].screen.as_mut().unwrap().scope = ScreenScope::Field;
+    let r = compile(&definition(), &b, &[]).unwrap_err();
+    assert_eq!(r.category, Category::NoCapableBackend, "{r}");
+    assert_eq!(r.subject, "step:screen:caller_text:0");
+    assert_eq!(r.shortfalls.len(), 1);
+    assert_eq!(r.shortfalls[0].backend_id, "screen");
+    assert_eq!(r.shortfalls[0].reasons, vec![ShortfallReason::FieldScoped]);
+
+    // Other shortfalls are still reported beside it.
+    b[0].operations[0].screen.as_mut().unwrap().max_text_bytes = 1;
+    let r = compile(&definition(), &b, &[]).unwrap_err();
+    assert!(
+        r.shortfalls[0]
+            .reasons
+            .contains(&ShortfallReason::FieldScoped)
+    );
+    assert!(
+        r.shortfalls[0]
+            .reasons
+            .iter()
+            .any(|x| matches!(x, ShortfallReason::ScreenTextLimit { .. }))
+    );
+
+    // A value-scoped screener still binds; its plan bytes are pinned by the
+    // `screening.plan.json` golden.
+    assert!(run(&definition()).is_ok());
 }

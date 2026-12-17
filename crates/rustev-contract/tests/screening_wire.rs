@@ -824,3 +824,55 @@ fn screening_unit_counts_round_trip_without_changing_absent_forms() {
         }
     }
 }
+
+#[test]
+fn screen_scope_is_omitted_when_value_and_binds_identity_when_field() {
+    // Spec 078 3.8.1 and 3.10.1: `scope` defaults to `value` and is then
+    // omitted, so an existing descriptor keeps its bytes and identity.
+    use rustev_contract::descriptor::ScreenScope;
+    let v = descriptor();
+    let d = parse(&v).unwrap();
+    assert_eq!(
+        d.operations[0].screen.as_ref().unwrap().scope,
+        ScreenScope::Value
+    );
+    assert_eq!(d.canonical().unwrap(), canonical_value_bytes(&v).unwrap());
+
+    // An explicit `value` reads as the default and serializes without it.
+    let mut explicit = v.clone();
+    explicit["operations"][0]["screen"]["scope"] = json!("value");
+    let e = parse(&explicit).unwrap();
+    assert_eq!(e, d);
+    assert_eq!(e.canonical().unwrap(), d.canonical().unwrap());
+    assert_eq!(e.id().unwrap(), d.id().unwrap());
+
+    // `field` is carried, round-trips byte for byte and changes the identity.
+    let mut field = v.clone();
+    field["operations"][0]["screen"]["scope"] = json!("field");
+    let f = parse(&field).unwrap();
+    assert_eq!(
+        f.operations[0].screen.as_ref().unwrap().scope,
+        ScreenScope::Field
+    );
+    assert_eq!(
+        f.canonical().unwrap(),
+        canonical_value_bytes(&field).unwrap()
+    );
+    let reread: Value = serde_json::from_slice(&f.canonical().unwrap()).unwrap();
+    assert_eq!(parse(&reread).unwrap(), f);
+    assert_ne!(f.id().unwrap(), d.id().unwrap());
+
+    // An unknown scope, a non-string and an explicit null are refused.
+    for scope in [
+        json!("item"),
+        json!("Field"),
+        json!(""),
+        json!(1),
+        json!({}),
+        Value::Null,
+    ] {
+        let mut bad = v.clone();
+        bad["operations"][0]["screen"]["scope"] = scope.clone();
+        assert!(parse(&bad).is_err(), "scope {scope}");
+    }
+}

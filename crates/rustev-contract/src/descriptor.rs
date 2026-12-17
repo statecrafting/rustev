@@ -126,6 +126,31 @@ pub struct ScreenProfile {
     pub categories: Vec<String>,
     pub max_text_bytes: u64,
     pub text_unit_bytes: u64,
+    /// Spec 078 3.8.1: what a screen request names. Omitted when `value`,
+    /// so every value-scoped descriptor keeps its bytes and identity; an
+    /// explicit `null` is refused.
+    #[serde(default, skip_serializing_if = "ScreenScope::is_value")]
+    pub scope: ScreenScope,
+}
+
+/// Spec 078 3.8.1: a `value` screener screens a value with no field name; a
+/// `field` screener applies lists per generated field and so needs the
+/// field's name. A field-scoped screener serves only a generate step's
+/// output screening (3.8.2).
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum ScreenScope {
+    #[default]
+    Value,
+    Field,
+}
+
+impl ScreenScope {
+    pub fn is_value(&self) -> bool {
+        *self == ScreenScope::Value
+    }
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]

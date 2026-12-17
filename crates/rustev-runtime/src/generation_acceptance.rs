@@ -281,6 +281,7 @@ async fn input_screening_precedes_generation_and_preserves_digest_only_evidence(
                 categories: vec!["injection".into()],
                 max_text_bytes: 32,
                 text_unit_bytes: 16,
+                scope: rustev_contract::descriptor::ScreenScope::Value,
             });
             let compiled =
                 compile_with_templates(&d, &[b.clone(), screen.clone()], &[], &[], None, &[p])
