@@ -1,0 +1,204 @@
+{
+  "record": {
+    "amends": [
+      "005-reference-backends",
+      "035-screening-seam",
+      "037-generation-steps"
+    ],
+    "created": "2026-12-16",
+    "dependsOn": [
+      "002-decision-contract-and-pure-core",
+      "005-reference-backends",
+      "021-packaging-and-first-release",
+      "035-screening-seam",
+      "037-generation-steps"
+    ],
+    "extends": [
+      {
+        "nature": "amending",
+        "spec": "005-reference-backends",
+        "unit": {
+          "kind": "directory",
+          "path": "backends/rustev-backend-rules/"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "002-decision-contract-and-pure-core",
+        "unit": {
+          "kind": "directory",
+          "path": "crates/rustev-contract/"
+        }
+      },
+      {
+        "nature": "amending",
+        "spec": "002-decision-contract-and-pure-core",
+        "unit": {
+          "kind": "directory",
+          "path": "crates/rustev-core/"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "006-cli-surface",
+        "unit": {
+          "kind": "directory",
+          "path": "crates/rustev-cli/"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "027-node-and-wasm-bindings",
+        "unit": {
+          "kind": "directory",
+          "path": "integrations/rustev-node/"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "003-runtime-execution-and-evidence",
+        "unit": {
+          "kind": "directory",
+          "path": "crates/rustev-runtime/"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "004-evaluation-and-replay",
+        "unit": {
+          "kind": "directory",
+          "path": "crates/rustev-eval/"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "031-public-api-and-release-family",
+        "unit": {
+          "kind": "directory",
+          "path": "tools/rustev-release/"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "001-boundaries-and-authority",
+        "unit": {
+          "kind": "file",
+          "path": "Makefile"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "001-boundaries-and-authority",
+        "unit": {
+          "kind": "directory",
+          "path": "scripts/acceptance/"
+        }
+      }
+    ],
+    "id": "078-deterministic-output-phrase-screening",
+    "implementation": "pending",
+    "obligations": [
+      {
+        "anchor": "3-4-matching",
+        "id": "I-1",
+        "kind": "invariant",
+        "text": "A screen-rules verdict is a pure function of the program and the projection: the same program and projection give byte-identical outputs in every build, with no I/O, clock, randomness or state between calls."
+      },
+      {
+        "anchor": "3-5-the-verdict",
+        "id": "I-2",
+        "kind": "invariant",
+        "text": "No screen-rules output, error or evidence entry carries any part of the screened text or of a matched span; a verdict names only rule ids."
+      },
+      {
+        "anchor": "3-7-identity",
+        "id": "I-3",
+        "kind": "invariant",
+        "text": "Changing any behavior-affecting item of a screen-rules program (a rule id, scope, phrase, pattern, anchor, boundary, case mode, limit, cost or policy version) changes its ArtifactId, the derived DescriptorId and the PlanId of every plan whose output screener it is."
+      },
+      {
+        "anchor": "3-10-compatibility",
+        "id": "I-4",
+        "kind": "invariant",
+        "text": "A plan, descriptor, request or evidence document that involves no screen-rules program and no field-scoped screener keeps its bytes and identities."
+      },
+      {
+        "anchor": "3-9-generation-end-to-end",
+        "id": "R-1",
+        "kind": "requirement",
+        "text": "A generated text field that matches a rule in scope for it takes its backstop (or absence) with reason `screen_blocked`, is never repaired, and its screening evidence names the field path and the matched rule ids; replay reproduces the text result and evidence byte for byte with no dispatch."
+      },
+      {
+        "anchor": "3-8-field-scope-amends-035-and-037",
+        "id": "R-2",
+        "kind": "requirement",
+        "text": "A field-scoped screener is bound only to generate output screening; every other screening binding refuses it with category 5 `no_capable_backend`."
+      }
+    ],
+    "references": [
+      {
+        "role": "context",
+        "unit": {
+          "kind": "file",
+          "path": "docs/decisions/00-founding-decisions.md"
+        }
+      }
+    ],
+    "sectionDigests": {
+      "078-a-deterministic-phrase-screener-for-generated-text-amends-005-035-and-037": "62c79a0a99242a5e182703fe0cbe5d72129d8336051c8b406c3f8e3250ec4bf3",
+      "1-purpose": "3bc3b9d334a63d6a0f52441f19ec7b95e8576f0d251ef4cbfdfdc2e5426e2dee",
+      "2-1-binding-principles": "a416b7d3b081249135104479a9776e9b04f38c427d1b5d0bb7fbc44e0334d937",
+      "2-territory": "15caed18bacc0b904a3bd0de990fb91841d127c2f254f8135d7074fdb5d97a38",
+      "3-1-the-program-rustev-screen-rules-1": "a60764adf000cf3a1c0d917b3a2fdc69d4e0b15e71f2708bec958f294834a6df",
+      "3-10-compatibility": "f942094148dbe9b20eef819c61bb8d27e2ebe72ddad4521099fc7c14b78f9573",
+      "3-11-what-this-spec-amends-in-005-035-and-037": "60c8de522c9bfeb831d2cfcbd68407f30d7aff47dc3209535e51f1bbb6d5ca56",
+      "3-2-validation-and-limits": "0cc44d58b881e358fcfa4c53ec82c904566d32e6464de8e1c1c1b78eccc58cf9",
+      "3-3-the-request": "da0386a0450ec43a0e8d84685b8caeab750e61d2ab7dcb3acd295f34e9bd08cb",
+      "3-4-matching": "51993ab0e6e086b160b70d343c2c8aabfc361b56960e1c11b75383c0dd5d7b96",
+      "3-5-the-verdict": "413340b9e46dabe2132132e9639d1be422ae5a7671550e7124979a236a5e71ba",
+      "3-6-descriptor-loading-and-setup": "300bb3f58db12db1671827bd3dde50b318ece90ef88b194ae229781ed6ee911e",
+      "3-7-identity": "111f29c4129edef2fc615c3bf3dc9409ccf2cb051ca30a3987abf8c11997170c",
+      "3-8-field-scope-amends-035-and-037": "f44b744f8abc1afa3dc305803c4f0b22c86fc878d04d4f8b7cc408a6eccdea9c",
+      "3-9-generation-end-to-end": "fc2f231599858168ef0cc8cb760260fe61a78691c184ff353f7e3a77edecafaa",
+      "3-behavior": "51a3b715fd20b445d76420a79b9ef7d37373421a53eead9584be203efe317034",
+      "4-out-of-scope": "b01032aea27a289aeb99f22fc5c267c140b56fc3d97f293f844d5ded44b724b0",
+      "5-observable-negative-cases": "fcc6adae5ef33b7d885a275eb5e0fbd6551108d451ddd736e40cfa129ca6331e",
+      "acceptance": "072bb6b825746aaa7a85c3c0c576d7d1a2ced2dfe3ca2eb5a61c676286fcf96b",
+      "decisions-at-ratification": "fb2fc675de4cf60bc0f60cc28e2b09f8787e8a4006ee427b0890ad5e18f2edc1",
+      "implementation-record": "f60efd0c2554671409fac525b33719cdbe36c1ed7de73780f99c282373b78a72",
+      "increments": "3fbae66cf7ce1bf02828da576803798480940c97a66abf2cc517b78539f2deb1",
+      "verification": "58ff5cf7f009f0269ffe4b494f0a4a40e9d8aef84bf6eb81d5b82517872430b3"
+    },
+    "sectionHeadings": [
+      "078: A deterministic phrase screener for generated text (amends 005, 035 and 037)",
+      "1. Purpose",
+      "2. Territory",
+      "2.1 Binding principles",
+      "3. Behavior",
+      "3.1 The program, `rustev.screen-rules/1`",
+      "3.2 Validation and limits",
+      "3.3 The request",
+      "3.4 Matching",
+      "3.5 The verdict",
+      "3.6 Descriptor, loading and setup",
+      "3.7 Identity",
+      "3.8 Field scope (amends 035 and 037)",
+      "3.9 Generation end to end",
+      "3.10 Compatibility",
+      "3.11 What this spec amends in 005, 035 and 037",
+      "4. Out of scope",
+      "5. Observable negative cases",
+      "Increments",
+      "Acceptance",
+      "Verification",
+      "Implementation record",
+      "Decisions at ratification"
+    ],
+    "specPath": "specs/078-deterministic-output-phrase-screening/spec.md",
+    "status": "approved",
+    "summary": "Ratified by the owner on 2026-12-16 (A-97) for release 0.9.0, for issue #640 gap 1: ships a deterministic output screener for generation steps. Spec 037 3.11 item 5 already screens each valid generated text field through a backend serving spec 035's `screen` operation and gives a blocked field its backstop with `screen_blocked`, and spec 035's evidence already records the field path, the screener's categories and a digest of the text, never the text. What is missing is a screener: every shipped backend and adapter declares `screen: None`, and 035 section 4 leaves a reference screener out of scope. This spec adds a second program kind to spec 005's rules crate, `rustev.screen-rules/1`: a versioned list of rules, each an id, a field scope and up to 256 literal phrases or anchored token patterns, matched without regular expressions or backtracking. Its backend serves `screen` with the matched rule ids as the verdict's categories, so evidence names the rule and never the matched text; its artifact identity is the program's digest, so any list change changes the bound screener's `DescriptorId` and the `PlanId`. A rule may be scoped to named generated fields: 035's screen profile gains the optional member `scope: field`, and 037's output screening request then names the field it carries. It also records that 037's interim \"until spec 035 is implemented\" refusals have had no effect since 037 increment 8. The text result's exposure through the Node binding is spec 079.\n",
+    "title": "A deterministic phrase screener for generated text (amends 005, 035 and 037)"
+  },
+  "shardHash": "7e613850bc26a25957096ba6d2e17c1b50d1d9a589fb69b9ff60874041281459",
+  "specVersion": "1.11.0"
+}
