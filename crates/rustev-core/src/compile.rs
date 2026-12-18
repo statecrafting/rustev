@@ -2388,10 +2388,13 @@ fn compile_generation(
             field_scoped_screeners: descriptors
                 .iter()
                 .filter(|d| {
+                    // The same operation `generation.rs` bounds the request by.
                     d.operations.iter().any(|op| {
-                        op.screen.as_ref().is_some_and(|p| {
-                            p.scope == rustev_contract::descriptor::ScreenScope::Field
-                        })
+                        op.operation == Operation::Proposition
+                            && op.output == OutputKind::Screen
+                            && op.screen.as_ref().is_some_and(|p| {
+                                p.scope == rustev_contract::descriptor::ScreenScope::Field
+                            })
                     })
                 })
                 .map(|d| d.backend_id.clone())
