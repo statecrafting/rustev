@@ -1128,7 +1128,8 @@ async fn a_field_scoped_screen_program_blocks_in_reach_fields_without_repair_and
     // The run record names rule ids, never the screened text.
     let bytes = String::from_utf8(r.run.record_canonical().unwrap()).unwrap();
     assert!(bytes.contains("budget.claim"));
-    for secret in [headline, why, "heapest"] {
+    // The screened phrase in both cases it appears in, as well as each field.
+    for secret in [headline, why, "cheapest", "Cheapest"] {
         assert!(!bytes.contains(secret), "{secret}");
     }
 }
