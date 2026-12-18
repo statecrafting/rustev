@@ -247,7 +247,7 @@ export interface DecideResult {
   raw: {
     judgment: Uint8Array | null;
     evidence: Uint8Array;
-    /** The text result's record canonical bytes; null with `text`. */
+    /** The text result's record canonical bytes; null when `text` is null. */
     text: Uint8Array | null;
   };
 }
