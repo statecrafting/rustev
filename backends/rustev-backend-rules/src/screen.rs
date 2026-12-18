@@ -12,11 +12,20 @@ use std::fmt;
 
 use rustev_contract::bounded::{ParseLimits, parse_bounded};
 use rustev_contract::canonical::{CanonicalError, tagged_digest};
+use rustev_contract::definition::{Determinism, Operation};
+use rustev_contract::descriptor::{
+    BackendDescriptor, InputExcess, InputLimit, OperationSupport, OutputKind, ScreenProfile,
+    ScreenScope,
+};
 use rustev_contract::ids::ArtifactId;
 use rustev_contract::limits::DESCRIPTOR_V1;
 use rustev_contract::output::{RawOutput, ScreenUnits};
-use rustev_contract::{Document, DocumentError};
-use rustev_core::seams::CancelSignal;
+use rustev_contract::run::{Charge, CostBound, CostModel};
+use rustev_contract::{Document, DocumentError, schema};
+use rustev_core::seams::{
+    AdapterFailure, AttemptCall, AttemptReport, BoxFuture, CancelAck, CancelSignal,
+    DecisionBackend, RemoteEnd,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 
@@ -260,10 +269,10 @@ struct CPattern {
 }
 
 #[derive(Debug, Clone)]
-struct CRule {
-    id: String,
+pub(crate) struct CRule {
+    pub(crate) id: String,
     /// `None` reaches every field.
-    only: Option<BTreeSet<String>>,
+    pub(crate) only: Option<BTreeSet<String>>,
     patterns: Vec<CPattern>,
 }
 
@@ -561,22 +570,23 @@ impl Prepared {
 #[derive(Debug, Clone)]
 pub struct ScreenRulesBackend {
     program: ScreenRulesProgram,
-    rules: Vec<CRule>,
-    artifact: ArtifactId,
+    pub(crate) rules: Vec<CRule>,
+    pub(crate) descriptor: BackendDescriptor,
 }
 
 impl ScreenRulesBackend {
-    /// Validate `program` and derive its artifact identity (spec 078, 3.2,
-    /// 3.7). The program is the only input.
+    /// Validate `program` and derive its descriptor and artifact identity
+    /// (spec 078, 3.2, 3.6.1, 3.7). The program is the only input.
     pub fn new(program: ScreenRulesProgram) -> Result<Self, ScreenProgramError> {
         let rules = check(&program)?;
         let artifact = program
             .artifact_id()
             .map_err(|e| err("", ScreenProgramErrorKind::Canonical(e)))?;
+        let descriptor = derive_descriptor(&program, &rules, artifact);
         Ok(Self {
             program,
             rules,
-            artifact,
+            descriptor,
         })
     }
 
@@ -593,16 +603,13 @@ impl ScreenRulesBackend {
 
     /// The artifact identity: the program's digest.
     pub fn artifact(&self) -> &ArtifactId {
-        &self.artifact
+        &self.descriptor.artifact
     }
 
-    /// The largest projection accepted (spec 078, 3.6.1).
+    /// The largest projection accepted, the descriptor's input limit
+    /// (spec 078, 3.6.1).
     pub fn max_projection_bytes(&self) -> u64 {
-        self.program
-            .limits
-            .max_text_bytes
-            .saturating_mul(6)
-            .saturating_add(limits::PROJECTION_OVERHEAD_BYTES)
+        self.descriptor.input_limit.max_bytes
     }
 
     /// Answer one canonical screen projection synchronously, observing
@@ -707,5 +714,93 @@ impl ScreenRulesBackend {
             return Err("text exceeds the program's max_text_bytes");
         }
         Ok((text, field))
+    }
+}
+
+/// The descriptor, derived from the program alone (spec 078, 3.6.1): one
+/// `proposition` with output `screen`, the sorted rule ids as categories,
+/// and `scope: field` exactly when some rule has an `only` list.
+fn derive_descriptor(
+    program: &ScreenRulesProgram,
+    rules: &[CRule],
+    artifact: ArtifactId,
+) -> BackendDescriptor {
+    let mut categories: Vec<String> = rules.iter().map(|r| r.id.clone()).collect();
+    categories.sort();
+    let scope = if rules.iter().any(|r| r.only.is_some()) {
+        ScreenScope::Field
+    } else {
+        ScreenScope::Value
+    };
+    let max_text_bytes = program.limits.max_text_bytes;
+    BackendDescriptor {
+        ranking: None,
+        schema: schema::BACKEND.into(),
+        backend_id: program.backend_id.clone(),
+        artifact,
+        operations: vec![OperationSupport {
+            isolation: None,
+            screen: Some(ScreenProfile {
+                policy_version: program.policy_version.clone(),
+                categories,
+                max_text_bytes,
+                text_unit_bytes: max_text_bytes,
+                scope,
+            }),
+            operation: Operation::Proposition,
+            output: OutputKind::Screen,
+            max_options: 2,
+        }],
+        input_limit: InputLimit {
+            max_bytes: max_text_bytes
+                .saturating_mul(6)
+                .saturating_add(limits::PROJECTION_OVERHEAD_BYTES),
+            on_excess: InputExcess::Refuse,
+        },
+        determinism: Determinism::Bitwise,
+    }
+}
+
+impl DecisionBackend for ScreenRulesBackend {
+    fn descriptor(&self) -> &BackendDescriptor {
+        &self.descriptor
+    }
+
+    /// Every call is bounded by the program's `units_per_call`.
+    fn cost_model(&self) -> CostModel {
+        CostModel::Bounded
+    }
+
+    fn cost_bound(&self, _projection: &[u8]) -> CostBound {
+        CostBound::Bounded {
+            max_units: self.program.cost.units_per_call,
+        }
+    }
+
+    fn infer<'a>(&'a self, call: AttemptCall<'a>) -> BoxFuture<'a, AttemptReport> {
+        Box::pin(async move {
+            let charge = Charge::Observed {
+                units: self.program.cost.units_per_call,
+            };
+            let (result, cancel) = match self.evaluate(call.projection, &call.cancel) {
+                Evaluated::Output(output) => (Ok(output), CancelAck::NotRequested),
+                // 3.3.1: a request this program cannot screen is permanent.
+                Evaluated::Failed(detail) => (
+                    Err((AdapterFailure::Permanent, detail)),
+                    CancelAck::NotRequested,
+                ),
+                // A local evaluation that observed the signal has stopped.
+                Evaluated::Cancelled(point) => (
+                    Err((AdapterFailure::Cancelled, format!("cancelled {point}"))),
+                    CancelAck::Stopped,
+                ),
+            };
+            AttemptReport {
+                result,
+                charge,
+                cancel,
+                remote: RemoteEnd::Finished,
+            }
+        })
     }
 }

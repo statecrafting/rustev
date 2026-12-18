@@ -17,6 +17,10 @@
 //! [`RulesBackend::check_plan`] and registers the backend with a runtime.
 //! Inference performs no I/O and reads no clock.
 //!
+//! The crate also serves spec 035's `screen` operation through a second
+//! program kind, `rustev.screen-rules/1` ([`ScreenRulesBackend`], spec 078).
+//! [`load`] reads a document's `schema` and builds either backend.
+//!
 //! Outputs are authored heuristics over the projected inputs: not
 //! calibrated probabilities, not evidence of semantic understanding, and not
 //! independent evidence about the claims the inputs describe.
@@ -24,6 +28,7 @@
 
 mod check;
 mod eval;
+mod load;
 pub mod program;
 pub mod screen;
 
@@ -39,8 +44,9 @@ use rustev_core::seams::{
     DecisionBackend, RemoteEnd,
 };
 
-pub use check::{PlanMismatch, PlanMismatchKind};
+pub use check::{PlanMismatch, PlanMismatchKind, ScreenPlanFinding};
 pub use eval::Evaluated;
+pub use load::{ACCEPTED_SCHEMAS, LoadError, LoadedBackend, load};
 pub use program::{ProgramError, ProgramErrorKind, RulesProgram};
 pub use screen::{
     ScreenProgramError, ScreenProgramErrorKind, ScreenRulesBackend, ScreenRulesProgram,

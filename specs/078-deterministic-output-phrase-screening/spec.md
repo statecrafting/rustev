@@ -521,6 +521,37 @@ and the evaluator decide field scope from the same operation, the
 descriptor, `load` and `check_plan` (3.6) and the CLI and Node
 registration paths.
 
+**Increment 2, part b (2026-12-17): the screen backend, its descriptor,
+`load` and `check_plan`.** `ScreenRulesBackend` implements
+`DecisionBackend` and answers with the `screen` output of 3.5; a request
+it cannot screen fails `permanent`. Its descriptor is derived from the
+program alone (3.6.1): one `proposition` with output `screen` and
+`max_options` 2, the sorted rule ids as categories, `text_unit_bytes`
+equal to `max_text_bytes`, `scope: field` exactly when a rule has an
+`only` list, an input limit of `max_text_bytes * 6 + 1024` bytes refused
+past it, determinism `bitwise`, no ranking. Increment 1's request reader
+already read `instance: {"field": <name>}` and applied `only` lists by
+that name, as 3.3 and 3.8.3 require, so it is unchanged. `load(bytes)`
+(`src/load.rs`) reads the document's `schema` and returns a
+`LoadedBackend`, `Rules` or `Screen`, which itself implements
+`DecisionBackend`, so a caller registers either kind the same way; any
+other schema, or none, is refused naming both (3.6.2).
+`ScreenRulesBackend::check_plan` returns `ScreenPlanFinding`s, a type of
+its own so `PlanMismatchKind` is unchanged: a descriptor other than the
+one the plan bound, a text field over `max_text_bytes`, and an `only` name
+that is no text field of any bound step (3.6.4). The CLI's `--rules`,
+Node's `rulesBackends` and `command`'s rules input call `load` (3.6.3);
+`run` refuses on the first two findings, as on a rules program's
+mismatches, and never on an unknown `only` name. The release consumer
+check loads only the rules example and keeps `RulesBackend::from_bytes`.
+Tests: `backends/rustev-backend-rules/tests/screen_backend.rs` (descriptor
+bytes and identity for value and field scope, `load` of both schemas and
+refusals, evaluation through the trait with field-scoped requests, a
+generate plan binding a field-scoped program as output screener within
+its input limit, and every `check_plan` finding), `rustev-cli` `plan` and
+`run` (`--rules` accepts a screen program, refuses another schema), and
+`rustev-node` `commands` (the rules input loads a screen program).
+
 ## Decisions at ratification
 
 The owner ratified this spec on 2026-12-16 (A-97), accepting each

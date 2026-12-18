@@ -186,7 +186,8 @@ impl Engine {
             };
             let mut registrations: Vec<(Arc<dyn DecisionBackend>, usize)> = vec![];
             for r in rules {
-                let backend = rustev_backend_rules::RulesBackend::from_bytes(&r.program)
+                // Spec 078 3.6.3: a rules or a screen program.
+                let backend = rustev_backend_rules::load(&r.program)
                     .map_err(|e| fail("InvalidDocument", "invalid_document", e.to_string()))?;
                 registrations.push((Arc::new(backend), r.max_concurrency as usize));
             }

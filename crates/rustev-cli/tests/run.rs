@@ -424,3 +424,27 @@ fn a_bundle_failure_after_the_decision_keeps_the_decision_fields() {
     assert_eq!(j["bundle_error"]["path"], "read-only/b.json");
     assert!(s.exists("b.record.json"));
 }
+
+/// Spec 078 3.6.3: a screen program given to `run` through `--rules` is
+/// registered beside the rules program; a plan that binds no step to it
+/// runs as before.
+#[test]
+fn a_screen_program_registers_through_the_rules_flag() {
+    let s = Scratch::new("run-screen-rules");
+    run_inputs(&s);
+    s.write(
+        "screen.rules.json",
+        serde_json::json!({
+            "schema": "rustev.screen-rules/1", "backend_id": "copy-screen",
+            "policy_version": "synthetic/1", "limits": { "max_text_bytes": 1024 },
+            "cost": { "units_per_call": 0 }, "case": "exact",
+            "rules": [{ "id": "budget.claim", "fields": "all", "any": [
+                { "anchor": "none", "boundary": "word", "atoms": [{ "text": "cheapest" }] }] }]
+        })
+        .to_string()
+        .as_bytes(),
+    );
+    let mut a = run_args("lodging", "lodging-screen", "screen.record.json");
+    a.extend(["--rules".into(), "screen.rules.json".into()]);
+    s.rustev_owned(&a).expect(0, "judged");
+}

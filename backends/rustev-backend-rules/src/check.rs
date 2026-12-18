@@ -1,11 +1,14 @@
-//! The plan check a host runs at setup (spec 005, 3.11.4).
+//! The plan checks a host runs at setup (spec 005, 3.11.4; spec 078, 3.6.4).
+
+use std::collections::BTreeSet;
 
 use rustev_contract::Identified;
 use rustev_contract::definition::{ItemSource, SemanticDecl, StepBody, TypeDecl};
+use rustev_contract::generation::GeneratedType;
 use rustev_contract::plan::{Plan, PlanExecution, PlanStepDetail};
 
-use crate::RulesBackend;
 use crate::program::{CTask, FieldType};
+use crate::{RulesBackend, ScreenRulesBackend};
 
 /// One way a plan's use of this backend does not match its program.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -188,4 +191,75 @@ fn compatible(t: &TypeDecl, f: FieldType) -> bool {
             | (TypeDecl::Integer | TypeDecl::Timestamp, FieldType::Integer)
             | (TypeDecl::Decimal, FieldType::Decimal)
     )
+}
+
+/// One way a plan's use of a screen program needs the host's attention
+/// (spec 078, 3.6.4). No finding carries screened text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ScreenPlanFinding {
+    /// The plan binds this backend id as the step's output screener with a
+    /// different descriptor.
+    Descriptor { step: String },
+    /// A text field longer than the program's `max_text_bytes`: it cannot
+    /// be screened.
+    TextTooLong {
+        step: String,
+        field: String,
+        max_bytes: u64,
+    },
+    /// An `only` name that is no text field of any bound step: a likely
+    /// typo, reported, never refused at run time.
+    UnknownField { rule: String, field: String },
+}
+
+impl ScreenRulesBackend {
+    /// Check every generate step `plan` binds to this backend as output
+    /// screener (spec 078, 3.6.4). Returns every finding; a plan that binds
+    /// no step to this backend has none.
+    pub fn check_plan(&self, plan: &Plan) -> Result<(), Vec<ScreenPlanFinding>> {
+        let me = &self.descriptor.backend_id;
+        let my_descriptor = self.descriptor.id().ok();
+        let max = self.program().limits.max_text_bytes;
+        let mut out = vec![];
+        let mut bound = false;
+        let mut text_fields = BTreeSet::new();
+        for s in &plan.steps {
+            let PlanStepDetail::Generate(g) = &s.detail else {
+                continue;
+            };
+            let Some(screener) = g.output_screener.as_ref().filter(|b| &b.backend_id == me) else {
+                continue;
+            };
+            bound = true;
+            if Some(&screener.descriptor) != my_descriptor.as_ref() {
+                out.push(ScreenPlanFinding::Descriptor { step: s.id.clone() });
+            }
+            for f in &g.output.fields {
+                let GeneratedType::Text { max_bytes, .. } = f.ty else {
+                    continue;
+                };
+                text_fields.insert(f.name.as_str());
+                if max_bytes > max {
+                    out.push(ScreenPlanFinding::TextTooLong {
+                        step: s.id.clone(),
+                        field: f.name.clone(),
+                        max_bytes,
+                    });
+                }
+            }
+        }
+        if bound {
+            for rule in &self.rules {
+                for name in rule.only.iter().flatten() {
+                    if !text_fields.contains(name.as_str()) {
+                        out.push(ScreenPlanFinding::UnknownField {
+                            rule: rule.id.clone(),
+                            field: name.clone(),
+                        });
+                    }
+                }
+            }
+        }
+        if out.is_empty() { Ok(()) } else { Err(out) }
+    }
 }

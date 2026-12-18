@@ -3,7 +3,7 @@
 //! reading and its outputs are `rustev-surface`'s; the CLI owns the rules
 //! backends it runs.
 
-use rustev_backend_rules::RulesBackend;
+use rustev_backend_rules::LoadedBackend;
 use rustev_contract::calibration::CalibrationArtifact;
 use rustev_contract::descriptor::BackendDescriptor;
 use rustev_core::seams::DecisionBackend;
@@ -21,7 +21,8 @@ pub struct Deps {
     /// `--descriptor` files, then each rules program's derived descriptor.
     pub descriptors: Vec<BackendDescriptor>,
     pub calibrations: Vec<CalibrationArtifact>,
-    pub rules: Vec<RulesBackend>,
+    /// `--rules` programs of either kind (spec 078, 3.6.3).
+    pub rules: Vec<LoadedBackend>,
 }
 
 /// The dependency flags of `p`.
@@ -35,12 +36,13 @@ pub fn args(p: &Parsed) -> DepArgs<'_> {
     }
 }
 
-/// Parses a rules program, keeping the backend for `run`.
+/// Parses a rules or screen program (spec 078, 3.6.2), keeping the backend
+/// for `run`.
 pub fn rules_hook(
-    rules: &mut Vec<RulesBackend>,
+    rules: &mut Vec<LoadedBackend>,
 ) -> impl FnMut(&str, &[u8]) -> Result<BackendDescriptor, String> + '_ {
     move |_, bytes| {
-        let backend = RulesBackend::from_bytes(bytes).map_err(|e| e.to_string())?;
+        let backend = rustev_backend_rules::load(bytes).map_err(|e| e.to_string())?;
         let d = backend.descriptor().clone();
         rules.push(backend);
         Ok(d)
