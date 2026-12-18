@@ -40,6 +40,12 @@ extends:
   # The input-screening candidate filter and the field-scoped request
   # projection and its bound (3.8.2, 3.8.3).
   - { spec: "002-decision-contract-and-pure-core", unit: { kind: directory, path: "crates/rustev-core/" }, nature: amending }
+  # The plan refusal's `field_scoped` shortfall in the shared surface, the
+  # regenerated WebAssembly declarations, and the remote adapter's screen
+  # profile test fixture (3.8.1, 3.8.2).
+  - { spec: "027-node-and-wasm-bindings", unit: { kind: directory, path: "crates/rustev-surface/" }, nature: additive }
+  - { spec: "027-node-and-wasm-bindings", unit: { kind: directory, path: "integrations/rustev-wasm/" }, nature: additive }
+  - { spec: "009-remote-adapter-protocol", unit: { kind: directory, path: "integrations/rustev-remote-http/" }, nature: additive }
   # `--rules`, `rulesBackends` and `command`'s rules input call the loader (3.6.3).
   - { spec: "006-cli-surface", unit: { kind: directory, path: "crates/rustev-cli/" }, nature: additive }
   - { spec: "027-node-and-wasm-bindings", unit: { kind: directory, path: "integrations/rustev-node/" }, nature: additive }

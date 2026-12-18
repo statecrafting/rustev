@@ -42,7 +42,19 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/rustev-surface/",
+        "source": "spec-edge"
+      },
+      {
         "path": "integrations/rustev-node/",
+        "source": "spec-edge"
+      },
+      {
+        "path": "integrations/rustev-remote-http/",
+        "source": "spec-edge"
+      },
+      {
+        "path": "integrations/rustev-wasm/",
         "source": "spec-edge"
       },
       {
@@ -136,6 +148,19 @@
       {
         "locations": [
           {
+            "file": "crates/rustev-surface/"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "directory",
+          "path": "crates/rustev-surface/"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "integrations/rustev-node/"
           }
         ],
@@ -144,6 +169,32 @@
         "unit": {
           "kind": "directory",
           "path": "integrations/rustev-node/"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "integrations/rustev-remote-http/"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "directory",
+          "path": "integrations/rustev-remote-http/"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "integrations/rustev-wasm/"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "directory",
+          "path": "integrations/rustev-wasm/"
         }
       },
       {
@@ -203,5 +254,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "ef713d3c0c047f91d1bbacb1f1fcb84be721d2b71961940c53e7c36b1008c675"
+  "shardHash": "76f97a5e26691bfee7951c02d24278d69cc6d8272672c793fe00baee64e638a2"
 }

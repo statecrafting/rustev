@@ -40,6 +40,30 @@
       },
       {
         "nature": "additive",
+        "spec": "027-node-and-wasm-bindings",
+        "unit": {
+          "kind": "directory",
+          "path": "crates/rustev-surface/"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "027-node-and-wasm-bindings",
+        "unit": {
+          "kind": "directory",
+          "path": "integrations/rustev-wasm/"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "009-remote-adapter-protocol",
+        "unit": {
+          "kind": "directory",
+          "path": "integrations/rustev-remote-http/"
+        }
+      },
+      {
+        "nature": "additive",
         "spec": "006-cli-surface",
         "unit": {
           "kind": "directory",
@@ -199,6 +223,6 @@
     "summary": "Ratified by the owner on 2026-12-16 (A-97) for release 0.9.0, for issue #640 gap 1: ships a deterministic output screener for generation steps. Spec 037 3.11 item 5 already screens each valid generated text field through a backend serving spec 035's `screen` operation and gives a blocked field its backstop with `screen_blocked`, and spec 035's evidence already records the field path, the screener's categories and a digest of the text, never the text. What is missing is a screener: every shipped backend and adapter declares `screen: None`, and 035 section 4 leaves a reference screener out of scope. This spec adds a second program kind to spec 005's rules crate, `rustev.screen-rules/1`: a versioned list of rules, each an id, a field scope and up to 256 literal phrases or anchored token patterns, matched without regular expressions or backtracking. Its backend serves `screen` with the matched rule ids as the verdict's categories, so evidence names the rule and never the matched text; its artifact identity is the program's digest, so any list change changes the bound screener's `DescriptorId` and the `PlanId`. A rule may be scoped to named generated fields: 035's screen profile gains the optional member `scope: field`, and 037's output screening request then names the field it carries. It also records that 037's interim \"until spec 035 is implemented\" refusals have had no effect since 037 increment 8. The text result's exposure through the Node binding is spec 079.\n",
     "title": "A deterministic phrase screener for generated text (amends 005, 035 and 037)"
   },
-  "shardHash": "ef713d3c0c047f91d1bbacb1f1fcb84be721d2b71961940c53e7c36b1008c675",
+  "shardHash": "76f97a5e26691bfee7951c02d24278d69cc6d8272672c793fe00baee64e638a2",
   "specVersion": "1.11.0"
 }
