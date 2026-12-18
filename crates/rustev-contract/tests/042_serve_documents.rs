@@ -415,7 +415,8 @@ fn compiler_refusal_carries_screener_shortfalls() {
         "shortfalls":[{"backend_id":"input-screen","reasons":[
             {"kind":"screen_profile"},
             {"kind":"screen_text_limit","max":64,"needed":128},
-            {"kind":"screen_input_excess"}]}]});
+            {"kind":"screen_input_excess"},
+            {"kind":"field_scoped"}]}]});
     let mut v = refusal();
     v["code"] = json!("compile_refused");
     v["compile_refusal"] = json!({"document": compiler});

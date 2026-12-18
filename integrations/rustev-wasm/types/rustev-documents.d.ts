@@ -103,6 +103,13 @@ export namespace RustevBackend1 {
         };
       };
   export type TextStructure = "json_schema" | "tool_call" | "grammar";
+  /**
+   * Spec 078 3.8.1: a `value` screener screens a value with no field name; a
+   * `field` screener applies lists per generated field and so needs the
+   * field's name. A field-scoped screener serves only a generate step's
+   * output screening (3.8.2).
+   */
+  export type ScreenScope = "value" | "field";
   export type ListwisePartial = "possible" | "never";
   export type ListwiseScores = "never" | "always" | "optional";
   export type RankingMode = "listwise" | "pointwise" | "pairwise";
@@ -143,6 +150,12 @@ export namespace RustevBackend1 {
     categories: string[];
     max_text_bytes: number;
     policy_version: string;
+    /**
+     * Spec 078 3.8.1: what a screen request names. Omitted when `value`,
+     * so every value-scoped descriptor keeps its bytes and identity; an
+     * explicit `null` is refused.
+     */
+    scope?: ScreenScope;
     text_unit_bytes: number;
   }
   /**
@@ -14787,6 +14800,13 @@ export namespace RustevRemoteDescribe1Response {
         };
       };
   export type TextStructure = "json_schema" | "tool_call" | "grammar";
+  /**
+   * Spec 078 3.8.1: a `value` screener screens a value with no field name; a
+   * `field` screener applies lists per generated field and so needs the
+   * field's name. A field-scoped screener serves only a generate step's
+   * output screening (3.8.2).
+   */
+  export type ScreenScope = "value" | "field";
   export type ListwisePartial = "possible" | "never";
   export type ListwiseScores = "never" | "always" | "optional";
   export type RankingMode = "listwise" | "pointwise" | "pairwise";
@@ -14875,6 +14895,12 @@ export namespace RustevRemoteDescribe1Response {
     categories: string[];
     max_text_bytes: number;
     policy_version: string;
+    /**
+     * Spec 078 3.8.1: what a screen request names. Omitted when `value`,
+     * so every value-scoped descriptor keeps its bytes and identity; an
+     * explicit `null` is refused.
+     */
+    scope?: ScreenScope;
     text_unit_bytes: number;
   }
   /**
@@ -21863,6 +21889,9 @@ export namespace RustevServeRefusal1 {
       }
     | {
         kind: "screen_input_excess";
+      }
+    | {
+        kind: "field_scoped";
       };
   /**
    * The four semantic operations (R-05).

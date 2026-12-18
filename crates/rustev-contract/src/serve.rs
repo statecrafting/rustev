@@ -796,6 +796,8 @@ enum CompilerReason {
         needed: u64,
     },
     ScreenInputExcess,
+    // Spec 078 3.8.2: a field-scoped screener named by a `screening` entry.
+    FieldScoped,
 }
 impl JsonSchema for CompilerRefusal {
     fn schema_name() -> Cow<'static, str> {

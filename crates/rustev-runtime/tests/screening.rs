@@ -22,6 +22,7 @@ fn descriptor(per_item: bool) -> BackendDescriptor {
         categories: vec!["injection".into()],
         max_text_bytes: 48,
         text_unit_bytes: 16,
+        scope: rustev_contract::descriptor::ScreenScope::Value,
     });
     d
 }

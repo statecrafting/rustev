@@ -7,7 +7,7 @@ use rustev_contract::definition::{
     ArtifactPin, BindingChoice, Definition, ExcessPolicy, ItemSource, Operation, OutcomeDecl,
     ParamSource, ProvenanceClass, RequiredKind, StepBody,
 };
-use rustev_contract::descriptor::{BackendDescriptor, OutputKind};
+use rustev_contract::descriptor::{BackendDescriptor, OutputKind, ScreenScope};
 use rustev_contract::execution::ExecutionPolicy;
 use rustev_contract::generation::*;
 use rustev_contract::judgment::Derivation;
@@ -866,26 +866,43 @@ pub(crate) fn bind(
                 binding.artifact = b.artifact.clone();
                 binding.descriptor = b.id().map_err(|e| error(C::Parse, id, e))?;
                 if let ScreenOutput::Screener { backend } = &g.screen.output {
-                    let max_bytes = g
-                        .output
-                        .fields
-                        .iter()
-                        .filter_map(|f| match f.ty {
-                            GeneratedType::Text { max_bytes, .. } => Some(max_bytes),
+                    let text = || {
+                        g.output.fields.iter().filter_map(|f| match f.ty {
+                            GeneratedType::Text { max_bytes, .. } => Some((f, max_bytes)),
                             _ => None,
                         })
-                        .max()
-                        .unwrap_or(0);
-                    let bound = crate::compile::screening::projection_bound(max_bytes);
+                    };
+                    let max_bytes = text().map(|(_, m)| m).max().unwrap_or(0);
+                    // Spec 078 3.8.3: a field-scoped request carries
+                    // `instance: {"field": <name>}`, bounded by the longest
+                    // screened field name.
+                    let longest = text()
+                        .map(|(f, _)| f.name.as_str())
+                        .max_by_key(|n| crate::compile::screening::projection_bound(0, Some(n)));
+                    let bound_for = |scope: Option<ScreenScope>| match scope {
+                        Some(ScreenScope::Field) => {
+                            crate::compile::screening::projection_bound(max_bytes, longest)
+                        }
+                        _ => crate::compile::screening::projection_bound(max_bytes, None),
+                    };
+                    let scope = |b: &BackendDescriptor| {
+                        b.operations.iter().find_map(|o| {
+                            (o.operation == Operation::Proposition
+                                && o.output == OutputKind::Screen)
+                                .then(|| o.screen.as_ref().map(|p| p.scope))
+                                .flatten()
+                        })
+                    };
                     let screener = sorted.iter().filter(|b| {
                         matches!(&backend.binding, BindingChoice::Auto) || matches!(&backend.binding, BindingChoice::Backend(id) if id == &b.backend_id)
                     }).find(|b| {
                         b.determinism >= backend.min_determinism
                         && (matches!(backend.artifact, ArtifactPin::Any) || matches!(&backend.artifact, ArtifactPin::Pinned(a) if a == &b.artifact))
                         && b.input_limit.on_excess == rustev_contract::descriptor::InputExcess::Refuse
-                        && b.input_limit.max_bytes >= bound
+                        && b.input_limit.max_bytes >= bound_for(scope(b))
                         && b.operations.iter().any(|o| o.operation == Operation::Proposition && o.output == OutputKind::Screen && o.max_options >= 2 && o.screen.as_ref().is_some_and(|p| p.text_unit_bytes > 0 && p.max_text_bytes >= max_bytes))
                     }).ok_or_else(|| error(C::NoCapableBackend, id, "no backend satisfies output screening"))?;
+                    let bound = bound_for(scope(screener));
                     binding.output_screener = Some(rustev_contract::screening::ScreenerBinding {
                         backend_id: screener.backend_id.clone(),
                         artifact: screener.artifact.clone(),

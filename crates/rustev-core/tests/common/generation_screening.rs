@@ -48,6 +48,7 @@ pub fn configure(
         categories: vec!["injection".into()],
         max_text_bytes: 32,
         text_unit_bytes: 16,
+        scope: rustev_contract::descriptor::ScreenScope::Value,
     });
     screen
 }

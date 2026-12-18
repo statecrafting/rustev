@@ -40,6 +40,12 @@ extends:
   # The input-screening candidate filter and the field-scoped request
   # projection and its bound (3.8.2, 3.8.3).
   - { spec: "002-decision-contract-and-pure-core", unit: { kind: directory, path: "crates/rustev-core/" }, nature: amending }
+  # The plan refusal's `field_scoped` shortfall in the shared surface, the
+  # regenerated WebAssembly declarations, and the remote adapter's screen
+  # profile test fixture (3.8.1, 3.8.2).
+  - { spec: "027-node-and-wasm-bindings", unit: { kind: directory, path: "crates/rustev-surface/" }, nature: additive }
+  - { spec: "027-node-and-wasm-bindings", unit: { kind: directory, path: "integrations/rustev-wasm/" }, nature: additive }
+  - { spec: "009-remote-adapter-protocol", unit: { kind: directory, path: "integrations/rustev-remote-http/" }, nature: additive }
   # `--rules`, `rulesBackends` and `command`'s rules input call the loader (3.6.3).
   - { spec: "006-cli-surface", unit: { kind: directory, path: "crates/rustev-cli/" }, nature: additive }
   - { spec: "027-node-and-wasm-bindings", unit: { kind: directory, path: "integrations/rustev-node/" }, nature: additive }
@@ -495,6 +501,25 @@ section 5 the crate alone reaches, each limit at and one past its bound,
 the whitespace set, case modes, anchors, boundaries, possessive atoms, a
 canary that never appears in an output or error, byte-identical repeats,
 cancellation, identity under each program item, and adversarial inputs).
+
+**Increment 2, part a (2026-12-17): field scope in the contract and the
+core.** `rustev-contract`'s `ScreenProfile` gains `scope: ScreenScope`
+(`value`, the default, omitted when serialized, or `field`), so every
+existing descriptor keeps its bytes and `DescriptorId` (3.8.1, 3.10.1);
+an explicit `null`, an unknown value or a non-string is refused. The core
+refuses a field-scoped screener as a candidate for a 035 `screening` entry
+with the shortfall `field_scoped`, so with none left the refusal is
+category 5 `no_capable_backend` (3.8.2); the plan refusal's JSON and the
+serve refusal's compiler reasons carry it. For a field-scoped output
+screener the request's `instance` is `{"field": "<name>"}` and the
+projection bound adds that member for the longest text field name; a
+value-scoped request is byte-identical to before (3.8.3). The compiler
+and the evaluator decide field scope from the same operation, the
+`proposition` with output `screen`. Tests: `rustev-contract`
+`screening_wire` and `042_serve_documents`, `rustev-core`
+`screening_compile` and `generation_eval`. Part b adds the rules crate's
+descriptor, `load` and `check_plan` (3.6) and the CLI and Node
+registration paths.
 
 ## Decisions at ratification
 

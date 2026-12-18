@@ -628,6 +628,17 @@ impl<'c> GenerationEvaluation<'c> {
                         let TextValue::Text(text) = value else {
                             return Err(bad("invalid text"));
                         };
+                        let field_name = self
+                            .compiled
+                            .info
+                            .field_scoped_screeners
+                            .contains(&b.backend_id)
+                            .then_some(field.name.as_str());
+                        let projection = canonical_bytes(&crate::compile::screening::projection(
+                            serde_json::json!(text),
+                            field_name,
+                        ))
+                        .map_err(bad)?;
                         let mut document = request.document.clone();
                         document.step = screen_step;
                         document.instance = item.result.id.clone();
@@ -641,12 +652,7 @@ impl<'c> GenerationEvaluation<'c> {
                             backend_id: b.backend_id.clone(),
                             owner: step.into(),
                             document,
-                            screen_projection: Some(
-                                canonical_bytes(&crate::compile::screening::projection(
-                                    serde_json::json!(text),
-                                ))
-                                .map_err(bad)?,
-                            ),
+                            screen_projection: Some(projection),
                         });
                         self.remaining = self.remaining.saturating_sub(1);
                     }
