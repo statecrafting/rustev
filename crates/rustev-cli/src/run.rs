@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use rustev_backend_rules::{PlanMismatchKind, RulesBackend};
+use rustev_backend_rules::{LoadedBackend, PlanMismatchKind, ScreenPlanFinding};
 use rustev_contract::Document;
 use rustev_contract::limits::SNAPSHOT_V1;
 use rustev_contract::replay::ItemLocation;
@@ -163,6 +163,25 @@ fn mismatch_json(backend_id: &str, m: &rustev_backend_rules::PlanMismatch) -> se
     json!({"backend_id": backend_id, "step": m.step, "kind": kind, "detail": extra})
 }
 
+/// A screen program's plan finding (spec 078, 3.6.4). An `only` name that
+/// is no bound text field is a likely typo, never refused at run time.
+fn screen_json(backend_id: &str, f: &ScreenPlanFinding) -> Option<serde_json::Value> {
+    let (step, kind, extra) = match f {
+        ScreenPlanFinding::Descriptor { step } => (step, "descriptor", json!(null)),
+        ScreenPlanFinding::TextTooLong {
+            step,
+            field,
+            max_bytes,
+        } => (
+            step,
+            "text_too_long",
+            json!({"field": field, "max_bytes": max_bytes}),
+        ),
+        ScreenPlanFinding::UnknownField { .. } => return None,
+    };
+    Some(json!({"backend_id": backend_id, "step": step, "kind": kind, "detail": extra}))
+}
+
 fn prepare_json(e: &PrepareError) -> serde_json::Value {
     match e {
         PrepareError::SourceBinding(source) => json!({"kind": "source_binding", "source": source}),
@@ -229,15 +248,20 @@ fn execute(p: &Parsed, cx: &Context, s: &RunSettings) -> Res {
             "a rustev.plan/3 decision is not captured yet",
         ));
     }
-    let mismatches: Vec<_> = deps
-        .rules
-        .iter()
-        .filter_map(|b| b.check_plan(&compiled.plan).err().map(|m| (b, m)))
-        .flat_map(|(b, ms)| {
-            let id = b.descriptor().backend_id.clone();
-            ms.into_iter().map(move |m| mismatch_json(&id, &m))
-        })
-        .collect();
+    let mut mismatches = vec![];
+    for b in &deps.rules {
+        let id = &b.descriptor().backend_id;
+        match b {
+            LoadedBackend::Rules(r) => {
+                let found = r.check_plan(&compiled.plan).err().unwrap_or_default();
+                mismatches.extend(found.iter().map(|m| mismatch_json(id, m)));
+            }
+            LoadedBackend::Screen(sb) => {
+                let found = sb.check_plan(&compiled.plan).err().unwrap_or_default();
+                mismatches.extend(found.iter().filter_map(|f| screen_json(id, f)));
+            }
+        }
+    }
     if !mismatches.is_empty() {
         return Err(Done::new(
             code::REFUSED,
@@ -282,7 +306,7 @@ async fn decide(
     cx: &Context,
     s: &RunSettings,
     compiled: rustev_core::Compiled,
-    rules: Vec<RulesBackend>,
+    rules: Vec<LoadedBackend>,
     calibrations: Vec<rustev_contract::calibration::CalibrationArtifact>,
     snapshot: Snapshot,
 ) -> Res {

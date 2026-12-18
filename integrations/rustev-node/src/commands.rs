@@ -105,7 +105,8 @@ pub(crate) fn rules_hook(
     _: &str,
     bytes: &[u8],
 ) -> std::result::Result<rustev_contract::descriptor::BackendDescriptor, String> {
-    rustev_backend_rules::RulesBackend::from_bytes(bytes)
+    // Spec 078 3.6.3: a rules or a screen program.
+    rustev_backend_rules::load(bytes)
         .map(|b| b.descriptor().clone())
         .map_err(|e| e.to_string())
 }
@@ -314,3 +315,26 @@ pub(crate) fn profile_rules_hook(
 // its argument helpers) kept in `src/` with the binding's other files.
 #[path = "repeat.rs"]
 mod repeat;
+
+#[cfg(test)]
+mod tests {
+    use rustev_contract::descriptor::OutputKind;
+
+    /// Spec 078 3.6.3: `command`'s rules input loads a screen program and
+    /// refuses any other schema naming both.
+    #[test]
+    fn rules_input_loads_a_screen_program() {
+        let mut p = serde_json::json!({
+            "schema": "rustev.screen-rules/1", "backend_id": "copy-screen",
+            "policy_version": "synthetic/1", "limits": { "max_text_bytes": 64 },
+            "cost": { "units_per_call": 0 }, "case": "exact",
+            "rules": [{ "id": "budget.claim", "fields": "all", "any": [
+                { "anchor": "none", "boundary": "word", "atoms": [{ "text": "cheapest" }] }] }]
+        });
+        let d = super::rules_hook("screen", p.to_string().as_bytes()).unwrap();
+        assert_eq!(d.operations[0].output, OutputKind::Screen);
+        p["schema"] = "rustev.extract-rules/1".into();
+        let e = super::rules_hook("screen", p.to_string().as_bytes()).unwrap_err();
+        assert!(e.contains("rustev.rules/1") && e.contains("rustev.screen-rules/1"));
+    }
+}

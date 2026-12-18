@@ -262,6 +262,7 @@
         "src/check.rs",
         "src/eval.rs",
         "src/lib.rs",
+        "src/load.rs",
         "src/program.rs",
         "src/screen.rs",
         "src/screen_tests.rs",

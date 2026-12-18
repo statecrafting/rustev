@@ -607,3 +607,36 @@ fn generation_refusal_categories() {
         cli_golden(&format!("refusal-{category}.json"), &r.stdout);
     }
 }
+
+/// Spec 078 3.6.3: `--rules` loads a `rustev.screen-rules/1` program as it
+/// loads a rules program, and refuses any other schema naming both.
+#[test]
+fn rules_flag_accepts_a_screen_program_and_names_both_schemas_on_refusal() {
+    let s = Scratch::new("plan-screen-rules");
+    reference_inputs(&s);
+    let mut screen = serde_json::json!({
+        "schema": "rustev.screen-rules/1", "backend_id": "copy-screen",
+        "policy_version": "synthetic/1", "limits": { "max_text_bytes": 1024 },
+        "cost": { "units_per_call": 0 }, "case": "exact",
+        "rules": [{ "id": "budget.claim", "fields": { "only": ["headline"] }, "any": [
+            { "anchor": "none", "boundary": "word", "atoms": [{ "text": "cheapest" }] }] }]
+    });
+    s.write("screen.rules.json", screen.to_string().as_bytes());
+    let check = |extra: &[&'static str]| {
+        let mut a = vec!["plan", "check", "--definition", "support.definition.json"];
+        a.extend(SUPPORT_DEPS);
+        a.extend(extra);
+        s.rustev(&a)
+    };
+    let plain = check(&[]).expect(0, "ok");
+    let with_screen = check(&["--rules", "screen.rules.json"]).expect(0, "ok");
+    // An unbound screener leaves the plan unchanged.
+    assert_eq!(with_screen["plan_id"], plain["plan_id"]);
+
+    screen["schema"] = "rustev.extract-rules/1".into();
+    s.write("other.rules.json", screen.to_string().as_bytes());
+    let j = check(&["--rules", "other.rules.json"]).expect(4, "invalid_input");
+    assert_eq!(j["input"], "other.rules.json");
+    let text = j.to_string();
+    assert!(text.contains("rustev.rules/1") && text.contains("rustev.screen-rules/1"));
+}

@@ -169,7 +169,7 @@
       }
     ],
     "sectionDigests": {
-      "078-a-deterministic-phrase-screener-for-generated-text-amends-005-035-and-037": "efffe9c6ac262b0db9f8d24cd560cd9f9a9189688143c118c63e5068428704f7",
+      "078-a-deterministic-phrase-screener-for-generated-text-amends-005-035-and-037": "d816d96a4374e74f3c72a776c6a2a3b8981e39f6b41c5f44682af4aa4bf8f190",
       "1-purpose": "3bc3b9d334a63d6a0f52441f19ec7b95e8576f0d251ef4cbfdfdc2e5426e2dee",
       "2-1-binding-principles": "a416b7d3b081249135104479a9776e9b04f38c427d1b5d0bb7fbc44e0334d937",
       "2-territory": "15caed18bacc0b904a3bd0de990fb91841d127c2f254f8135d7074fdb5d97a38",
@@ -189,7 +189,7 @@
       "5-observable-negative-cases": "fcc6adae5ef33b7d885a275eb5e0fbd6551108d451ddd736e40cfa129ca6331e",
       "acceptance": "072bb6b825746aaa7a85c3c0c576d7d1a2ced2dfe3ca2eb5a61c676286fcf96b",
       "decisions-at-ratification": "fb2fc675de4cf60bc0f60cc28e2b09f8787e8a4006ee427b0890ad5e18f2edc1",
-      "implementation-record": "76067646b457c03f26bf014a97d7cb5168c67fb6913a071936fabfed3e613f33",
+      "implementation-record": "ba3c4dfdd4f64a004e18fdcfaa5bd3d6a4a1d714ab28e949e13d561f0e40eb27",
       "increments": "3fbae66cf7ce1bf02828da576803798480940c97a66abf2cc517b78539f2deb1",
       "verification": "58ff5cf7f009f0269ffe4b494f0a4a40e9d8aef84bf6eb81d5b82517872430b3"
     },
@@ -223,6 +223,6 @@
     "summary": "Ratified by the owner on 2026-12-16 (A-97) for release 0.9.0, for issue #640 gap 1: ships a deterministic output screener for generation steps. Spec 037 3.11 item 5 already screens each valid generated text field through a backend serving spec 035's `screen` operation and gives a blocked field its backstop with `screen_blocked`, and spec 035's evidence already records the field path, the screener's categories and a digest of the text, never the text. What is missing is a screener: every shipped backend and adapter declares `screen: None`, and 035 section 4 leaves a reference screener out of scope. This spec adds a second program kind to spec 005's rules crate, `rustev.screen-rules/1`: a versioned list of rules, each an id, a field scope and up to 256 literal phrases or anchored token patterns, matched without regular expressions or backtracking. Its backend serves `screen` with the matched rule ids as the verdict's categories, so evidence names the rule and never the matched text; its artifact identity is the program's digest, so any list change changes the bound screener's `DescriptorId` and the `PlanId`. A rule may be scoped to named generated fields: 035's screen profile gains the optional member `scope: field`, and 037's output screening request then names the field it carries. It also records that 037's interim \"until spec 035 is implemented\" refusals have had no effect since 037 increment 8. The text result's exposure through the Node binding is spec 079.\n",
     "title": "A deterministic phrase screener for generated text (amends 005, 035 and 037)"
   },
-  "shardHash": "76f97a5e26691bfee7951c02d24278d69cc6d8272672c793fe00baee64e638a2",
+  "shardHash": "d83badfa9d8623bf8eb6e313f4461a7b0b872469316125d0f471b2bd9acfbf72",
   "specVersion": "1.11.0"
 }
