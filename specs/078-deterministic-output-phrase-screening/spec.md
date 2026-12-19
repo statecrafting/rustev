@@ -2,7 +2,7 @@
 id: "078-deterministic-output-phrase-screening"
 title: "A deterministic phrase screener for generated text (amends 005, 035 and 037)"
 status: approved
-implementation: in-progress
+implementation: complete
 created: "2026-12-16"
 summary: >
   Ratified by the owner on 2026-12-16 (A-97) for release 0.9.0, for
@@ -95,8 +95,8 @@ obligations:
 # 078: A deterministic phrase screener for generated text (amends 005, 035 and 037)
 
 Approved: ratified by the owner on 2026-12-16 (A-97) for release 0.9.0,
-accepting every recommendation the draft wrote; implementation is in
-progress (see the implementation record).
+accepting every recommendation the draft wrote; implemented in three
+increments (see the implementation record).
 The approved
 texts of 005, 035 and 037 are not edited; this spec records what it changes
 in them. Section numbers such as "037 3.11" refer to those specs.
@@ -465,14 +465,19 @@ fewer (generated files excluded), in this order:
 
 ## Verification
 
-Declared as `verify:cli` for `spec-spine verify
-078-deterministic-output-phrase-screening` by the closing increment, when
-the tests exist, in this form:
+Declared for `spec-spine verify 078-deterministic-output-phrase-screening`
+by the closing increment; 078 is in `make verify` and in CI's
+`integrations-core` acceptance group beside 037.
 
-```text
+```verify:cli
+# 3.1 to 3.7: the program, validation, matching, verdict, identity,
+# descriptor, `load` and `check_plan`.
 cargo test -p rustev-backend-rules --locked
+# 3.8: field scope at compile; the screening refusal and request bound.
 cargo test -p rustev-core --locked --test generation_compile --test screening_compile
+# 037 3.11 item 5: the generation stage's output screening is unchanged.
 cargo test -p rustev-runtime --locked --test generation
+# 3.9: a screen program as output screener through the runtime, and replay.
 cargo test -p rustev-eval --locked --test generation_replay
 ```
 
@@ -551,6 +556,50 @@ generate plan binding a field-scoped program as output screener within
 its input limit, and every `check_plan` finding), `rustev-cli` `plan` and
 `run` (`--rules` accepts a screen program, refuses another schema), and
 `rustev-node` `commands` (the rules input loads a screen program).
+
+**Increment 3 (2026-12-17): generation end to end and closure.**
+`crates/rustev-eval/tests/generation_replay.rs` runs 3.9 through
+`rustev-runtime` with a `rustev.screen-rules/1` program, loaded with
+`load`, as a generate step's output screener beside a scripted generator,
+captures each decision and replays it offline. A field-scoped program
+blocks `headline` (`budget.claim`, scoped to it) with
+`backstop{screen_blocked}` and one generate request, though a repair round
+is left, while the same phrase in `why` passes, since the rule is out of
+reach there; each request names its field and the list field `tags` is
+not screened. Evidence holds one entry per text field with
+`output:item_text/<field>`, the rule ids as categories, the text digest,
+the verdict and the screener's backend, artifact and descriptor
+identities, and the run record holds no screened text. A value-scoped
+program sends `instance: {}` and names both matching rules, sorted. Replay
+reproduces the text result and judgment byte for byte, twice, with zero
+dispatch to either backend. A changed phrase changes the `ArtifactId`,
+`DescriptorId` and `PlanId`, an unchanged program reproduces them, and
+`prepare` refuses the old plan with `DescriptorMismatch`; an 8 192-byte
+text field against a 4 096-byte program is category 5 at compile and
+binds at 8 192. The tests live in `rustev-eval`, which already
+dev-depends on the runtime and the rules crate, rather than in
+`rustev-runtime`: a dev-dependency there on the rules crate would change
+`Cargo.lock`, and `rustev-runtime --test generation` keeps covering the
+generation stage's screening with scripted screeners. 078 joins `make
+verify` and the `integrations-core` acceptance group beside 037, and its
+Verification section is declared.
+
+Section 5 coverage, by row:
+
+| Row | Test |
+|---|---|
+| Program limits refused, naming the item | `rustev-backend-rules` `screen_tests::validation_limits_at_and_past_their_bounds` |
+| `load` of another schema | `screen_backend::load_dispatches_on_schema_and_names_both_accepted_schemas` |
+| Not the screen projection, text over the limit: `permanent`; field takes `screen_unavailable` | `screen_backend::evaluation_through_the_trait_applies_only_lists_by_the_requested_field` (`permanent`); `rustev-runtime` `generation::output_screening_verdicts_and_repair_request_count` (a `permanent` screener gives `screen_unavailable`) |
+| `$ 1,299`; out-of-reach scope; case modes; `cheapestly`; whitespace runs; two rules | `screen_tests::section_5_examples`, `case_modes`, `anchors_and_boundaries`, `atoms`; end to end in `generation_replay::a_field_scoped_screen_program_blocks_in_reach_fields_without_repair_and_replays` and `a_value_scoped_screen_program_names_every_matching_rule_and_replays` |
+| No text or span in an output or error | `screen_tests::verdict_and_errors_carry_no_text`; the run record in `generation_replay::a_field_scoped_screen_program_blocks_in_reach_fields_without_repair_and_replays` |
+| A changed program item changes `ArtifactId`, `DescriptorId`, `PlanId` | `screen_tests::identity_moves_with_every_item`; `generation_replay::a_changed_screen_program_changes_the_plan_and_prepare_refuses_the_old_plan` |
+| `prepare` refuses a changed program | `generation_replay::a_changed_screen_program_changes_the_plan_and_prepare_refuses_the_old_plan` |
+| A field-scoped screener for a 035 `screening` entry | `rustev-core` `screening_compile::field_scoped_screener_is_no_input_screening_candidate` |
+| `max_bytes` 8 192 against `max_text_bytes` 4 096 | `generation_replay::a_text_field_longer_than_the_program_limit_is_refused_at_compile` |
+| A blocked field with a repair round left | `generation_replay::a_field_scoped_screen_program_blocks_in_reach_fields_without_repair_and_replays` |
+| Capture replayed offline | both `generation_replay` end-to-end tests |
+| No screen program: unchanged bytes | `rustev-contract` `screening_wire::screen_scope_is_omitted_when_value_and_binds_identity_when_field`, `rustev-core` `identity` and `reference_plans`, and every existing golden and conformance case, unchanged |
 
 ## Decisions at ratification
 

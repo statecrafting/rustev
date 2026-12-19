@@ -860,3 +860,390 @@ async fn output_screening_replays_captured_requests_without_dispatch() {
         h.replay(&retained, &text);
     }
 }
+
+// Spec 078, 3.9 and section 5: a generate step whose output screener is a
+// `rustev.screen-rules/1` program from `rustev-backend-rules`, run through
+// `rustev-runtime` and replayed offline. SYNTHETIC lists and text (R-04).
+
+use rustev_backend_rules::{LoadedBackend, load};
+use rustev_contract::screening::{ScreenVerdict, ScreeningEvidence, screen_text_digest};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// A screen program; `scoped` limits `budget.claim` to `headline`.
+fn screen_program(scoped: bool, phrase: &str) -> Value {
+    let budget = if scoped {
+        json!({ "only": ["headline"] })
+    } else {
+        json!("all")
+    };
+    json!({
+        "schema": "rustev.screen-rules/1", "backend_id": "copy-screen",
+        "policy_version": "2026-12-16.1", "limits": { "max_text_bytes": 4096 },
+        "cost": { "units_per_call": 0 }, "case": "ascii_insensitive", "rules": [
+            { "id": "price.currency-amount", "fields": "all", "any": [
+                { "anchor": "none", "boundary": "none",
+                  "atoms": [{ "text": "$" }, "opt_ws", "digits"] } ] },
+            { "id": "budget.claim", "fields": budget, "any": [
+                { "anchor": "none", "boundary": "word", "atoms": [{ "text": phrase }] } ] } ] })
+}
+
+fn screen_backend(program: &Value) -> LoadedBackend {
+    load(&rustev_contract::canonical::canonical_value_bytes(program).unwrap()).unwrap()
+}
+
+/// The screen backend, counting its dispatches and keeping each request's
+/// `instance`, so a test sees which field each request named.
+struct Counted {
+    inner: LoadedBackend,
+    calls: AtomicUsize,
+    instances: std::sync::Mutex<Vec<Value>>,
+}
+impl DecisionBackend for Counted {
+    fn descriptor(&self) -> &BackendDescriptor {
+        self.inner.descriptor()
+    }
+    fn cost_model(&self) -> rustev_contract::run::CostModel {
+        self.inner.cost_model()
+    }
+    fn cost_bound(&self, projection: &[u8]) -> rustev_contract::run::CostBound {
+        self.inner.cost_bound(projection)
+    }
+    fn infer<'a>(&'a self, call: AttemptCall<'a>) -> BoxFuture<'a, AttemptReport> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        let p: Value = serde_json::from_slice(call.projection).unwrap();
+        self.instances.lock().unwrap().push(p["instance"].clone());
+        self.inner.infer(call)
+    }
+}
+
+/// The generate fixture with `screen` bound as its output screener.
+fn screened_plan(
+    screen: &BackendDescriptor,
+    edit: impl FnOnce(&mut Definition),
+) -> Result<(rustev_core::Compiled, BackendDescriptor), rustev_core::Refusal> {
+    let (mut d, p, mut b) = fixture();
+    // Room for an 8 192-byte field, so only the screener can refuse it.
+    if let OutputKind::TextRecord {
+        max_output_bytes, ..
+    } = &mut b.operations[0].output
+    {
+        *max_output_bytes = 16_384;
+    }
+    let StepBody::Generate(g) = &mut d.steps[0].body else {
+        panic!()
+    };
+    let mut backend = g.backend.clone();
+    backend.binding = BindingChoice::Backend(screen.backend_id.clone());
+    g.screen.output = ScreenOutput::Screener { backend };
+    d.limits.max_semantic_requests = 4;
+    edit(&mut d);
+    compile_with_templates(
+        &d,
+        &[b.clone(), screen.clone()],
+        &[],
+        &[],
+        Some(&common::unlimited()),
+        &[p],
+    )
+    .map(|c| (c, b))
+}
+
+struct ScreenHarness {
+    rt: Runtime,
+    fixture: common::Fixture,
+    generator: Arc<Scripted>,
+    screen: Arc<Counted>,
+}
+impl ScreenHarness {
+    fn new(program: &Value, headline: &str, why: &str) -> Self {
+        let screen = Arc::new(Counted {
+            inner: screen_backend(program),
+            calls: AtomicUsize::new(0),
+            instances: Default::default(),
+        });
+        let (compiled, b) = screened_plan(screen.descriptor(), |_| {}).unwrap();
+        let fields = BTreeMap::from([
+            ("headline".into(), TextValue::Text(headline.into())),
+            ("why".into(), TextValue::Text(why.into())),
+            ("tags".into(), TextValue::List(vec!["quiet".into()])),
+        ]);
+        let generator = Scripted::new(b.clone(), move |_| {
+            Answer::Output(
+                RawOutput::TextRecord(fields.clone()),
+                Charge::Observed { units: 1 },
+            )
+        });
+        let rt = Runtime::builder(
+            Arc::new(ManualClock::new()),
+            Arc::new(Sink),
+            rustev_runtime::RuntimeConfig {
+                max_in_flight: 4,
+                max_queued: 4,
+                max_parallel_requests: 4,
+                sink: rustev_runtime::SinkPolicy::FailDecision { timeout_ms: 1_000 },
+            },
+        )
+        .backend(Arc::new(Handle(generator.clone())), 1)
+        .backend(screen.clone(), 1)
+        .build()
+        .unwrap();
+        let descriptors = vec![b, screen.descriptor().clone()];
+        Self {
+            rt,
+            fixture: common::Fixture {
+                compiled,
+                descriptors,
+                calibrations: vec![],
+            },
+            generator,
+            screen,
+        }
+    }
+
+    /// Capture one decision, replay it offline and check the replay
+    /// reproduced the text result and judgment with no dispatch.
+    async fn capture_and_replay(&self, id: &str) -> (common::Retained, TextResult) {
+        let plan = self.rt.prepare(self.fixture.compiled.clone()).unwrap();
+        let snapshot = snapshot(vec![]);
+        let c = self
+            .rt
+            .decide_with_capture(
+                &plan,
+                common::decision(id, snapshot.clone()),
+                &CancelSignal::new(),
+                &CaptureConfig {
+                    scope: common::scope(),
+                    max_bytes: MAX_CAPTURE_BYTES,
+                },
+            )
+            .await
+            .unwrap();
+        let text = c.result.as_ref().unwrap().text_result.clone().unwrap();
+        let fixture = common::Fixture {
+            compiled: self.fixture.compiled.clone(),
+            descriptors: self.fixture.descriptors.clone(),
+            calibrations: vec![],
+        };
+        let r = common::retained(fixture, snapshot, c);
+        let (generated, screened) = (
+            self.generator.dispatched().len(),
+            self.screen.calls.load(Ordering::SeqCst),
+        );
+        let bundle = rustev_contract::replay::ReplayBundle::parse(
+            &common::embedded(&r).record_canonical().unwrap(),
+        )
+        .unwrap();
+        let got = common::reproduced(common::replay(&bundle));
+        assert_eq!(
+            got.text_result().unwrap().record_canonical().unwrap(),
+            text.record_canonical().unwrap()
+        );
+        let CoreEvidence::Recorded(e) = &r.run.core else {
+            panic!()
+        };
+        assert_eq!(
+            got.judgment().record_canonical().unwrap(),
+            e.judgment.record_canonical().unwrap()
+        );
+        // A second replay is byte-identical to the first.
+        let again = common::reproduced(common::replay(&bundle));
+        assert_eq!(
+            again.text_result().unwrap().record_canonical().unwrap(),
+            got.text_result().unwrap().record_canonical().unwrap()
+        );
+        assert_eq!(
+            self.generator.dispatched().len(),
+            generated,
+            "replay dispatched"
+        );
+        assert_eq!(
+            self.screen.calls.load(Ordering::SeqCst),
+            screened,
+            "replay screened"
+        );
+        (r, text)
+    }
+}
+
+fn screening(r: &common::Retained) -> &[ScreeningEvidence] {
+    let CoreEvidence::Recorded(e) = &r.run.core else {
+        panic!()
+    };
+    e.screening.as_deref().unwrap()
+}
+
+#[tokio::test]
+async fn a_field_scoped_screen_program_blocks_in_reach_fields_without_repair_and_replays() {
+    let headline = "Cheapest stay in town";
+    let why = "The cheapest of the quiet rooms";
+    let h = ScreenHarness::new(&screen_program(true, "cheapest"), headline, why);
+    let (r, text) = h.capture_and_replay("screen-rules-scoped").await;
+    // One generate request: the blocked field is never repaired, though a
+    // repair round is left (`max_attempts` 1).
+    assert_eq!(h.generator.dispatched().len(), 1);
+    // One request per text field, each naming its field; `tags` is a list
+    // field and is not screened (3.9.4).
+    assert_eq!(h.screen.calls.load(Ordering::SeqCst), 2);
+    let mut instances = h.screen.instances.lock().unwrap().clone();
+    instances.sort_by_key(|v| v.to_string());
+    assert_eq!(
+        instances,
+        vec![json!({ "field": "headline" }), json!({ "field": "why" })]
+    );
+    let fields = &text.steps[0].items[0].generated;
+    assert_eq!(
+        fields["headline"].origin,
+        FieldOrigin::Backstop {
+            reason: TextReason::ScreenBlocked
+        }
+    );
+    // `budget.claim` reaches only `headline`, so `why` passes.
+    assert_eq!(fields["why"].origin, FieldOrigin::Generated);
+    assert_eq!(fields["tags"].origin, FieldOrigin::Generated);
+
+    let screen = h.screen.descriptor();
+    let evidence = screening(&r);
+    assert_eq!(evidence.len(), 2);
+    for (e, (name, value, verdict, categories)) in evidence.iter().zip([
+        (
+            "headline",
+            headline,
+            ScreenVerdict::Blocked,
+            vec!["budget.claim"],
+        ),
+        ("why", why, ScreenVerdict::Pass, vec![]),
+    ]) {
+        assert_eq!(e.field, format!("output:item_text/{name}"));
+        assert_eq!(e.step, format!("screen-output:item_text:{name}"));
+        assert_eq!(e.text_digest, screen_text_digest(value));
+        assert_eq!(e.verdict, verdict);
+        assert_eq!(e.categories, categories);
+        assert_eq!(e.backend_id, "copy-screen");
+        let LoadedBackend::Screen(program) = &h.screen.inner else {
+            panic!()
+        };
+        assert_eq!(&e.artifact, program.artifact());
+        assert_eq!(e.descriptor, screen.id().unwrap());
+    }
+    // The run record names rule ids, never the screened text.
+    let bytes = String::from_utf8(r.run.record_canonical().unwrap()).unwrap();
+    assert!(bytes.contains("budget.claim"));
+    // The screened phrase in both cases it appears in, as well as each field.
+    for secret in [headline, why, "cheapest", "Cheapest"] {
+        assert!(!bytes.contains(secret), "{secret}");
+    }
+}
+
+#[tokio::test]
+async fn a_value_scoped_screen_program_names_every_matching_rule_and_replays() {
+    // Every rule applies to every field and each request's instance is `{}`.
+    let h = ScreenHarness::new(
+        &screen_program(false, "cheapest"),
+        "Cheapest at $ 1,299",
+        "A quiet room near the park",
+    );
+    assert!(
+        h.screen.descriptor().operations[0]
+            .screen
+            .as_ref()
+            .unwrap()
+            .scope
+            == rustev_contract::descriptor::ScreenScope::Value
+    );
+    let (r, text) = h.capture_and_replay("screen-rules-value").await;
+    assert!(
+        h.screen
+            .instances
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|i| *i == json!({}))
+    );
+    let fields = &text.steps[0].items[0].generated;
+    assert_eq!(
+        fields["headline"].origin,
+        FieldOrigin::Backstop {
+            reason: TextReason::ScreenBlocked
+        }
+    );
+    assert_eq!(fields["why"].origin, FieldOrigin::Generated);
+    let evidence = screening(&r);
+    assert_eq!(
+        evidence[0].categories,
+        vec!["budget.claim", "price.currency-amount"]
+    );
+    assert_eq!(evidence[1].verdict, ScreenVerdict::Pass);
+    assert_eq!(h.generator.dispatched().len(), 1);
+}
+
+#[test]
+fn a_changed_screen_program_changes_the_plan_and_prepare_refuses_the_old_plan() {
+    let old = screen_backend(&screen_program(true, "cheapest"));
+    let new = screen_backend(&screen_program(true, "cheaper"));
+    let (old_plan, b) = screened_plan(old.descriptor(), |_| {}).unwrap();
+    let (new_plan, _) = screened_plan(new.descriptor(), |_| {}).unwrap();
+    // The same program reproduces every identity.
+    let (again, _) = screened_plan(
+        screen_backend(&screen_program(true, "cheapest")).descriptor(),
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(again.plan.id().unwrap(), old_plan.plan.id().unwrap());
+    let (LoadedBackend::Screen(o), LoadedBackend::Screen(n)) = (&old, &new) else {
+        panic!()
+    };
+    assert_ne!(o.artifact(), n.artifact());
+    assert_ne!(
+        old.descriptor().id().unwrap(),
+        new.descriptor().id().unwrap()
+    );
+    assert_ne!(old_plan.plan.id().unwrap(), new_plan.plan.id().unwrap());
+
+    let generator = Scripted::new(b, |_| unreachable!());
+    let rt = Runtime::builder(
+        Arc::new(ManualClock::new()),
+        Arc::new(Sink),
+        rustev_runtime::RuntimeConfig {
+            max_in_flight: 4,
+            max_queued: 4,
+            max_parallel_requests: 4,
+            sink: rustev_runtime::SinkPolicy::FailDecision { timeout_ms: 1_000 },
+        },
+    )
+    .backend(Arc::new(Handle(generator)), 1)
+    .backend(Arc::new(new), 1)
+    .build()
+    .unwrap();
+    assert!(matches!(
+        rt.prepare(old_plan),
+        Err(rustev_runtime::PrepareError::DescriptorMismatch { backend_id }) if backend_id == "copy-screen"
+    ));
+    assert!(rt.prepare(new_plan).is_ok());
+}
+
+#[test]
+fn a_text_field_longer_than_the_program_limit_is_refused_at_compile() {
+    let mut program = screen_program(true, "cheapest");
+    let screen = screen_backend(&program);
+    let widen = |d: &mut Definition| {
+        let StepBody::Generate(g) = &mut d.steps[0].body else {
+            panic!()
+        };
+        let why = g
+            .output
+            .fields
+            .iter_mut()
+            .find(|f| f.name == "why")
+            .unwrap();
+        let GeneratedType::Text { max_bytes, .. } = &mut why.ty else {
+            panic!()
+        };
+        *max_bytes = 8192;
+    };
+    let refusal = screened_plan(screen.descriptor(), widen).unwrap_err();
+    assert_eq!(refusal.category, rustev_core::Category::NoCapableBackend);
+    assert_eq!(refusal.detail, "no backend satisfies output screening");
+    // At the limit the field binds.
+    program["limits"]["max_text_bytes"] = json!(8192);
+    screened_plan(screen_backend(&program).descriptor(), widen).unwrap();
+}
