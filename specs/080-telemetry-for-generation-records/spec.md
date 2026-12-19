@@ -1,0 +1,260 @@
+---
+id: "080-telemetry-for-generation-records"
+title: "Telemetry for generation run records (amends 028)"
+status: draft
+implementation: pending
+created: "2026-12-19"
+summary: >
+  Draft for issue #649. The OpenTelemetry sink (spec 028) keeps the core
+  seam's default and accepts only `rustev.run/1`, so the runtime refuses
+  to prepare any `rustev.plan/3` plan (every plan compiled from a
+  `rustev.definition/2`, which includes every plan with a generate step)
+  for a host that attached telemetry: `sink_version_unsupported`. A Node
+  engine with telemetry therefore cannot run generation plans. This spec
+  lets the sink accept `rustev.run/2` and `rustev.run/3`, and projects the
+  `generate` step kind that 028 3.5.6 reserved for #76 child B5 (#63): a
+  step span with the generation evidence's state, text origin, counts and
+  per-field origins, and never a generated value or a digest of one. Other
+  reserved step kinds stay `projection_unknown`, as 028 already states. It
+  carries spec 079 section 5 row 8's telemetry half as acceptance. No
+  document, schema or record byte changes.
+amends:
+  - "028-opentelemetry-evidence-sink"
+depends_on:
+  - "028-opentelemetry-evidence-sink"
+  - "037-generation-steps"
+  - "063-node-binding-parity"
+  - "079-node-decide-returns-generated-text"
+references:
+  - { unit: { kind: file, path: "docs/decisions/00-founding-decisions.md" }, role: context }
+obligations:
+  - id: "I-1"
+    kind: invariant
+    text: "No exported span, event, attribute, log record or metric carries a generated field's value, any part of it, its value digest or its byte length beyond the per-field `byte_length` number this spec lists, whatever the redaction policy allows."
+    anchor: "3-4-what-is-never-exported"
+  - id: "I-2"
+    kind: invariant
+    text: "Accepting `rustev.run/2` and `rustev.run/3` changes no judgment, no run record byte, no receipt of the primary sink and no projection of a `rustev.run/1` record."
+    anchor: "3-1-accepted-record-versions"
+  - id: "R-1"
+    kind: requirement
+    text: "A record whose plan holds a step kind the projection does not know is counted under exactly one loss reason, `projection_unknown`, and never yields a guessed span."
+    anchor: "3-3-other-step-kinds"
+---
+
+# 080: Telemetry for generation run records (amends 028)
+
+Draft: a proposal for issue #649, not a claim about code. Ratification is
+the owner's act. The approved text of 028 is not edited; this spec records
+what it changes in it, as 028 3.5.6 foresees ("each of those specs adds its
+rows to this table").
+
+## 1. Purpose
+
+Spec 037 added generate steps and the `rustev.plan/3` and `rustev.run/3`
+documents but did not add the `generate` rows that 028 3.5.6 reserved for
+it. Spec 028's sink never overrides the core seam's `accepts`
+(`crates/rustev-core/src/seams.rs`), whose default is `rustev.run/1`
+alone. The runtime's `prepare` (`crates/rustev-runtime/src/lib.rs`)
+refuses a plan 3 when its sink does not accept `rustev.run/3`, and
+`TeeSink::accepts` requires both the host's primary sink and the
+telemetry sink to accept it. So any host that tees its evidence to
+telemetry, and every Node engine configured with `telemetry` (spec 063),
+is refused every plan compiled from a `rustev.definition/2`, generation
+or not. Spec 079 could therefore test its section 5 row 8 ("the sink's
+received record and telemetry: no generated text") only for the sink,
+the judgment and the gauges, and recorded the gap.
+
+## 2. Territory
+
+Proposed `extends` edges, added at ratification:
+
+- `integrations/rustev-otel/` (028, amending): `OtelSink` and `TeeSink`
+  accept the run versions of 3.1; the projection's `generate` step kind,
+  attributes and events (3.2); the golden span tree for a generation
+  record (3.5).
+- `integrations/rustev-node/` (027, additive): the Node test of 3.6.
+
+Unchanged: `rustev-contract` (every document, schema and the
+`rustev.trace/1` span line), `rustev-core`, `rustev-runtime`, the
+redaction policy document and its field catalogue's classes, the CLI
+(`rustev trace tail` reads span lines and needs nothing new), the
+WebAssembly package, and every existing golden.
+
+### 2.1 Binding principles
+
+- **Proposals, never grants.** Telemetry about generated text is
+  observation; it authorizes nothing.
+- **Derivation classes and lineage.** A generate step span carries the
+  step's state and per-field origins as the record states them; it adds
+  no class.
+- **Unresolved, never a default.** A field with no value is exported with
+  its `absent` origin and reason, never as an empty value or a zero
+  length.
+- **No silent conversion.** Counts are numbers, origins and reasons enums;
+  nothing is summarized into a score.
+
+## 3. Behavior
+
+### 3.1 Accepted record versions
+
+1. `OtelSink::accepts` answers true for `rustev.run/1`, `rustev.run/2`
+   and `rustev.run/3`, the versions the projection already parses
+   (`project`, 028 increment 3 record). `OtelSink::run_schema` keeps the
+   default.
+2. `TeeSink::accepts` is unchanged: both sinks must accept. A primary
+   sink that accepts only `rustev.run/1` keeps the refusal, as without
+   telemetry.
+3. A `rustev.run/1` record projects to the same span lines as before;
+   every existing golden keeps its bytes (I-2).
+
+### 3.2 The generate step kind
+
+For each `rustev.evidence/2` `generation` entry, the projection's step
+span for that step (the span that already holds the step's requests and
+attempts) has `rustev.step.kind` `generate` and the attributes below. The
+root gains `rustev.text_origin`, reserved by 028 3.5.4, set from the
+`text_origin` of the generation entries: the one value when all agree,
+else `partial`.
+
+| Attribute | Class | Source |
+|---|---|---|
+| `rustev.generation.state` | enum | `state` (`ran`, `skipped`) |
+| `rustev.generation.skip_reason` | enum | the skip reason, when skipped |
+| `rustev.generation.text_origin` | enum | `text_origin` |
+| `rustev.generation.items` | number | length of `items` |
+| `rustev.generation.count.generated`, `.repaired`, `.backstop`, `.absent` | number | `counts` |
+| `rustev.generation.count.reason.<reason>` | number | `counts.reasons` |
+| `rustev.generation.notices` | number | length of `notices` |
+
+One `rustev.text.field` event per item and declared field, after the
+step's transitions and within 028 3.5.5's cap of 128 events per span:
+
+| Event attribute | Class | Source |
+|---|---|---|
+| `item` | id | the item's `id`, joined as 028 joins instance ids |
+| `field` | plan-metadata | the field name |
+| `origin` | enum | `generated`, `repaired`, `backstop`, `absent` |
+| `reason` | enum | the backstop or absent reason (`screen_blocked` among them) |
+| `source` | enum | `fresh`, `served_from_cache` |
+| `truncated` | enum | `truncated` |
+| `byte_length` | number | `byte_length`, absent when the record omits it |
+
+A `rustev.notice` event (028 3.5.5) per generation notice carries `kind`
+(enum) and the step (plan-metadata). Attempts of a generate step keep
+028's attempt attributes; `gen_ai.operation.name` is `generate`
+(028 3.5.4 lists the operations it knows, and this spec adds one).
+
+### 3.3 Other step kinds
+
+The other step kinds 028 3.5.6 reserved (`acquire`, `widen`, `extract`,
+`screen`, a model-backed `rank`) and those of later specs (`select`,
+`corroborate`, `accept_model_derived`) stay unknown to the projection. A
+record that holds one is a projection error counted as
+`projection_unknown`, never a guessed span, and the decision proceeds
+under 028 3.8's tee rules: unchanged when `require_telemetry` is false,
+failed delivery when it is true (R-1). Each of those kinds needs its own
+spec to add its rows.
+
+### 3.4 What is never exported
+
+1. The generation evidence holds no generated value: only origins,
+   lengths and `value_digest`. The projection exports none of the
+   `value_digest` members, and no context digest (`context`), under any
+   policy: a digest of a short generated or context text can be found by
+   guessing, and 028's keyed digest is for catalogue content fields, not
+   these (I-1).
+2. The text result (`rustev.text-result/1`) never reaches a sink (079
+   R-1), so the projection cannot see the values; no content event
+   (028 3.5.7) is defined for generated fields.
+3. An attempt's `failed.detail` stays `free-text-detail`, withheld unless
+   the policy allows that class (028 3.4).
+
+### 3.5 Golden
+
+`integrations/rustev-otel` gains a golden span tree for a generation
+record: the conformance suite's `runtime.text-result` record and its
+registered plan, with one field `generated`, one `absent{invalid_output}`,
+and a repair attempt.
+
+### 3.6 Node: 079 row 8, telemetry half
+
+A Node test configures an engine with a JSONL telemetry exporter, runs the
+generation plan of 079's tests against scripted host backends, and checks:
+the plan prepares; the exported lines include a `generate` step span;
+and no exported line contains any generated field value from the decide
+result's `text`, nor any `value_digest` from the record (I-1). The
+existing test of the sink's record, the judgment and the gauges is
+unchanged.
+
+### 3.7 Compatibility and release
+
+1. A host with telemetry that was refused a plan 3 now prepares it. No
+   accepted plan, record or span line changes.
+2. `rustev-otel` and the npm package change behavior additively; spec
+   021 3.2 puts a consumer-contract addition in a minor version before
+   1.0. Ratification opens no release cycle.
+
+## 4. Out of scope
+
+Projection of the other reserved step kinds (3.3); generated text or its
+digests in telemetry under any policy; metrics for generation (counts per
+origin as OpenTelemetry metrics); a change to `rustev.trace/1`, the
+redaction catalogue or `rustev trace tail`; `TeeSink::run_schema`
+forwarding the primary's selection, which is a separate question (a plan
+2 decision teed to telemetry records `rustev.run/1` whatever the primary
+selected; this spec neither relies on nor changes that).
+
+## 5. Observable negative cases
+
+| Case | Expected |
+|---|---|
+| A plan 3 with a generate step, Node engine with telemetry | Prepares; decides; the generate step span is exported. |
+| A plan 3 with an `extract` step, telemetry, `require_telemetry` false | Prepares; the decision is unchanged; `projection_unknown` counted once. |
+| The same with `require_telemetry` true | Delivery fails as 028 3.8 states for a telemetry failure. |
+| A primary sink accepting only `rustev.run/1`, teed | Still `sink_version_unsupported`. |
+| Any exported line for a generation decision | No generated value, no `value_digest`, no context digest. |
+| A field `absent{invalid_output}` | Event with `origin` `absent`, `reason` `invalid_output`, no `byte_length`. |
+| A field `backstop{screen_blocked}` | Event with `origin` `backstop`, `reason` `screen_blocked`. |
+| A `rustev.run/1` record | Span lines byte-identical to today's goldens. |
+
+## Increments
+
+One pull request of well under 1,000 changed lines: `accepts` on
+`OtelSink`, the projection's generate kind, the golden, `rustev-otel`
+tests for every row of section 5 except the Node row, the Node test of
+3.6, and closure (080 joins `make verify` and CI's acceptance group
+beside 028).
+
+## Acceptance
+
+- Every row of section 5 has a test (I-1, I-2, R-1).
+- Every existing `rustev-otel` golden and test passes unchanged.
+- The Node test of 3.6 passes in `make bindings`.
+- `make code`, `make bindings`, declared verification and `make gate`
+  pass.
+
+## Verification
+
+Declared at ratification with the implementation's test names.
+
+## Decisions at ratification
+
+Open questions, each with the draft's recommendation:
+
+1. **Ratify, and the release.** Recommended: ratify as written; ship in
+   the next minor release, which the owner names when opening its cycle.
+2. **Accept `rustev.run/3` while most later step kinds stay unknown.**
+   Recommended: yes. 028 3.5.6 already defines the answer for a record
+   variant the projection does not know (`projection_unknown`, counted,
+   never guessed), and refusing every definition/2 plan for a telemetry
+   host is a larger loss than counted telemetry loss. The alternative is
+   a plan-aware refusal at `prepare`, which needs a core seam change.
+3. **Per-field events, not only counts.** Recommended: export one
+   `rustev.text.field` event per item and field (origin, reason, length),
+   since `screen_blocked` and `invalid_output` per field are what an
+   operator needs; counts alone hide which field failed. The alternative
+   is counts only.
+4. **No digests.** Recommended: never export `value_digest` or context
+   digests (3.4.1). The alternative is exporting them through 028's keyed
+   digest under `content-digest`.
