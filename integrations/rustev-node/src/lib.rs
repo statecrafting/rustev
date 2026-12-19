@@ -1114,6 +1114,7 @@ impl PlanHandle {
                         completion: "cancelled".into(),
                         judgment: None,
                         evidence: Uint8Array::new(vec![]),
+                        text: None,
                         delivery: "null".into(),
                         trace: None,
                         capture: captured,
@@ -1218,6 +1219,9 @@ pub struct DecideResult {
     pub judgment: Option<Uint8Array>,
     /// The run record's record canonical bytes.
     pub evidence: Uint8Array,
+    /// The `rustev.text-result/1`'s record canonical bytes (spec 079, 3.2);
+    /// absent for a plan without generate steps or a cancelled decision.
+    pub text: Option<Uint8Array>,
     /// The sink's outcome, as its JSON.
     pub delivery: String,
     pub trace: Option<serde_json::Value>,
@@ -1250,6 +1254,12 @@ fn decided(r: std::result::Result<rustev_runtime::Decided, DecideError>) -> Resu
                 completion: completion.into(),
                 judgment,
                 evidence: Uint8Array::new(bytes(d.record.record_canonical())?),
+                // Spec 079 3.4.1: serialized here, after the runtime's final
+                // verification, with no host code in between.
+                text: match &d.text_result {
+                    Some(t) => Some(Uint8Array::new(bytes(t.record_canonical())?)),
+                    None => None,
+                },
                 delivery: delivery.to_string(),
                 trace: None,
                 capture: None,
@@ -1366,5 +1376,26 @@ impl Engine {
                 sources: Arc::new(sources),
             })
         })
+    }
+}
+
+#[cfg(test)]
+mod decided_tests {
+    use super::*;
+
+    /// Spec 079, section 5: `GenerationFailed` stays an error and carries no
+    /// text (3.4.3). The runtime raises it only for an invariant failure of
+    /// the generation stage, which no host seam or loadable plan can cause,
+    /// so the conversion is tested here rather than through `decide`.
+    #[test]
+    fn generation_failed_is_an_error_without_text() {
+        let e = decided(Err(DecideError::GenerationFailed("invariant".into())))
+            .err()
+            .expect("an error");
+        let v: serde_json::Value = serde_json::from_str(&e.reason).unwrap();
+        assert_eq!(
+            v,
+            serde_json::json!({"class": "GenerationFailed", "code": "generation_failed", "detail": "invariant"})
+        );
     }
 }

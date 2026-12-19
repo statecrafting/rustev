@@ -75,6 +75,9 @@ ROOT = Path(__file__).resolve().parents[2]
 # 078 joins integrations-core beside 037, the generation spec it amends
 # (spec 078, section 2): three of its test targets 037 already builds in
 # that group, plus the rules crate's tests and the core's screening_compile.
+# 079 joins runtime-evidence beside 027 and 063, the specs it amends (spec
+# 079, section 2): two rustev-conformance test targets that 027 and 063
+# already build in that group, seconds once built.
 GROUPS = {
     "evaluation": "004".split(),
     "cli-backends": "006 014 041 073".split(),
@@ -85,7 +88,7 @@ GROUPS = {
     "integrations-remote": "012 015 017 019 020 030 059".split(),
     "integrations-core": "021 036 037 045 060 078".split(),
     "integrations-plans": "022 031 034 035 066 068 075 076".split(),
-    "runtime-evidence": "003 007 008 009 013 023 026 027 028 039 043 044 049 063".split(),
+    "runtime-evidence": "003 007 008 009 013 023 026 027 028 039 043 044 049 063 079".split(),
     "node-live": "067 069".split(),
 }
 

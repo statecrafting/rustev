@@ -57,6 +57,10 @@ pub struct RuntimeCase {
     /// each to its end before the next starts.
     #[serde(default)]
     pub store: Option<crate::store::StoreScript>,
+    /// Spec 079, 3.2: also write each decision's text result, when it has
+    /// one, as `<decision>.text.json` (its record canonical bytes).
+    #[serde(default)]
+    pub text: bool,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -410,8 +414,8 @@ impl EvidenceSink for Ack {
 }
 
 /// Each request's outputs: `<decision>.result.json` (its status, and a
-/// rejection's kind) and, when a record was produced, `<decision>.record.json`
-/// (the record canonical bytes).
+/// rejection's kind), when a record was produced, `<decision>.record.json`
+/// (the record canonical bytes) and, in a `text` case, `<decision>.text.json`.
 pub type Outputs = BTreeMap<String, Vec<u8>>;
 
 /// A request's `<decision>.result.json` bytes: its status and, for a
@@ -670,6 +674,14 @@ pub fn run(case: &RuntimeCase, inputs: &Inputs) -> Result<Outputs, String> {
                 )? {
                     out.insert(format!("{id}.{name}"), bytes);
                 }
+            }
+            if case.text
+                && let Ok(d) = &r
+                && let Some(t) = &d.text_result
+            {
+                let mut b = t.record_canonical().map_err(|e| e.to_string())?;
+                b.push(b'\n');
+                out.insert(format!("{id}.text.json"), b);
             }
             let (status, record) = match r {
                 Ok(d) => (
