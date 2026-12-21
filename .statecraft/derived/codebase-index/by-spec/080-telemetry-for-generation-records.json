@@ -1,0 +1,33 @@
+{
+  "mapping": {
+    "amends": [
+      "028-opentelemetry-evidence-sink"
+    ],
+    "dependsOn": [
+      "028-opentelemetry-evidence-sink",
+      "037-generation-steps",
+      "063-node-binding-parity",
+      "079-node-decide-returns-generated-text"
+    ],
+    "implementingPaths": [],
+    "resolvedUnits": [
+      {
+        "locations": [
+          {
+            "file": "docs/decisions/00-founding-decisions.md"
+          }
+        ],
+        "ownership": false,
+        "sourceField": "references",
+        "unit": {
+          "kind": "file",
+          "path": "docs/decisions/00-founding-decisions.md"
+        }
+      }
+    ],
+    "specId": "080-telemetry-for-generation-records",
+    "specStatus": "draft"
+  },
+  "schemaVersion": "1.3.0",
+  "shardHash": "4d2eb8ab0660f0d7bc742ca976bd29ea2af52d19dd4eaff6031062ee1fb98e58"
+}
