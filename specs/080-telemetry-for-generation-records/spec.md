@@ -1,11 +1,11 @@
 ---
 id: "080-telemetry-for-generation-records"
 title: "Telemetry for generation run records (amends 028)"
-status: draft
+status: approved
 implementation: pending
 created: "2026-12-19"
 summary: >
-  Draft for issue #649. The OpenTelemetry sink (spec 028) keeps the core
+  Ratified by the owner on 2026-12-22 (A-98), for issue #649. The OpenTelemetry sink (spec 028) keeps the core
   seam's default and accepts only `rustev.run/1`, so the runtime refuses
   to prepare any `rustev.plan/3` plan (every plan compiled from a
   `rustev.definition/2`, which includes every plan with a generate step)
@@ -20,6 +20,15 @@ summary: >
   document, schema or record byte changes.
 amends:
   - "028-opentelemetry-evidence-sink"
+extends:
+  # `OtelSink`'s accepted run versions, the `generate` projection, its golden
+  # and tests (3.1 to 3.5).
+  - { spec: "028-opentelemetry-evidence-sink", unit: { kind: directory, path: "integrations/rustev-otel/" }, nature: amending }
+  # The Node test of 3.6.
+  - { spec: "027-node-and-wasm-bindings", unit: { kind: directory, path: "integrations/rustev-node/" }, nature: additive }
+  # Adds 080 to `make verify` and a CI acceptance group at completion.
+  - { spec: "001-boundaries-and-authority", unit: { kind: file, path: "Makefile" }, nature: additive }
+  - { spec: "001-boundaries-and-authority", unit: { kind: directory, path: "scripts/acceptance/" }, nature: additive }
 depends_on:
   - "028-opentelemetry-evidence-sink"
   - "037-generation-steps"
@@ -44,8 +53,8 @@ obligations:
 
 # 080: Telemetry for generation run records (amends 028)
 
-Draft: a proposal for issue #649, not a claim about code. Ratification is
-the owner's act. The approved text of 028 is not edited; this spec records
+Approved: ratified by the owner on 2026-12-22 (A-98), accepting every
+recommendation the draft wrote; implementation is pending. The approved text of 028 is not edited; this spec records
 what it changes in it, as 028 3.5.6 foresees ("each of those specs adds its
 rows to this table").
 
@@ -67,13 +76,15 @@ the judgment and the gauges, and recorded the gap.
 
 ## 2. Territory
 
-Proposed `extends` edges, added at ratification:
+The `extends` edges:
 
 - `integrations/rustev-otel/` (028, amending): `OtelSink` and `TeeSink`
   accept the run versions of 3.1; the projection's `generate` step kind,
   attributes and events (3.2); the golden span tree for a generation
   record (3.5).
 - `integrations/rustev-node/` (027, additive): the Node test of 3.6.
+- `Makefile` and `scripts/acceptance/` (001, additive): 080 joins
+  `make verify` and CI's acceptance group at completion.
 
 Unchanged: `rustev-contract` (every document, schema and the
 `rustev.trace/1` span line), `rustev-core`, `rustev-runtime`, the
@@ -236,14 +247,16 @@ beside 028).
 
 ## Verification
 
-Declared at ratification with the implementation's test names.
+Declared at completion with the implementation's test names.
 
 ## Decisions at ratification
 
-Open questions, each with the draft's recommendation:
+The owner ratified this spec on 2026-12-22 (A-98), accepting each
+recommendation below as written. No release cycle is opened.
 
 1. **Ratify, and the release.** Recommended: ratify as written; ship in
    the next minor release, which the owner names when opening its cycle.
+   Decided: as recommended; the release is not named yet.
 2. **Accept `rustev.run/3` while most later step kinds stay unknown.**
    Recommended: yes. 028 3.5.6 already defines the answer for a record
    variant the projection does not know (`projection_unknown`, counted,
