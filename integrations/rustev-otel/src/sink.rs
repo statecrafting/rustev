@@ -1373,4 +1373,11 @@ impl EvidenceSink for TeeSink {
     fn accepts(&self, schema: &str) -> bool {
         self.primary.accepts(schema) && self.telemetry.accepts(schema)
     }
+
+    /// The primary sink's selection: the tee stands in for it, and the
+    /// projection reads every version it can select (spec 020, 3.2; spec
+    /// 028, 3.8.6: attaching telemetry changes no record byte).
+    fn run_schema(&self) -> &'static str {
+        self.primary.run_schema()
+    }
 }

@@ -1152,3 +1152,46 @@ async fn screening_metrics_count_values_and_charged_units_without_content() {
     s.deliver(&record("support")).await.unwrap();
     assert!(!s.metrics().instruments.contains_key(name::SCREENING_UNITS));
 }
+
+/// A primary sink that accepts and selects `rustev.run/2` only.
+struct RunV2Only(Mutex<Vec<String>>);
+
+impl EvidenceSink for RunV2Only {
+    fn deliver<'a>(&'a self, record: &'a RunRecord) -> BoxFuture<'a, Result<String, String>> {
+        self.0.lock().unwrap().push(record.schema.clone());
+        Box::pin(async { Ok("v2".to_string()) })
+    }
+    fn accepts(&self, schema: &str) -> bool {
+        schema == rustev_contract::schema::RUN_V2
+    }
+    fn run_schema(&self) -> &'static str {
+        rustev_contract::schema::RUN_V2
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_tee_forwards_the_primary_sinks_selected_run_schema() {
+    let policy = || SinkPolicy::FailDecision { timeout_ms: 2_000 };
+    let alone = Arc::new(RunV2Only(Mutex::new(vec![])));
+    let (rt, prepared) = runtime("support", alone.clone(), policy());
+    decide(&rt, &prepared, "support", "s-1").await.unwrap();
+    assert_eq!(*alone.0.lock().unwrap(), ["rustev.run/2"]);
+
+    let teed = Arc::new(RunV2Only(Mutex::new(vec![])));
+    let ex = TestExporter::new(Behavior::Succeed);
+    let otel = Arc::new(sink(config(), ex.clone()));
+    otel.register_plan(&plan("support"));
+    let tee = Arc::new(TeeSink {
+        primary: teed.clone(),
+        telemetry: otel.clone(),
+        require_telemetry: true,
+        telemetry_timeout_ms: 1_000,
+    });
+    let (rt, prepared) = runtime("support", tee, policy());
+    decide(&rt, &prepared, "support", "s-1").await.unwrap();
+    assert_eq!(*teed.0.lock().unwrap(), ["rustev.run/2"]);
+    // The version 2 record still projects to one tree.
+    settle(&otel).await;
+    assert_eq!(ex.trees().len(), 1);
+    conserved(&otel);
+}
