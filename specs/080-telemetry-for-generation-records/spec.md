@@ -2,7 +2,7 @@
 id: "080-telemetry-for-generation-records"
 title: "Telemetry for generation run records (amends 028)"
 status: approved
-implementation: pending
+implementation: complete
 created: "2026-12-19"
 summary: >
   Ratified by the owner on 2026-12-22 (A-98), for issue #649. The OpenTelemetry sink (spec 028) keeps the core
@@ -61,7 +61,8 @@ obligations:
 Approved: ratified by the owner on 2026-12-22 (A-98), accepting every
 recommendation the draft wrote, and amended on the owner's decision of the
 same day (A-99): the field catalogue gains this spec's names (3.8), which
-the ratified text wrongly left out. Implementation is pending. The approved text of 028 is not edited; this spec records
+the ratified text wrongly left out. Implemented (see the implementation
+record). The approved text of 028 is not edited; this spec records
 what it changes in it, as 028 3.5.6 foresees ("each of those specs adds its
 rows to this table").
 
@@ -308,7 +309,50 @@ beside 028).
 
 ## Verification
 
-Declared at completion with the implementation's test names.
+Declared for `spec-spine verify 080-telemetry-for-generation-records`; 080 is
+in `make verify` and in CI's `runtime-evidence` acceptance group beside 028.
+The Node test of 3.6 is in
+`integrations/rustev-node/test/generation.test.mjs` and runs in
+`make bindings` (CI's `bindings` job).
+
+```verify:cli
+# 3.8: the catalogue entries and their classes, and a policy naming each.
+cargo test -p rustev-contract --locked --test redaction
+# 3.1 to 3.5 and every row of section 5 but the Node row: the accepted
+# versions, the generate step's span, attributes and events, the root's
+# origin, no text and no digest under any policy, the unknown step kinds, and
+# every golden, 028's unchanged.
+cargo test -p rustev-otel --locked --test generation --test golden --test projection --test sink --test redaction_property
+```
+
+## Implementation record
+
+- **The catalogue** (with the amendment of 2026-12-22): the entries of 3.8
+  and `event::TEXT_FIELD`. The all-`allow` policy of 028's goldens names
+  every catalogue field, and a policy's identity covers the names it lists,
+  so the golden tests keep that policy to the names it had and pass this
+  spec's names only to the generation golden: 028's goldens keep their bytes.
+- **The rest.** `rustev-otel`: `OtelSink::accepts` answers from the one list
+  `project` checks. The projection builds one step span per generation
+  entry and puts under it every request of that step (one per item, repair
+  round and screened output), where it built one span per request before; a
+  decision whose evidence was not produced groups its generate requests the
+  same way. Such a span has none of 028's request attributes
+  (`rustev.step.result`, `.target`, `.optimization.*`, `.reused_from`),
+  which describe one request. A transition is timed at its own request's
+  start, field and notice events at the step's end. A generate step's kind
+  comes from the record's own evidence, so it is `generate` even when the
+  plan is not registered. An attempt that screens generated output carries
+  no `gen_ai.operation.name`. `skip_reason` is the variant's name
+  (`outcome_not_matched`, `source_unresolved`), without the unresolved
+  value's detail. A registered plan that holds a step kind of 3.3 is
+  refused before any span is built, whatever its record recorded of that
+  step (R-1). `tests/generation.rs` covers section 5; the goldens are
+  `generation.trace.jsonl` and `generation.allow.trace.jsonl`, from the
+  conformance suite's `runtime.text-result` record.
+- **Node.** No binding code changed: the engine's tee accepts
+  `rustev.run/3` once the sink does. The new test in
+  `generation.test.mjs` is 079 section 5 row 8's telemetry half.
 
 ## Decisions at ratification
 

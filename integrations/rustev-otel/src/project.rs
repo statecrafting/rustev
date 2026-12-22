@@ -13,6 +13,9 @@ use std::sync::Arc;
 
 use rustev_contract::definition::{Operation, ProvenanceClass, StepBody};
 use rustev_contract::evidence::{EvidenceRecord, InputStatus, StepEvidence, StepStatus};
+use rustev_contract::generation_result::{
+    FieldOrigin, GenerationEvidence, GenerationSkipReason, GenerationState, TextSource,
+};
 use rustev_contract::judgment::{OutValue, Outcome, Unresolved};
 use rustev_contract::plan::{Plan, PlanStepDetail};
 use rustev_contract::redaction::{Applied, FieldClass, Redactor, lineage_class, truncate_value};
@@ -37,6 +40,9 @@ use crate::ids::{IdSource, hex};
 pub const MAX_EVENTS_PER_SPAN: usize = 128;
 /// The instrumentation scope name (3.2.4).
 pub const SCOPE_NAME: &str = "rustev-otel";
+
+/// The run record versions the projection reads (spec 080, 3.1).
+pub(crate) const RUN_SCHEMAS: [&str; 3] = [schema::RUN, schema::RUN_V2, schema::RUN_V3];
 
 /// Where the decision's wall-clock anchor was read (3.5.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -303,6 +309,14 @@ struct Draft<'r> {
     b: SpanBuilder<'r>,
 }
 
+/// One step span to build: its step evidence, when the record has any, and
+/// the requests its attempts come from.
+struct StepRow<'a> {
+    step: &'a str,
+    evidence: Option<&'a StepEvidence>,
+    requests: Vec<&'a RequestRecord>,
+}
+
 /// Decision-level context the steps read.
 struct Ctx<'a> {
     evidence: Option<&'a EvidenceRecord>,
@@ -325,29 +339,32 @@ impl Ctx<'_> {
             return Ok("unknown".into());
         }
         match self.step_body(step) {
-            Some(StepBody::Acquire(_)) => Err(unknown(format!("step kind acquire ({step})"))),
-            Some(StepBody::Widen(_)) => Err(unknown(format!("step kind widen ({step})"))),
-            Some(StepBody::Rank(_)) => Err(unknown(format!("step kind rank ({step})"))),
-            Some(StepBody::Select(_)) => Err(unknown(format!("step kind select ({step})"))),
-            Some(StepBody::Generate(_)) => Err(unknown(format!("step kind generate ({step})"))),
-            Some(StepBody::Extract(_)) => Err(unknown(format!("step kind extract ({step})"))),
-            Some(StepBody::AcceptModelDerived(_)) => {
-                Err(unknown(format!("step kind accept_model_derived ({step})")))
-            }
-            Some(StepBody::Exact(_)) => Ok("exact".into()),
-            Some(StepBody::Semantic(s)) => Ok(operation_name(s.operation).into()),
-            Some(StepBody::Corroborate(_)) => {
-                Err(unknown(format!("step kind corroborate ({step})")))
-            }
+            Some(body) => known_kind(step, body),
             None => Err(unknown(format!(
                 "step {step} is not in the registered plan"
             ))),
         }
     }
 
+    /// Whether `step` is a generate step: the record's own evidence says so,
+    /// else the registered plan does.
+    fn is_generate(&self, step: &str) -> bool {
+        self.generation(step).is_some()
+            || matches!(self.step_body(step), Some(StepBody::Generate(_)))
+    }
+
+    fn generation(&self, step: &str) -> Option<&GenerationEvidence> {
+        self.evidence?
+            .generation
+            .as_ref()?
+            .iter()
+            .find(|g| g.step == step)
+    }
+
     fn operation(&self, step: &str) -> Option<&'static str> {
         match self.step_body(step)? {
             StepBody::Semantic(s) => Some(operation_name(s.operation)),
+            StepBody::Generate(_) => Some(operation_name(Operation::Generate)),
             _ => None,
         }
     }
@@ -373,6 +390,24 @@ impl Ctx<'_> {
                     .unwrap_or(ProvenanceClass::AttributedClaim)
             })
             .collect()
+    }
+}
+
+/// The kind name of a step, or the error for one this schema version has no
+/// rows for (3.5.6; spec 080, 3.3).
+fn known_kind(step: &str, body: &StepBody) -> Result<String, ProjectionUnknown> {
+    let later = |kind: &str| Err(unknown(format!("step kind {kind} ({step})")));
+    match body {
+        StepBody::Exact(_) => Ok("exact".into()),
+        StepBody::Semantic(s) => Ok(operation_name(s.operation).into()),
+        StepBody::Generate(_) => Ok("generate".into()),
+        StepBody::Acquire(_) => later("acquire"),
+        StepBody::Widen(_) => later("widen"),
+        StepBody::Rank(_) => later("rank"),
+        StepBody::Select(_) => later("select"),
+        StepBody::Extract(_) => later("extract"),
+        StepBody::AcceptModelDerived(_) => later("accept_model_derived"),
+        StepBody::Corroborate(_) => later("corroborate"),
     }
 }
 
@@ -439,7 +474,7 @@ pub fn project(
     ids: &mut dyn IdSource,
 ) -> Result<Projected, ProjectionUnknown> {
     let rec = input.record;
-    if ![schema::RUN, schema::RUN_V2, schema::RUN_V3].contains(&rec.schema.as_str()) {
+    if !RUN_SCHEMAS.contains(&rec.schema.as_str()) {
         return Err(unknown(format!("run record {}", rec.schema)));
     }
     let evidence = match &rec.core {
@@ -468,6 +503,12 @@ pub fn project(
         && ![schema::PLAN, schema::PLAN_V3].contains(&p.schema.as_str())
     {
         return Err(unknown(format!("plan {}", p.schema)));
+    }
+
+    // A plan that holds a step kind without rows is one loss, whatever its
+    // record recorded of that step (spec 080, R-1).
+    for s in input.plan.iter().flat_map(|p| &p.definition.steps) {
+        known_kind(&s.id, &s.body)?;
     }
 
     let a = input.anchor.unix_nanos;
@@ -531,10 +572,12 @@ pub fn project(
     root_attributes(&mut root.b, rec, evidence, &ctx, &mut facts, root_start);
 
     // Steps: one per evidence entry, then any request with no entry (a
-    // decision whose evidence was not produced still ran its requests).
+    // decision whose evidence was not produced still ran its requests). A
+    // generate step has no step evidence and one request per item, repair
+    // round and screened output: one span holds them all (spec 080, 3.2).
     let mut drafts: Vec<Draft<'_>> = vec![root];
     let mut used = vec![false; rec.requests.len()];
-    let mut order: Vec<(Option<&StepEvidence>, Option<&RequestRecord>)> = vec![];
+    let mut order: Vec<StepRow<'_>> = vec![];
     for se in evidence.map(|e| e.steps.as_slice()).unwrap_or(&[]) {
         let req = rec
             .requests
@@ -544,17 +587,59 @@ pub fn project(
         if let Some((i, _)) = req {
             used[i] = true;
         }
-        order.push((Some(se), req.map(|(_, r)| r)));
+        order.push(StepRow {
+            step: &se.step,
+            evidence: Some(se),
+            requests: req.map(|(_, r)| r).into_iter().collect(),
+        });
+    }
+    let mut take = |step: &str| -> Vec<&RequestRecord> {
+        let mut out = vec![];
+        for (i, r) in rec.requests.iter().enumerate() {
+            if !used[i] && r.step == step {
+                used[i] = true;
+                out.push(r);
+            }
+        }
+        out
+    };
+    let generation = evidence.and_then(|e| e.generation.as_deref());
+    for g in generation.unwrap_or(&[]) {
+        order.push(StepRow {
+            step: &g.step,
+            evidence: None,
+            requests: take(&g.step),
+        });
+    }
+    for r in &rec.requests {
+        if ctx.is_generate(&r.step) {
+            let requests = take(&r.step);
+            if !requests.is_empty() {
+                order.push(StepRow {
+                    step: &r.step,
+                    evidence: None,
+                    requests,
+                });
+            }
+        }
     }
     for (i, r) in rec.requests.iter().enumerate() {
         if !used[i] {
-            order.push((None, Some(r)));
+            order.push(StepRow {
+                step: &r.step,
+                evidence: None,
+                requests: vec![r],
+            });
         }
     }
-    for (se, req) in order {
-        let step_id = se.map(|s| s.step.as_str()).or(req.map(|r| r.step.as_str()));
-        let step_id = step_id.unwrap_or_default();
-        let kind = ctx.step_kind(step_id)?;
+    for row in order {
+        let step_id = row.step;
+        let generate = ctx.is_generate(step_id);
+        let kind = if generate {
+            "generate".to_string()
+        } else {
+            ctx.step_kind(step_id)?
+        };
         let step_span = ids.span_id();
         let step_index = drafts.len();
         let mut step = Draft {
@@ -567,13 +652,29 @@ pub fn project(
             status: SpanStatus::Unset,
             b: SpanBuilder::new(redactor, input.value_bound),
         };
-        step_attributes(&mut step.b, se, req, &kind, &ctx, step_id, &mut facts);
+        // A generate step's requests have no one result to state on its span.
+        let req = row.requests.first().copied().filter(|_| !generate);
+        step_attributes(
+            &mut step.b,
+            row.evidence,
+            req,
+            &kind,
+            &ctx,
+            step_id,
+            &mut facts,
+        );
         drafts.push(step);
         let mut window: Option<(u64, u64)> = None;
-        if let Some(r) = req {
+        for r in row.requests {
+            let mut first: Option<u64> = None;
+            // A screening request of a generate step generates nothing.
+            let operation = ctx
+                .operation(step_id)
+                .filter(|_| !(generate && r.screen.is_some()));
             for (n, att) in r.attempts.iter().enumerate() {
                 let start = a.saturating_add(ms_to_nanos(att.dispatched_ms));
                 let end = a.saturating_add(ms_to_nanos(att.ended_ms)).max(start);
+                first = Some(first.map_or(start, |f| f.min(start)));
                 window = Some(match window {
                     None => (start, end),
                     Some((s, e)) => (s.min(start), e.max(end)),
@@ -593,8 +694,7 @@ pub fn project(
                     b: SpanBuilder::new(redactor, input.value_bound),
                 };
                 let line = drafts.len();
-                let genai =
-                    attempt_attributes(&mut d, att, r, retry_index, ctx.operation(step_id), input);
+                let genai = attempt_attributes(&mut d, att, r, retry_index, operation, input);
                 facts.attempts.push(AttemptFacts {
                     line,
                     step_kind: kind.clone(),
@@ -605,8 +705,8 @@ pub fn project(
                 });
                 drafts.push(d);
             }
-            // Transitions on the step, at its start.
-            let at = window.map(|w| w.0).unwrap_or(root_end);
+            // Transitions on the step, at the request's start.
+            let at = first.unwrap_or(root_end);
             for t in &r.transitions {
                 transition_event(&mut drafts[step_index].b, t, at);
                 if matches!(t, Transition::Fallback { .. }) {
@@ -623,6 +723,10 @@ pub fn project(
             None => {
                 s.b.put("rustev.timing", FieldClass::Enum, "not_recorded".into())
             }
+        }
+        if let Some(g) = ctx.generation(step_id) {
+            let at = s.end;
+            generation_attributes(&mut s.b, g, at);
         }
     }
 
@@ -840,6 +944,9 @@ fn root_attributes(
             };
             facts.outcome = outcome.into();
             b.put("rustev.outcome", Enum, outcome.into());
+            if let Some(g) = &ev.generation {
+                b.put("rustev.text_origin", Enum, decision_text_origin(g).into());
+            }
             b.put("rustev.derivation", Enum, name_of(&j.derivation).into());
             b.put(
                 "rustev.lineage.inputs",
@@ -998,6 +1105,107 @@ fn step_attributes(
         {
             b.put("rustev.step.reused_from", Id, id.into());
         }
+    }
+}
+
+/// The decision's text origin (spec 080, 3.2): the contract's rule for a
+/// text result, over the fields of every generate step together.
+fn decision_text_origin(entries: &[GenerationEvidence]) -> &'static str {
+    let sum =
+        |f: fn(&GenerationEvidence) -> u64| entries.iter().map(f).fold(0u64, u64::saturating_add);
+    let model = sum(|g| g.counts.generated.saturating_add(g.counts.repaired));
+    let backstop = sum(|g| g.counts.backstop);
+    let absent = sum(|g| g.counts.absent);
+    match (model, backstop, absent) {
+        (0, 0, _) => "none",
+        (_, 0, 0) => "generated",
+        (0, _, _) => "backstop",
+        _ => "partial",
+    }
+}
+
+/// A generate step's evidence (spec 080, 3.2): its state, origins and
+/// counts, then one event per item and field and one per notice. The
+/// evidence's value and context digests are never read here (I-1).
+fn generation_attributes(b: &mut SpanBuilder<'_>, g: &GenerationEvidence, at: u64) {
+    use FieldClass::*;
+    let state = match &g.state {
+        GenerationState::Ran => "ran",
+        GenerationState::Skipped { reason } => {
+            // The unresolved source's own detail is not exported.
+            let reason = match reason {
+                GenerationSkipReason::OutcomeNotMatched => "outcome_not_matched",
+                GenerationSkipReason::SourceUnresolved(_) => "source_unresolved",
+            };
+            b.put("rustev.generation.skip_reason", Enum, reason.into());
+            "skipped"
+        }
+    };
+    b.put("rustev.generation.state", Enum, state.into());
+    b.put(
+        "rustev.generation.text_origin",
+        Enum,
+        name_of(&g.text_origin).into(),
+    );
+    b.put("rustev.generation.items", Number, num(g.items.len() as u64));
+    b.put(
+        "rustev.generation.notices",
+        Number,
+        num(g.notices.len() as u64),
+    );
+    let c = &g.counts;
+    for (origin, n) in [
+        ("generated", c.generated),
+        ("repaired", c.repaired),
+        ("backstop", c.backstop),
+        ("absent", c.absent),
+    ] {
+        b.put(&format!("rustev.generation.count.{origin}"), Number, num(n));
+    }
+    for (reason, n) in &c.reasons {
+        b.put(
+            &format!("rustev.generation.count.reason.{}", name_of(reason)),
+            Number,
+            num(*n),
+        );
+    }
+    for item in &g.items {
+        for (name, f) in &item.generated {
+            let (origin, reason) = match &f.origin {
+                FieldOrigin::Generated => ("generated", None),
+                FieldOrigin::Repaired => ("repaired", None),
+                FieldOrigin::Backstop { reason } => ("backstop", Some(reason)),
+                FieldOrigin::Absent { reason } => ("absent", Some(reason)),
+            };
+            let source = match &f.source {
+                TextSource::Fresh => "fresh",
+                TextSource::ServedFromCache { .. } => "served_from_cache",
+            };
+            let mut attrs = vec![
+                ("item", Id, strs(&item.id)),
+                ("field", PlanMetadata, name.as_str().into()),
+                ("origin", Enum, origin.into()),
+                ("source", Enum, source.into()),
+                ("truncated", Enum, f.truncated.into()),
+            ];
+            if let Some(reason) = reason {
+                attrs.push(("reason", Enum, name_of(reason).into()));
+            }
+            if let Some(n) = f.byte_length {
+                attrs.push(("byte_length", Number, num(n)));
+            }
+            b.event(event::TEXT_FIELD, at, attrs);
+        }
+    }
+    for n in &g.notices {
+        b.event(
+            event::NOTICE,
+            at,
+            vec![
+                ("kind", Enum, name_of(&n.kind).into()),
+                ("step", PlanMetadata, n.step.as_str().into()),
+            ],
+        );
     }
 }
 

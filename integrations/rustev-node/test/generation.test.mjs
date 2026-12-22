@@ -5,7 +5,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 const rustev = createRequire(import.meta.url)('../index.js');
@@ -178,9 +179,8 @@ test('row 7: raw.text is the Rust runtime\'s bytes for the same inputs', async (
 });
 
 test('row 8: the sink\'s record carries no generated text', async (t) => {
-  // R-1: the text reaches only the decide result. (A Node engine with
-  // telemetry refuses to prepare a plan whose records are rustev.run/3, so
-  // no generation decision reaches telemetry; see the report on 079.)
+  // R-1: the text reaches only the decide result. The telemetry half is the
+  // next test (spec 080, 3.6).
   const { r, delivered, e } = await decide(t, definition(), async () => record(valid));
   assert.ok(Buffer.from(r.raw.text).toString().includes(CANARY));
   assert.equal(delivered.length, 1);
@@ -188,4 +188,37 @@ test('row 8: the sink\'s record carries no generated text', async (t) => {
   assert.ok(!delivered[0].toString().includes(CANARY));
   assert.ok(!Buffer.from(r.raw.judgment).toString().includes(CANARY));
   assert.ok(!JSON.stringify(e.gauges()).includes(CANARY));
+});
+
+test('row 8, telemetry (080 3.6): a generate step span is exported, with no generated text or digest', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'rustev-node-generation-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, 'trace.jsonl');
+  const telemetry = { exporter: { kind: 'jsonl', path }, acknowledgement: 'exported', requireTelemetry: true,
+    key: { bytes: new Uint8Array(32).fill(7), keyId: 'test' } };
+  const infer = async () => record({ ...valid, why: { text: 'Second CANARY-080 value' }, tags: { list: ['not-in-vocabulary'] } });
+  const { r, delivered } = await decide(t, definition(), infer, { telemetry });
+  const bare = await decide(t, definition(), infer);
+  // Telemetry changes neither the record nor the text.
+  assert.deepEqual(delivered, bare.delivered);
+  assert.deepEqual(r.raw.text, bare.r.raw.text);
+
+  const exported = readFileSync(path, 'utf8');
+  const lines = exported.trim().split('\n').map(JSON.parse);
+  const steps = lines.filter((l) => l.name === 'rustev.step');
+  assert.equal(steps.length, 1);
+  assert.equal(steps[0].attributes['rustev.step.kind'].v, 'generate');
+  assert.equal(steps[0].attributes['rustev.generation.count.generated'].v, 2);
+  const fields = steps[0].events.filter((e) => e.name === 'rustev.text.field');
+  assert.deepEqual(fields.map((e) => [e.attributes.field.v, e.attributes.origin.v]),
+    [['headline', 'generated'], ['tags', 'absent'], ['why', 'generated']]);
+  assert.equal(lines[0].attributes['rustev.text_origin'].v, r.text.text_origin);
+
+  const generated = Object.values(item(r).generated).filter((f) => f.value).map((f) => f.value.text);
+  assert.equal(generated.length, 2);
+  for (const value of generated) assert.ok(!exported.includes(value), value);
+  const digests = r.evidence.core.recorded.generation
+    .flatMap((g) => g.items).flatMap((i) => Object.values(i.generated)).flatMap((f) => f.value_digest ?? []);
+  assert.equal(digests.length, 2);
+  for (const d of digests) assert.ok(!exported.includes(d.replace('sha256:', '')), d);
 });
