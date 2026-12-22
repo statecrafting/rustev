@@ -1273,6 +1273,16 @@ run 40719812627). Only the hanging exporter needs the deadline to expire;
 the failing and panicking cases now run under 10,000 ms, which they never
 approach, and the test asserts the class it names.
 
+**2026-12-22, a defect against 3.8.6 (#652; no claim of this spec
+changes).** `TeeSink` did not implement the core seam's `run_schema`, which
+spec 020 added, so it answered the default, `rustev.run/1`: attaching
+telemetry to a primary sink that selected `rustev.run/2` changed the record
+the primary received and dropped its `remote_evidence`. `TeeSink` now
+forwards the primary's selection. The projection already reads
+`rustev.run/2`. The sink test
+`a_tee_forwards_the_primary_sinks_selected_run_schema` compares the version
+the primary receives with and without the tee.
+
 ## Decisions at approval
 
 Each open point of #70 and of the work order, with the answer this spec
