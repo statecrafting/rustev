@@ -36,8 +36,8 @@
       }
     ],
     "specId": "025-wire-witness-replay-input",
-    "specStatus": "draft"
+    "specStatus": "retired"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "10fe2407153569084f2a1fe23107f4e0e4d4133e30decbae34a386d3d081527c"
+  "shardHash": "a29e393e793eaa8970e8a8e37effb3adbdda0805e6432f578d20dbfcb5e16803"
 }

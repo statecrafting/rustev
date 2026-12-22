@@ -45,8 +45,9 @@
         }
       }
     ],
+    "retirementRationale": "Retired by the owner on 2026-12-22 (A-100): no consumer, issue or spec waits on it, no authorized capture corpus was found, and its text predates later specs. Never ratified or built. A named consumer reopens it, in a new spec.",
     "sectionDigests": {
-      "025-wire-witness-exchanges-as-remote-exchange-and-replay-evidence-deferred": "1e67b5117dc80d9cf36e19f035cfff4be66c7063597a7026f31afa9e2ffb3709",
+      "025-wire-witness-exchanges-as-remote-exchange-and-replay-evidence-retired": "bb50db0b8f86d016a59ec5d2c2b786ce7b3e3b3dc950f92feea4de1e6a376c4c",
       "1-purpose": "42fe89db463b55435161956ca49d2810fd6eaa48112df93a26829f43b76ce62c",
       "2-territory": "a95ef004e21f594fce65500474437bd37b70dc2a1b148d51419462cb3383a92f",
       "3-1-inputs": "56d2f69298b6dbff19b50d8986c79a5435f0d3abf666df0dc9d2b795a74890e7",
@@ -60,7 +61,7 @@
       "6-open-questions": "d013621da89971a9d852928af0afe4b8b5afb62f650c22ce21b84201a73d015e"
     },
     "sectionHeadings": [
-      "025: Wire-witness exchanges as remote-exchange and replay evidence (deferred)",
+      "025: Wire-witness exchanges as remote-exchange and replay evidence (retired)",
       "1. Purpose",
       "2. Territory",
       "3. Behavior (to be made concrete)",
@@ -74,10 +75,10 @@
       "6. Open questions"
     ],
     "specPath": "specs/025-wire-witness-replay-input/spec.md",
-    "status": "draft",
-    "summary": "Reserves backlog item RUSTEV-013: how a redacted, attempt-bound `wire-witness.exchange/1` record, captured by an independent witness and admitted by its host, may corroborate a Rustev `rustev.remote-exchange/1` record and supply retained response bytes for spec 009's offline mapping check, while preserving requested versus served identity, explicit unknowns, the stricter retention, privacy and cost provenance, and host-owned authorization. Captured traffic that no Rustev attempt produced is never a Rustev decision or replay case. Draft and deferred: depends on wire-witness's exchange record being implemented and on a Rustev remote backend that a witness can observe.\n",
-    "title": "Wire-witness exchanges as remote-exchange and replay evidence (deferred)"
+    "status": "retired",
+    "summary": "Retired by the owner on 2026-12-22 (A-100), never ratified or built; a named consumer reopens it. It reserved backlog item RUSTEV-013: how a redacted, attempt-bound `wire-witness.exchange/1` record, captured by an independent witness and admitted by its host, may corroborate a Rustev `rustev.remote-exchange/1` record and supply retained response bytes for spec 009's offline mapping check, while preserving requested versus served identity, explicit unknowns, the stricter retention, privacy and cost provenance, and host-owned authorization. Captured traffic that no Rustev attempt produced is never a Rustev decision or replay case. It was deferred on wire-witness's exchange record being implemented and on a Rustev remote backend that a witness can observe.\n",
+    "title": "Wire-witness exchanges as remote-exchange and replay evidence (retired)"
   },
-  "shardHash": "10fe2407153569084f2a1fe23107f4e0e4d4133e30decbae34a386d3d081527c",
+  "shardHash": "a29e393e793eaa8970e8a8e37effb3adbdda0805e6432f578d20dbfcb5e16803",
   "specVersion": "1.11.0"
 }

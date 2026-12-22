@@ -229,8 +229,9 @@ authoritative. Reconciled on 2026-10-16 (RUSTEV-004).
 ### RUSTEV-013: Admit wire-witness exchanges as replay-corpus input
 
 - Type: integration enhancement.
-- State: deferred; reserved by draft spec `025` (deferred). #76 lists it
-  as later, not as a child issue.
+- State: retired on 2026-12-22 (A-100) with draft spec `025`; a named
+  consumer reopens it, in a new spec. #76 lists it as later, not as a child
+  issue.
 - Depends on: wire-witness exchange normalization and Rustev semantic backend
   availability.
 - Task: define how redacted, attempt-bound wire-witness exchange records map to
