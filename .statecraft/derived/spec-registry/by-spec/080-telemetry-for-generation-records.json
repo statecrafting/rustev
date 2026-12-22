@@ -21,6 +21,14 @@
       },
       {
         "nature": "additive",
+        "spec": "002-decision-contract-and-pure-core",
+        "unit": {
+          "kind": "directory",
+          "path": "crates/rustev-contract/"
+        }
+      },
+      {
+        "nature": "additive",
         "spec": "027-node-and-wasm-bindings",
         "unit": {
           "kind": "directory",
@@ -76,23 +84,25 @@
       }
     ],
     "sectionDigests": {
-      "080-telemetry-for-generation-run-records-amends-028": "9a5514c83c7e8e523a5b9dc209b261332ae014e0ebb1a4f6a68220eed0e7d656",
+      "080-telemetry-for-generation-run-records-amends-028": "3c948ab87ad2f6583fe594b4ecc1da41ead09e9f5f7bd16ab7615475dda32faf",
       "1-purpose": "81417bc05a0cd340951b5fcdc0b44d257dfd6da9a34efd3191cf8ac2a80f269d",
       "2-1-binding-principles": "ca666b30799fda25bd42b82a9acdc6cd1ec120f2dff338e4466f2a24fc9dcdff",
-      "2-territory": "a542895087ca3afd48129bf614b98ba881e137a480aadbaf98f173e26fc15f01",
+      "2-territory": "0da4a26e6102fe766882c7bb8e36124119ed039f5c2437c38cc5a1baf74af248",
       "3-1-accepted-record-versions": "81d935e2c40ad291d79fc0da9cf23a34af20ae8b2867e27be793eaef3227dded",
-      "3-2-the-generate-step-kind": "1312d00848167b1524156da32d15a2f99c214cdba5608a73f018c7d95b197b17",
+      "3-2-the-generate-step-kind": "58c9820360cdab9f4e4fb86cb607fb37ee4cb17ecdbaf5c8c15021d5f10598ad",
       "3-3-other-step-kinds": "22692b483cc060f2fba60d81c2ea3256efec55319203cc21c20dfb9967b096f3",
       "3-4-what-is-never-exported": "18e6bf3b18ea95b037c36d018d3e65ce9898207f4f0a9e547add95854fc9f04d",
       "3-5-golden": "5d0ebbb242313ef8145332194cff2e6ee692870a3e71192cc0ebf619cfabbf47",
       "3-6-node-079-row-8-telemetry-half": "7742e5bad3876017d46912c1557bb3713f7462f8d93d9b27bf6c0e50252633a3",
-      "3-7-compatibility-and-release": "acd51b027d3b4497977810406d8cf9a95a4406505ab24cbb91a7ece8b1fa23fe",
-      "3-behavior": "5efe68aa72670dcbe40de0dfebc9555fcc635778dd98cebe8233dca26e541b42",
-      "4-out-of-scope": "b035e141aace84c82e7f51587b27b06c5cf9b4ef12ea9a28dc349f34a8d301e3",
-      "5-observable-negative-cases": "8f04702c55a0dcc3683b24247b4099dbfbb22708e52dfea1af7bc533656e7911",
+      "3-7-compatibility-and-release": "2dcd6c74de19e56e92aa2a47fc7a8b2d6a0501e912309635693ed34182e53773",
+      "3-8-the-field-catalogue": "9c338766d965a1b7f0515adf69005e0b482c36253068c269235ced1a6f25cd55",
+      "3-behavior": "a100a65edf68a2c35cbb4f0f34916a12999fa7642bc3e0bd55eede5b0c395030",
+      "4-out-of-scope": "2a9c1f1b2f2967892ffede8fe018854cbc56da4e0c7dde2548eb9f9da1475b51",
+      "5-observable-negative-cases": "e0f72b6cba9a1bf47c41241bc2b91d3aadd6d53a25bde5c457230a2bc7972a3e",
       "acceptance": "a4d6a6ad7399d0fa72b8e3e859fdd988279689116e4652588385c1a56b98f14d",
-      "decisions-at-ratification": "997c52fb9661b716c93097538e00031bbbab35e4ee9186f3b6421be955d2757e",
-      "increments": "676ff5dd39be18cc75d07e02bf9c8b50d05a5f335e231a08b75903018168bb9f",
+      "amendments": "4a37a223e2cc79e4d057cbe9a961a5f33a9e19bdf508aea980ec464ae9846100",
+      "decisions-at-ratification": "6fd012ac2602aa2b9d510ecce2fe2cf54b7d3727f4d07aa71884b8881d5b7ffb",
+      "increments": "d16cd1344ff9b911547b17f8d822332c5ef6e5f8b8d76a352d26f1959b7f3e50",
       "verification": "bb8cd2559a63f6ccee179c658dddcc643aa181dda7e2201333bf69b6a4330180"
     },
     "sectionHeadings": [
@@ -108,18 +118,20 @@
       "3.5 Golden",
       "3.6 Node: 079 row 8, telemetry half",
       "3.7 Compatibility and release",
+      "3.8 The field catalogue",
       "4. Out of scope",
       "5. Observable negative cases",
       "Increments",
       "Acceptance",
       "Verification",
-      "Decisions at ratification"
+      "Decisions at ratification",
+      "Amendments"
     ],
     "specPath": "specs/080-telemetry-for-generation-records/spec.md",
     "status": "approved",
-    "summary": "Ratified by the owner on 2026-12-22 (A-98), for issue #649. The OpenTelemetry sink (spec 028) keeps the core seam's default and accepts only `rustev.run/1`, so the runtime refuses to prepare any `rustev.plan/3` plan (every plan compiled from a `rustev.definition/2`, which includes every plan with a generate step) for a host that attached telemetry: `sink_version_unsupported`. A Node engine with telemetry therefore cannot run generation plans. This spec lets the sink accept `rustev.run/2` and `rustev.run/3`, and projects the `generate` step kind that 028 3.5.6 reserved for #76 child B5 (#63): a step span with the generation evidence's state, text origin, counts and per-field origins, and never a generated value or a digest of one. Other reserved step kinds stay `projection_unknown`, as 028 already states. It carries spec 079 section 5 row 8's telemetry half as acceptance. No document, schema or record byte changes.\n",
+    "summary": "Ratified by the owner on 2026-12-22 (A-98), for issue #649. The OpenTelemetry sink (spec 028) keeps the core seam's default and accepts only `rustev.run/1`, so the runtime refuses to prepare any `rustev.plan/3` plan (every plan compiled from a `rustev.definition/2`, which includes every plan with a generate step) for a host that attached telemetry: `sink_version_unsupported`. A Node engine with telemetry therefore cannot run generation plans. This spec lets the sink accept `rustev.run/2` and `rustev.run/3`, and projects the `generate` step kind that 028 3.5.6 reserved for #76 child B5 (#63): a step span with the generation evidence's state, text origin, counts and per-field origins, and never a generated value or a digest of one. Other reserved step kinds stay `projection_unknown`, as 028 already states. It carries spec 079 section 5 row 8's telemetry half as acceptance. No document, schema or record byte changes; the contract's closed field catalogue gains the names this spec exports (amended 2026-12-22, A-99).\n",
     "title": "Telemetry for generation run records (amends 028)"
   },
-  "shardHash": "c8613b51f4ae260ac3589cf5a70eb573d897e72bcf338d9a8c1c8b3220211178",
+  "shardHash": "f0eac329733591f261553f19bee840ae82fb64577a0dfbb3821ae9e885e61f1e",
   "specVersion": "1.11.0"
 }

@@ -33,7 +33,9 @@ pub mod event {
     pub const TRANSITION: &str = "rustev.transition";
     pub const EXCLUDED: &str = "rustev.excluded";
     pub const POSITION: &str = "rustev.position";
-    pub const ALL: [&str; 5] = [INPUT, NOTICE, TRANSITION, EXCLUDED, POSITION];
+    /// One per item and field of a generate step (spec 080, 3.2).
+    pub const TEXT_FIELD: &str = "rustev.text.field";
+    pub const ALL: [&str; 6] = [INPUT, NOTICE, TRANSITION, EXCLUDED, POSITION, TEXT_FIELD];
 }
 
 /// The fixed fields (3.4.4): always `allow`, never overridable.
@@ -201,17 +203,32 @@ pub const CATALOGUE: &[CatalogueField] = &[
         content: true,
     },
     f("rustev.generation.context_digest", CD),
+    f("rustev.generation.count.absent", N),
+    f("rustev.generation.count.backstop", N),
+    f("rustev.generation.count.generated", N),
+    f("rustev.generation.count.reason.backend_unavailable", N),
+    f("rustev.generation.count.reason.budget_exhausted", N),
+    f("rustev.generation.count.reason.deadline", N),
+    f("rustev.generation.count.reason.invalid_output", N),
+    f("rustev.generation.count.reason.not_attempted", N),
+    f("rustev.generation.count.reason.retries_exhausted", N),
+    f("rustev.generation.count.reason.screen_blocked", N),
+    f("rustev.generation.count.reason.screen_unavailable", N),
+    f("rustev.generation.count.repaired", N),
     f("rustev.generation.counts", N),
     f("rustev.generation.derivation", E),
     f("rustev.generation.field", PM),
     f("rustev.generation.helpers_version", PM),
     f("rustev.generation.item", ID),
+    f("rustev.generation.items", N),
     f("rustev.generation.max_items", N),
     f("rustev.generation.notice", E),
+    f("rustev.generation.notices", N),
     f("rustev.generation.origin", E),
     f("rustev.generation.original_decision_id", ID),
     f("rustev.generation.projection", PM),
     f("rustev.generation.reason", E),
+    f("rustev.generation.skip_reason", E),
     f("rustev.generation.source", E),
     f("rustev.generation.state", E),
     f("rustev.generation.step", PM),
@@ -238,6 +255,7 @@ pub const CATALOGUE: &[CatalogueField] = &[
     f("rustev.lineage.steps", PM),
     f("rustev.notice.kind", E),
     f("rustev.notice.reason", PM),
+    f("rustev.notice.step", PM),
     f("rustev.notice.subject", PM),
     fixed_field(fixed::SCHEMA_VERSION),
     f("rustev.outcome", E),
@@ -303,6 +321,14 @@ pub const CATALOGUE: &[CatalogueField] = &[
     f("rustev.step.value_kind", E),
     f("rustev.telemetry.lost.reason", E),
     f("rustev.termination", E),
+    f("rustev.text.field.byte_length", N),
+    f("rustev.text.field.field", PM),
+    f("rustev.text.field.item", ID),
+    f("rustev.text.field.origin", E),
+    f("rustev.text.field.reason", E),
+    f("rustev.text.field.source", E),
+    f("rustev.text.field.truncated", E),
+    f("rustev.text_origin", E),
     f("rustev.time_anchor", E),
     f("rustev.timing", E),
     f("rustev.timing.deadline_expired", E),
