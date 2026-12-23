@@ -220,11 +220,11 @@
       }
     ],
     "sectionDigests": {
-      "035-untrusted-text-screening-seam-amends-002-003-and-009": "9471bcce476d86a435566e3818237cfe9759787f62b2eeec3735e1ab22f8469b",
+      "035-untrusted-text-screening-seam-amends-002-003-and-009": "3bed155127793dff5c11ae57990b0c1470abc4fb1dc1600aa01b0d780a2ce88a",
       "1-purpose": "b55f92ecbb9ed3b5a29fc31d21c08319053a3ec820d01a5108e68659cb82860a",
       "2-1-binding-principles-of-76": "9826edf89a9ccf289c81a45ebc975bf82443f7a8f9cffda17a2942c3403efc7d",
       "2-territory": "32c0fe06608ad4ee2076ea56e8dbd695594a4e0b7e1b7c7a633748dad4e76d21",
-      "3-1-terms": "c1204da48c3c6cd260c7960d2736b1bb1d3dfe3b2a08977d31d25132a5d32366",
+      "3-1-terms": "837c3484b0b12931a25df12725e3d9298288d9ebf540d4b387e91c676f76002a",
       "3-10-isolation-and-batching": "23273fb56418a8a0674777a8ac0db98a0427d79b00394a259ab3b3f49955bbe5",
       "3-11-verdict-cache": "21f2386c667c4a85623fc159b89c00dcc40f1f203dece19a7a6e5fe73c058eed",
       "3-12-text-units-and-budgets": "9d2a71a8b4cb74bf901ec5b0e90d80a98474080821a5d25e962f122101687ee9",
@@ -237,18 +237,18 @@
       "3-2-the-screen-profile-descriptor": "56663239ffd7bbf8bd1ccd7ab6e7a6beffcc11f5f4e2e6cc76b8ea1a14212963",
       "3-3-the-screen-output-and-required-kind": "3c9c7321f7ac810e6093ef1c6e563fb2e7dcb9316765907e4962bde66bbfdbf7",
       "3-4-screening-declarations": "f1cd65497b44fe7034d975402bfa4fe7035ed31853578d7db36e48509827aa31",
-      "3-5-compilation": "33e21e08c3c66696642a6fa38151b2a21d47b71bfd75375f4cb4c17c25c787fc",
+      "3-5-compilation": "f503275ae581da229ea607d9d8c184a133fc3acaebff04c57f8d59b487ceafea",
       "3-6-verdicts-and-consequences": "7e43dfdd829c59157cc9f8833f7a63504e5512b322f5c1b8517e364863e3462b",
       "3-7-screening-refusals": "228d082242a43ba06aa96eca1862597fcd8a238c287de8c62f38b18b36d9b7cf",
       "3-8-withheld-values-in-projections": "01b061de0d0f601f53868375774fa0720efa022609ef525cd14d529667969c58",
       "3-9-unavailability": "f1bc12534ec786a813a26da865107f512d6b29d955c4bffcd020bba9e3297012",
-      "3-behavior": "cd057676713c54947a1c5e829c4e3614d34691d13869a7ff1d88083f08f27f51",
+      "3-behavior": "2f50479d10e2996438a6fb6b13d8ba913edf1268b7d441e19fd3241054093d65",
       "4-out-of-scope": "83a33971511dd7a9d6bd9a1def89df007fd8f86837407a724194352f729cff8b",
       "5-observable-negative-cases": "da2ac2ba728223a2e07ea5808bb6a942b86f7612d1b8f9c4e8fbf0f905b4c4ad",
       "acceptance": "f47b9c395480eea127c60bdafe4d220c8c2984c10dbd6c09c72a9a9683cad19c",
       "decisions-at-approval": "d4258072b38094ef047ded0a4a4398fd64c5a67d35ba2b20a0c9fd5717b2831e",
       "facts-relied-on": "f770d42ca292aed0dc2a8ecbf6a20b99e87743e3733d235d13523958a11cd661",
-      "implementation-record": "7fee881a5fe8d5ca9a36632bf7e2081bd900d8f64557cf19ec11abc4e437ebd7",
+      "implementation-record": "54e89f5768fbec78b6e49e6e57cc96095a41ee88e5ba6f439c085dd7fb826aae",
       "verification": "e08afabd330ca9d4edbc457d3776b784e85bd090a566aa8c31cd081e647c33e9"
     },
     "sectionHeadings": [
@@ -288,6 +288,6 @@
     "summary": "An amendment of approved specs 002, 003 and 009, for #76 child B7 (#65). A definition may declare a `screening` block that names untrusted text fields (caller text, third-party text, list item text), the screener backend that judges each one, a consequence on block (`refuse`, `drop_field`, `drop_text`, `drop_item`) and a consequence when the screener is unavailable (`fail_closed`, `skip_generation`, `fail_open`). The block compiles down to ordinary `proposition` steps, one text value per request, plus consequence rules evaluated before the selection policy; a screener is an ordinary backend that declares a `screen` profile (categories, maximum text bytes, text unit size) and uses the general per-capability `isolation: per_item` member this spec introduces. In a definition that declares screening, the compiler refuses a model step that reads unscreened untrusted text. A blocked value under `refuse` yields spec 033's `refused` outcome with its computed addressing. Adds a `screen_unavailable` unresolved reason, an explicit withheld marker in projections, per-value screening evidence with digests only, text-unit budgets, verdict caching through spec 017's cache, the reserved `rustev.screening` metric of spec 028, a per-item isolation rule for spec 009 remote adapters, and the mapping constraints for spec 030's reserved Bedrock screening values. New members go into the shared #76 track versions (`rustev.definition/2`, `rustev.plan/3`, `rustev.evidence/2`, `rustev.judgment/2`, `rustev.run/3`); definitions, descriptors and plans that use no #76 construct keep byte-identical identities. Approved (A-32); implementation is complete.\n",
     "title": "Untrusted-text screening seam (amends 002, 003 and 009)"
   },
-  "shardHash": "42769acb472301212ecece88e99d983cab8f6c94a280fd5514c46215ad5d3eed",
+  "shardHash": "9d476ed9a55f9c5507a23f7d4343c578e3beaaad358124208571b2d0018ad7ac",
   "specVersion": "1.11.0"
 }

@@ -7,6 +7,7 @@ use rustev_contract::descriptor::ScreenScope;
 use rustev_contract::screening::{
     OnBlock, OnUnavailable, PlanScreening, ScreenerBinding, ScreeningItemId, ScreeningStep,
 };
+use rustev_contract::source::SourceDescriptor;
 
 pub(crate) struct Field {
     pub step: String,
@@ -280,6 +281,9 @@ fn copies(a: &OpArgs) -> Vec<(String, Option<String>)> {
     }
 }
 
+/// Marks the keys of a map in a text path. No screening entry can name them.
+const MAP_KEYS: &str = "/{key}";
+
 fn text_paths(ty: &TypeDecl, prefix: &str, out: &mut BTreeSet<String>) {
     match ty {
         TypeDecl::Text { .. } => {
@@ -292,7 +296,11 @@ fn text_paths(ty: &TypeDecl, prefix: &str, out: &mut BTreeSet<String>) {
         }
         TypeDecl::List { item, .. } => text_paths(item, &format!("{prefix}[]"), out),
         TypeDecl::Nullable { ty } => text_paths(ty, prefix, out),
-        TypeDecl::Map { value, .. } => text_paths(value, &format!("{prefix}/*"), out),
+        TypeDecl::Map { value, .. } => {
+            // A key is text that no declaration bounds to a known set.
+            out.insert(format!("{prefix}{MAP_KEYS}"));
+            text_paths(value, &format!("{prefix}/*"), out);
+        }
         _ => {}
     }
 }
@@ -336,6 +344,7 @@ fn carried(
             return;
         }
         if let Some(a) = decoded.get(id) {
+            let mut copied = BTreeSet::new();
             for (source, field) in copies(a) {
                 carried(
                     def,
@@ -343,9 +352,15 @@ fn carried(
                     &source,
                     field.as_deref().or(path).or(select),
                     visiting,
-                    out,
+                    &mut copied,
                 );
             }
+            // A join matches map keys against its left ids and copies only
+            // the left id, so the map's own keys never appear.
+            if matches!(a, OpArgs::JoinKeyed(_)) {
+                copied.retain(|p| !p.ends_with(MAP_KEYS));
+            }
+            out.append(&mut copied);
         } else if let Some(s) = def.steps.iter().find(|s| s.id == id) {
             let source = match &s.body {
                 StepBody::Corroborate(c) => Some(&c.claim),
@@ -357,6 +372,20 @@ fn carried(
                         carried(def, decoded, from, None, visiting, out);
                     }
                     Some(&s.from)
+                }
+                StepBody::Acquire(_) | StepBody::Widen(_) => {
+                    // Only `items` holds text a source supplied; `coverage`
+                    // resolves the field's provenance from the source.
+                    if path.is_none_or(|p| p.split('/').next() == Some("items")) {
+                        let field = path
+                            .and_then(|p| p.split_once('/'))
+                            .map(|(_, p)| p)
+                            .or(select)
+                            .and_then(|p| p.rsplit('/').next())
+                            .filter(|f| *f != "item");
+                        out.insert(format!("step:{id}/items[]/{}", field.unwrap_or("*")));
+                    }
+                    None
                 }
                 _ => None,
             };
@@ -388,6 +417,44 @@ fn rank_text(
         add(list);
     }
     out
+}
+
+/// Whether a source of an acquisition step supplies untrusted text in `field`
+/// of its items (`*`: in any field).
+fn acquired_untrusted(
+    def: &Definition,
+    sources: &[SourceDescriptor],
+    id: &str,
+    field: &str,
+) -> bool {
+    let supplies = |source: &str, operation: &str, wanted: &dyn Fn(&str) -> bool| {
+        sources
+            .iter()
+            .filter(|s| s.name == source)
+            .flat_map(|s| s.operations.iter().flatten())
+            .filter(|o| o.name == operation)
+            .flat_map(|o| &o.item)
+            .any(|f| {
+                let mut text = BTreeSet::new();
+                text_paths(&f.ty, "", &mut text);
+                !text.is_empty()
+                    && f.provenance != ProvenanceClass::SystemOfRecord
+                    && wanted(&f.name)
+            })
+    };
+    match def.steps.iter().find(|s| s.id == id).map(|s| &s.body) {
+        Some(StepBody::Acquire(a)) => {
+            supplies(&a.source, &a.operation, &|n| field == "*" || n == field)
+        }
+        Some(StepBody::Widen(w)) => w.sources.iter().any(|s| {
+            supplies(&s.source, &s.operation, &|n| {
+                s.map
+                    .iter()
+                    .any(|(to, from)| from == n && (field == "*" || to == field))
+            })
+        }),
+        _ => false,
+    }
 }
 
 fn model_text(
@@ -516,6 +583,7 @@ pub(super) fn coverage(
     def: &Definition,
     fields: &[Field],
     decoded: &BTreeMap<String, OpArgs>,
+    sources: &[SourceDescriptor],
 ) -> Result<(), Refusal> {
     for s in &def.steps {
         let text = match &s.body {
@@ -526,6 +594,20 @@ pub(super) fn coverage(
             _ => continue,
         };
         for field in text {
+            if let Some((id, f)) = field
+                .strip_prefix("step:")
+                .and_then(|r| r.split_once("/items[]/"))
+            {
+                // No screening entry can name an acquired field.
+                if acquired_untrusted(def, sources, id, f) {
+                    return refuse(
+                        Category::UnscreenedText,
+                        format!("step:{}", s.id),
+                        format!("unscreened text {field}"),
+                    );
+                }
+                continue;
+            }
             let name = field
                 .trim_start_matches("input:")
                 .split('/')

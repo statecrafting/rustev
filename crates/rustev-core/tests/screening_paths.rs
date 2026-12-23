@@ -602,11 +602,9 @@ fn matrix() {
             // Text a model extracted from input that passed screening is
             // model-derived; this check does not cover it.
             let accepted = s.name == "accepted extracted text";
-            // Not input text values, so spec 035 3.1 does not name them.
-            if s.name.contains("map keys") || s.name.contains("acquire") || s.name == "widen" {
-                continue;
-            }
-            let untrusted = ["no entry", "uncovered"].iter().any(|n| s.name.contains(n));
+            let untrusted = ["no entry", "uncovered", "acquire", "widen"]
+                .iter()
+                .any(|n| s.name.contains(n));
             if (untrusted && row.contains("| compiles"))
                 || (!accepted && row.contains("HOLDS"))
                 || row.contains("driver:")
