@@ -47,10 +47,10 @@
       }
     ],
     "sectionDigests": {
-      "081-telemetry-for-the-remaining-step-kinds-amends-028-and-080": "c310112520c957a32ba417e8d9d6335d0ba046458a45f1d3d4c418dd79b983d5",
+      "081-telemetry-for-the-remaining-step-kinds-amends-028-and-080": "ed0f5ac18bc9d78d3ec31fb7d1b163f220557c7165c813d9e238a901112c7ef7",
       "1-purpose": "e75da5442b1d014a84f1ff1318d7eb0948ff07b5a8d2f0af3f249ed7654389f6",
       "2-1-binding-principles": "76e8b49fecfafdd10e706b59f0c26fb62e6735c231a0f428c4db2ece249123eb",
-      "2-territory": "7346b8635d0c4626ce5dd6e4709783a524e47f1daf1fec79bb17fa9d9aa55a2c",
+      "2-territory": "c2a1145077bec927aff286642129e8cd988faac44489c6096706f75cd4ad23d7",
       "3-1-rules-for-every-kind": "c3b405f1db78923d92ddbcf2644cde9e6df24e5e04c7989c79985cf68c33cac4",
       "3-10-goldens-and-node": "bbd135aed969d329f954b78d6cf6368f1780dd1f0bec36b54e5bc6e69f423f9e",
       "3-11-compatibility-and-release": "09d4321bf458ca6373dfece96b88594348ab8a38e38088d574b1da19db58bc37",
@@ -99,6 +99,6 @@
     "summary": "Draft. After spec 080 a host with telemetry can prepare every plan 3, but the OpenTelemetry projection still refuses, as one counted `projection_unknown` loss per decision, any plan that holds an `acquire`, `widen`, `extract`, `accept_model_derived`, `rank`, `select` or `corroborate` step, and any plan that screens inputs (its lowered screening steps are not in the authored definition). Such a host gets no trace, and with `require_telemetry` its deliveries fail. This spec gives each of those kinds a step span built from the evidence the record already holds: states, outcomes, counts, origins and reasons, never a value, a value digest, a candidate id or a score. No document, schema or record byte changes; the field catalogue gains names. The judgment outcomes `needs_input` and `unresolved_action` stay refused.\n",
     "title": "Telemetry for the remaining step kinds (amends 028 and 080)"
   },
-  "shardHash": "9a5e52b692e33b3ed9746430dc9f903eda249faaec84d35cac7ea37e38f037fe",
+  "shardHash": "71294220230edbbee423522229c38a874fe06ec72e795d570eb7c128149b2156",
   "specVersion": "1.11.0"
 }

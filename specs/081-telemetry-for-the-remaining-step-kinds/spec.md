@@ -81,7 +81,7 @@ these directories would refuse every other change to them):
 - `integrations/rustev-otel/` (028, amending): the projection, its goldens
   and tests.
 - `crates/rustev-contract/` (002, additive): the field catalogue names of 3.9,
-  two event names and one span name.
+  four event names and one span name.
 - `integrations/rustev-node/` (027, additive): the Node test of 3.10.
 - `Makefile` and `scripts/acceptance/` (001, additive): 081 joins
   `make verify` and the `runtime-evidence` acceptance group at completion.
