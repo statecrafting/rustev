@@ -144,8 +144,11 @@ Each refusal of a `refused` outcome is one root span event
 | `remediation` | plan-metadata | the code, or `none` |
 | `transient` | enum | `action.transient` |
 
-`rustev.outcome.refusals` (number) on the root span is the count. 028's limit
-of 128 events per span applies.
+`rustev.outcome.refusals` (number) on the root span is the number of refusals
+the judgment holds, never the number of events exported. 028's limit of 128
+events per span applies to the root span's events together, and the
+excess is counted in the existing `rustev.events_cut`, so a reader can tell
+that refusal events are missing.
 
 ### 3.4 The needs-input outcome
 
@@ -215,6 +218,7 @@ suggestion to a host about how to answer its caller (033 3.10).
 | A remediation parameter that is an `input:` reference to a canary | The canary is in no line, log record or metric, under an all-`allow` policy. |
 | An override with a reason | `override` is `declared`; the reason is in no line. |
 | A `refused` outcome, root sampling `never`, `always_sample_on: refusal` | The trace is exported. |
+| A `refused` outcome with 130 refusals | `rustev.outcome.refusals` is 130; the root span holds at most 128 events. |
 | A redaction policy that names `rustev.outcome.continuation` | The policy is refused: not a catalogue field. |
 | A record that projects today and is not `refused` | Span lines byte-identical to today's goldens. |
 
