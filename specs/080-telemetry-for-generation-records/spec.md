@@ -17,13 +17,18 @@ summary: >
   per-field origins, and never a generated value or a digest of one. Other
   reserved step kinds stay `projection_unknown`, as 028 already states. It
   carries spec 079 section 5 row 8's telemetry half as acceptance. No
-  document, schema or record byte changes.
+  document, schema or record byte changes; the contract's closed field
+  catalogue gains the names this spec exports (amended 2026-12-22, A-99).
 amends:
   - "028-opentelemetry-evidence-sink"
 extends:
   # `OtelSink`'s accepted run versions, the `generate` projection, its golden
   # and tests (3.1 to 3.5).
   - { spec: "028-opentelemetry-evidence-sink", unit: { kind: directory, path: "integrations/rustev-otel/" }, nature: amending }
+  # The names of 3.8 in the field catalogue, and the `rustev.text.field`
+  # event name. Purely additive: no existing entry, document, identity or
+  # byte changes.
+  - { spec: "002-decision-contract-and-pure-core", unit: { kind: directory, path: "crates/rustev-contract/" }, nature: additive }
   # The Node test of 3.6.
   - { spec: "027-node-and-wasm-bindings", unit: { kind: directory, path: "integrations/rustev-node/" }, nature: additive }
   # Adds 080 to `make verify` and a CI acceptance group at completion.
@@ -54,7 +59,9 @@ obligations:
 # 080: Telemetry for generation run records (amends 028)
 
 Approved: ratified by the owner on 2026-12-22 (A-98), accepting every
-recommendation the draft wrote; implementation is pending. The approved text of 028 is not edited; this spec records
+recommendation the draft wrote, and amended on the owner's decision of the
+same day (A-99): the field catalogue gains this spec's names (3.8), which
+the ratified text wrongly left out. Implementation is pending. The approved text of 028 is not edited; this spec records
 what it changes in it, as 028 3.5.6 foresees ("each of those specs adds its
 rows to this table").
 
@@ -82,15 +89,19 @@ The `extends` edges:
   accept the run versions of 3.1; the projection's `generate` step kind,
   attributes and events (3.2); the golden span tree for a generation
   record (3.5).
+- `crates/rustev-contract/` (002, additive): the field catalogue
+  (`trace_fields`, spec 028 3.1) gains the names of 3.8 and the
+  event name `rustev.text.field`.
 - `integrations/rustev-node/` (027, additive): the Node test of 3.6.
 - `Makefile` and `scripts/acceptance/` (001, additive): 080 joins
   `make verify` and CI's acceptance group at completion.
 
-Unchanged: `rustev-contract` (every document, schema and the
-`rustev.trace/1` span line), `rustev-core`, `rustev-runtime`, the
-redaction policy document and its field catalogue's classes, the CLI
-(`rustev trace tail` reads span lines and needs nothing new), the
-WebAssembly package, and every existing golden.
+Unchanged: every document, schema and identity of `rustev-contract`, the
+`rustev.trace/1` span line, the redaction policy document, every existing
+catalogue entry and its class, `rustev-core`, `rustev-runtime`, the CLI's
+code (`rustev trace tail` decides what to show from the catalogue, so it
+shows the new names once they are in it), the WebAssembly package, and
+every existing golden.
 
 ### 2.1 Binding principles
 
@@ -124,9 +135,13 @@ WebAssembly package, and every existing golden.
 For each `rustev.evidence/2` `generation` entry, the projection's step
 span for that step (the span that already holds the step's requests and
 attempts) has `rustev.step.kind` `generate` and the attributes below. The
-root gains `rustev.text_origin`, reserved by 028 3.5.4, set from the
-`text_origin` of the generation entries: the one value when all agree,
-else `partial`.
+root gains `rustev.text_origin` (enum), reserved by 028 3.5.4: the
+decision's origin, computed from the summed `counts` of every generation
+entry by the contract's own rule for a text result (spec 037 3.10): `none`
+when no field holds a value, `generated` when none is a backstop or absent,
+`backstop` when none is generated or repaired, else `partial`. It therefore
+equals the `text_origin` of the same decision's text result. A record
+without generation entries has no such attribute.
 
 | Attribute | Class | Source |
 |---|---|---|
@@ -205,13 +220,55 @@ unchanged.
 2. `rustev-otel` and the npm package change behavior additively; spec
    021 3.2 puts a consumer-contract addition in a minor version before
    1.0. Ratification opens no release cycle.
+3. `rustev-contract` changes additively, except that the public constant
+   `trace_fields::event::ALL` grows from five names to six, and so changes
+   its array type. A consumer that wrote the length into its own code
+   recompiles with the new one.
+
+### 3.8 The field catalogue
+
+Spec 028 3.1 makes the catalogue the closed table of exportable names: a
+policy that names a field outside it is refused (028 3.4.2), and
+`rustev trace tail` withholds an attribute or event outside it (028
+3.11.3). The names this spec exports are therefore catalogue entries, each
+with the class its table in 3.2 states:
+
+1. `rustev.generation.skip_reason` (enum); `rustev.generation.items`,
+   `rustev.generation.notices`, `rustev.generation.count.generated`,
+   `.repaired`, `.backstop` and `.absent` (number); and
+   `rustev.generation.count.reason.<reason>` (number), one entry per reason
+   of the contract's `TextReason` (`screen_blocked`, `screen_unavailable`,
+   `deadline`, `retries_exhausted`, `invalid_output`, `backend_unavailable`,
+   `budget_exhausted`, `not_attempted`), never a template: the reasons are a
+   closed set. `rustev.generation.state` and `rustev.generation.text_origin`
+   are already entries (spec 037).
+2. The event `rustev.text.field` and its attributes, catalogued as 028
+   catalogues event attributes, `<event>.<key>`: `item` (id), `field`
+   (plan-metadata), `origin`, `reason`, `source`, `truncated` (enum) and
+   `byte_length` (number).
+3. `rustev.notice.step` (plan-metadata). `rustev.notice.kind` is already an
+   entry.
+4. `rustev.text_origin` (enum), on the root. It is a name of its own beside
+   `rustev.generation.text_origin`: a decision may have up to eight generate
+   steps, each with its own origin, and a policy or a query can then address
+   the decision's without matching a step's, as with `rustev.derivation` and
+   `rustev.step.derivation`.
+
+No entry is a content field, and none names a value digest or a context
+digest: 3.4 is unchanged, and the entries `rustev.generation.value_digest`
+and `rustev.generation.context_digest` that spec 037 added stay unused by
+this projection. A policy's identity covers its own bytes only, so every
+existing policy keeps its identity and its effect; a policy that names one
+of these fields was refused before and is accepted now.
+
 
 ## 4. Out of scope
 
 Projection of the other reserved step kinds (3.3); generated text or its
 digests in telemetry under any policy; metrics for generation (counts per
 origin as OpenTelemetry metrics); a change to `rustev.trace/1`, the
-redaction catalogue or `rustev trace tail`; `TeeSink::run_schema`
+redaction policy document, an existing catalogue entry or the code of
+`rustev trace tail`; `TeeSink::run_schema`
 forwarding the primary's selection, which is a separate question (a plan
 2 decision teed to telemetry records `rustev.run/1` whatever the primary
 selected; this spec neither relies on nor changes that).
@@ -227,11 +284,15 @@ selected; this spec neither relies on nor changes that).
 | Any exported line for a generation decision | No generated value, no `value_digest`, no context digest. |
 | A field `absent{invalid_output}` | Event with `origin` `absent`, `reason` `invalid_output`, no `byte_length`. |
 | A field `backstop{screen_blocked}` | Event with `origin` `backstop`, `reason` `screen_blocked`. |
+| A redaction policy naming a field of 3.8 | Accepted; `rustev trace tail` shows the field when its policy allows it. |
+| A skipped generate step beside one whose every field is `generated` | Root `rustev.text_origin` `generated`, as in the text result. |
 | A `rustev.run/1` record | Span lines byte-identical to today's goldens. |
 
 ## Increments
 
-One pull request of well under 1,000 changed lines: `accepts` on
+First, with the amendment of 2026-12-22 (A-99): the catalogue entries of
+3.8 and their contract test. Then the rest, in one pull request of well
+under 1,000 changed lines: `accepts` on
 `OtelSink`, the projection's generate kind, the golden, `rustev-otel`
 tests for every row of section 5 except the Node row, the Node test of
 3.6, and closure (080 joins `make verify` and CI's acceptance group
@@ -271,3 +332,18 @@ recommendation below as written. No release cycle is opened.
 4. **No digests.** Recommended: never export `value_digest` or context
    digests (3.4.1). The alternative is exporting them through 028's keyed
    digest under `content-digest`.
+
+## Amendments
+
+1. **2026-12-22 (A-99): the field catalogue.** The ratified text said
+   `rustev-contract` is unchanged while naming fields outside the closed
+   catalogue. Decided by the owner: the catalogue gains this spec's names
+   (3.8), and section 2 is corrected.
+2. **2026-12-22 (A-99): two text origin names.** `rustev.text_origin` on
+   the root and `rustev.generation.text_origin` per step (3.8), not one
+   name on both.
+3. **2026-12-22 (A-99): the root's value.** The ratified 3.2 said: the one
+   value when all entries agree, else `partial`. A skipped step (`none`)
+   beside a fully generated one was then `partial` on the root and
+   `generated` in the text result. Decided by the owner: the contract's own
+   rule over all fields (3.2).

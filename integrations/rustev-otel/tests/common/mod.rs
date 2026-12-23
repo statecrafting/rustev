@@ -86,9 +86,28 @@ pub fn test_key() -> DigestKey {
 /// The fixed anchor: 2026-09-23T12:00:00Z.
 pub const ANCHOR_NANOS: u64 = 1_790_164_800_000_000_000;
 
-/// An all-`allow` test policy for the names `extra` adds to the catalogue:
-/// every class that may be granted class-wide is, and every other field is
-/// allowed by name (3.4.2 permits no class-wide grant of a deny class).
+/// Whether spec 080 added `name` to the catalogue. [`allow_all`] leaves
+/// these out: a policy's identity covers the fields it names, and spec 028's
+/// goldens carry that identity, so their policy keeps the names it had. A
+/// golden of a generation record passes the ones it needs as `extra`.
+pub fn added_by_080(name: &str) -> bool {
+    [
+        "rustev.generation.count.",
+        "rustev.text.field.",
+        "rustev.generation.items",
+        "rustev.generation.notices",
+        "rustev.generation.skip_reason",
+        "rustev.notice.step",
+        "rustev.text_origin",
+    ]
+    .iter()
+    .any(|p| name.starts_with(p))
+}
+
+/// An all-`allow` test policy for spec 028's catalogue and the names `extra`
+/// adds: every class that may be granted class-wide is, and every other
+/// field is allowed by name (3.4.2 permits no class-wide grant of a deny
+/// class).
 pub fn allow_all(extra: &[&str]) -> RedactionPolicy {
     let mut p = RedactionPolicy::default();
     for c in FieldClass::ALL {
@@ -98,7 +117,7 @@ pub fn allow_all(extra: &[&str]) -> RedactionPolicy {
     }
     let mut names: Vec<String> = trace_fields::CATALOGUE
         .iter()
-        .filter(|e| !e.template && e.rule != ClassRule::Fixed)
+        .filter(|e| !e.template && e.rule != ClassRule::Fixed && !added_by_080(e.name))
         .map(|e| e.name.to_string())
         .collect();
     names.extend(extra.iter().map(|s| s.to_string()));

@@ -712,3 +712,74 @@ fn policies_fit_the_emitted_redaction_schema() {
     policy(&rich.to_string()).unwrap();
     fits_emitted_schema(&rich, rustev_contract::redaction::REDACTION);
 }
+
+/// Spec 080, 3.8: the names its tables add, each with the class they state.
+/// A policy may name each one, and a reader shows it under the default
+/// policy when its class allows it.
+#[test]
+fn the_generation_fields_of_spec_080_are_in_the_catalogue() {
+    use FieldClass::{Enum, Id, Number, PlanMetadata};
+    use rustev_contract::generation_result::TextReason;
+    let mut want: Vec<(String, FieldClass)> = [
+        ("rustev.generation.count.absent", Number),
+        ("rustev.generation.count.backstop", Number),
+        ("rustev.generation.count.generated", Number),
+        ("rustev.generation.count.repaired", Number),
+        ("rustev.generation.items", Number),
+        ("rustev.generation.notices", Number),
+        ("rustev.generation.skip_reason", Enum),
+        ("rustev.generation.state", Enum),
+        ("rustev.generation.text_origin", Enum),
+        ("rustev.notice.kind", Enum),
+        ("rustev.notice.step", PlanMetadata),
+        ("rustev.text.field.byte_length", Number),
+        ("rustev.text.field.field", PlanMetadata),
+        ("rustev.text.field.item", Id),
+        ("rustev.text.field.origin", Enum),
+        ("rustev.text.field.reason", Enum),
+        ("rustev.text.field.source", Enum),
+        ("rustev.text.field.truncated", Enum),
+        ("rustev.text_origin", Enum),
+    ]
+    .map(|(n, c)| (n.to_string(), c))
+    .to_vec();
+    // One name per reason: a new reason does not compile until it is here.
+    use TextReason::*;
+    for r in [
+        ScreenBlocked,
+        ScreenUnavailable,
+        Deadline,
+        RetriesExhausted,
+        InvalidOutput,
+        BackendUnavailable,
+        BudgetExhausted,
+        NotAttempted,
+    ] {
+        match r {
+            ScreenBlocked | ScreenUnavailable | Deadline | RetriesExhausted | InvalidOutput
+            | BackendUnavailable | BudgetExhausted | NotAttempted => {}
+        }
+        let r = serde_json::to_value(r).unwrap();
+        want.push((
+            format!("rustev.generation.count.reason.{}", r.as_str().unwrap()),
+            Number,
+        ));
+    }
+    for (name, class) in want {
+        let e = trace_fields::lookup(&name).unwrap_or_else(|| panic!("{name}"));
+        assert_eq!(e.rule, trace_fields::ClassRule::Class(class), "{name}");
+        assert!(!e.content && !e.template, "{name}");
+        let mut p = RedactionPolicy::default();
+        p.fields.push(FieldOverride {
+            field: name.clone(),
+            action: Action::Drop,
+        });
+        p.validate().unwrap();
+        assert_eq!(
+            RedactionPolicy::default().reader_action(&name),
+            Some(class.default_action()),
+            "{name}"
+        );
+    }
+    assert!(trace_fields::event::ALL.contains(&trace_fields::event::TEXT_FIELD));
+}
