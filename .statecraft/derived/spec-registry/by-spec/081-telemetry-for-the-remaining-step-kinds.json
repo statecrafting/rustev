@@ -1,0 +1,104 @@
+{
+  "record": {
+    "amends": [
+      "028-opentelemetry-evidence-sink",
+      "080-telemetry-for-generation-records"
+    ],
+    "created": "2026-12-23",
+    "dependsOn": [
+      "028-opentelemetry-evidence-sink",
+      "032-evidence-quality",
+      "035-screening-seam",
+      "036-mid-plan-acquisition",
+      "038-structured-extraction",
+      "039-model-backed-rank",
+      "070-extract-rules-2",
+      "080-telemetry-for-generation-records"
+    ],
+    "id": "081-telemetry-for-the-remaining-step-kinds",
+    "implementation": "pending",
+    "obligations": [
+      {
+        "anchor": "3-8-what-is-never-exported",
+        "id": "I-1",
+        "kind": "invariant",
+        "text": "No exported span, event, attribute, log record or metric carries, from the evidence this spec projects, an extracted, accepted, corroborated or acquired value, any part of it, a digest of it, a distribution mass, a candidate id, a ranking score or a free-text detail, whatever the redaction policy allows."
+      },
+      {
+        "anchor": "3-1-rules-for-every-kind",
+        "id": "I-2",
+        "kind": "invariant",
+        "text": "A record that projects today projects to the same span lines, and no judgment, run record, plan or evidence byte changes."
+      },
+      {
+        "anchor": "3-1-rules-for-every-kind",
+        "id": "R-1",
+        "kind": "requirement",
+        "text": "Every step kind of `rustev.definition/2` and every lowered screening step has rows, so no plan is refused for its step kinds; a kind a later spec adds is still one counted `projection_unknown` loss, never a guessed span."
+      }
+    ],
+    "references": [
+      {
+        "role": "context",
+        "unit": {
+          "kind": "file",
+          "path": "docs/decisions/00-founding-decisions.md"
+        }
+      }
+    ],
+    "sectionDigests": {
+      "081-telemetry-for-the-remaining-step-kinds-amends-028-and-080": "93280cff27c2f37d86db93715c82ad8a75daaaa97585b11137cb82459859f416",
+      "1-purpose": "61ef641a79fe88f312eb3af3d7e3fd14062f3a6a19101c93f21e25fc21a1aeee",
+      "2-1-binding-principles": "76e8b49fecfafdd10e706b59f0c26fb62e6735c231a0f428c4db2ece249123eb",
+      "2-territory": "7346b8635d0c4626ce5dd6e4709783a524e47f1daf1fec79bb17fa9d9aa55a2c",
+      "3-1-rules-for-every-kind": "c3b405f1db78923d92ddbcf2644cde9e6df24e5e04c7989c79985cf68c33cac4",
+      "3-10-goldens-and-node": "bbd135aed969d329f954b78d6cf6368f1780dd1f0bec36b54e5bc6e69f423f9e",
+      "3-11-compatibility-and-release": "09d4321bf458ca6373dfece96b88594348ab8a38e38088d574b1da19db58bc37",
+      "3-2-screen": "46f55b8657bae08b89e0886559f8142a73a70e887eea8ec24d2f544e77332833",
+      "3-3-acquire-and-widen": "40256a1c5d288353821e1d7f2419b99d13aa5059d82f215b452971432446f1c8",
+      "3-4-extract": "6c66bd5b8414d022cd7d27e4f5a1097c506977d0a011f0ebe98cfdae09755d83",
+      "3-5-accept-model-derived": "0dcdc5276ba08f547d5ca9cd61af2a5cc478a8760d51e97b3c98a82d37588d36",
+      "3-6-rank-and-select": "d6297798d235b58be4eb5b7bacd8d8dbfb765e2dc1b47dbe47b960fca1779d72",
+      "3-7-corroborate": "71f051550a5b5cfae8340f2c0eff5cb670dec78dce820cefb350ca62dee1b70d",
+      "3-8-what-is-never-exported": "b85385070f9e47c23ed923bf9ebfa97cce562762f74ba5c8537af1bf55d41fb2",
+      "3-9-the-field-catalogue": "eb80972ae1b76cef19bfd547537609dbca3f2a50edd1b9156bf43e0b42aa193d",
+      "3-behavior": "770964bda86a9aab5e9923a39cb669d52c92c5071b9a6771a2098f48a789d277",
+      "4-out-of-scope": "1195f3601d5826506f7fe9e5d039bbc2706e3ac4ad93d5ee2f0048385607b7d1",
+      "5-observable-negative-cases": "fc21052e2a72d1dd5d078c2f6af13ebe977d8cec8768e7fe84c3259ccdd6bd3b",
+      "acceptance": "d39434947ab24ffe139dc5770e70cef3c8ee2d56d249bf1ae872af9cd23ebd73",
+      "decisions-at-ratification": "81ef52a54c8de2c57d2dc7421f8afd99b48c5f5c824ba98b798a57faa2e26e45",
+      "increments": "1f2d4ecfb453c375b4a4c183dddda805714366ba2be19d55476970191bece88b",
+      "verification": "5789fb856e2c87887b4d44ca30b59eb8bf55742ce0dab6e3dfaf3556f0e5d712"
+    },
+    "sectionHeadings": [
+      "081: Telemetry for the remaining step kinds (amends 028 and 080)",
+      "1. Purpose",
+      "2. Territory",
+      "2.1 Binding principles",
+      "3. Behavior",
+      "3.1 Rules for every kind",
+      "3.2 `screen`",
+      "3.3 `acquire` and `widen`",
+      "3.4 `extract`",
+      "3.5 `accept_model_derived`",
+      "3.6 `rank` and `select`",
+      "3.7 `corroborate`",
+      "3.8 What is never exported",
+      "3.9 The field catalogue",
+      "3.10 Goldens and Node",
+      "3.11 Compatibility and release",
+      "4. Out of scope",
+      "5. Observable negative cases",
+      "Increments",
+      "Acceptance",
+      "Verification",
+      "Decisions at ratification"
+    ],
+    "specPath": "specs/081-telemetry-for-the-remaining-step-kinds/spec.md",
+    "status": "draft",
+    "summary": "Draft. After spec 080 a host with telemetry can prepare every plan 3, but the OpenTelemetry projection still refuses, as one counted `projection_unknown` loss per decision, any plan that holds an `acquire`, `widen`, `extract`, `accept_model_derived`, `rank`, `select` or `corroborate` step, and any plan that screens inputs (its lowered screening steps are not in the authored definition). Such a host gets no trace, and with `require_telemetry` its deliveries fail. This spec gives each of those kinds a step span built from the evidence the record already holds: states, outcomes, counts, origins and reasons, never a value, a value digest, a candidate id or a score. No document, schema or record byte changes; the field catalogue gains names. The judgment outcomes `needs_input` and `unresolved_action` stay refused.\n",
+    "title": "Telemetry for the remaining step kinds (amends 028 and 080)"
+  },
+  "shardHash": "da47134f7c8005bd95d18fd7e7da903c82c5074ecabbfe80b32ba70eb9104c77",
+  "specVersion": "1.11.0"
+}

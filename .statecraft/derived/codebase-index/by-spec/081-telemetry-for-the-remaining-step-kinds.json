@@ -1,0 +1,38 @@
+{
+  "mapping": {
+    "amends": [
+      "028-opentelemetry-evidence-sink",
+      "080-telemetry-for-generation-records"
+    ],
+    "dependsOn": [
+      "028-opentelemetry-evidence-sink",
+      "032-evidence-quality",
+      "035-screening-seam",
+      "036-mid-plan-acquisition",
+      "038-structured-extraction",
+      "039-model-backed-rank",
+      "070-extract-rules-2",
+      "080-telemetry-for-generation-records"
+    ],
+    "implementingPaths": [],
+    "resolvedUnits": [
+      {
+        "locations": [
+          {
+            "file": "docs/decisions/00-founding-decisions.md"
+          }
+        ],
+        "ownership": false,
+        "sourceField": "references",
+        "unit": {
+          "kind": "file",
+          "path": "docs/decisions/00-founding-decisions.md"
+        }
+      }
+    ],
+    "specId": "081-telemetry-for-the-remaining-step-kinds",
+    "specStatus": "draft"
+  },
+  "schemaVersion": "1.3.0",
+  "shardHash": "da47134f7c8005bd95d18fd7e7da903c82c5074ecabbfe80b32ba70eb9104c77"
+}
