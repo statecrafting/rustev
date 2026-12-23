@@ -1,18 +1,21 @@
 ---
 id: "025-wire-witness-replay-input"
-title: "Wire-witness exchanges as remote-exchange and replay evidence (deferred)"
-status: draft
+title: "Wire-witness exchanges as remote-exchange and replay evidence (retired)"
+status: retired
+retirement_rationale: "Retired by the owner on 2026-12-22 (A-100): no consumer, issue or spec waits on it, no authorized capture corpus was found, and its text predates later specs. Never ratified or built. A named consumer reopens it, in a new spec."
 implementation: deferred
 created: "2026-09-27"
 summary: >
-  Reserves backlog item RUSTEV-013: how a redacted, attempt-bound
+  Retired by the owner on 2026-12-22 (A-100), never ratified or built; a
+  named consumer reopens it. It reserved backlog item RUSTEV-013: how a
+  redacted, attempt-bound
   `wire-witness.exchange/1` record, captured by an independent witness and
   admitted by its host, may corroborate a Rustev `rustev.remote-exchange/1`
   record and supply retained response bytes for spec 009's offline mapping
   check, while preserving requested versus served identity, explicit
   unknowns, the stricter retention, privacy and cost provenance, and
   host-owned authorization. Captured traffic that no Rustev attempt produced
-  is never a Rustev decision or replay case. Draft and deferred: depends on
+  is never a Rustev decision or replay case. It was deferred on
   wire-witness's exchange record being implemented and on a Rustev remote
   backend that a witness can observe.
 depends_on:
@@ -38,9 +41,16 @@ obligations:
     anchor: "3-5-what-is-not-imported"
 ---
 
-# 025: Wire-witness exchanges as remote-exchange and replay evidence (deferred)
+# 025: Wire-witness exchanges as remote-exchange and replay evidence (retired)
 
-Draft, and deferred: a proposal, not a claim about code. Backlog item
+Retired by the owner on 2026-12-22 (A-100). It was never ratified, claims no
+path and describes no code. No consumer, issue or spec waits on it, no
+authorized capture corpus was found, and its text predates `rustev.replay/2`,
+spec 026's completion and the Bedrock backend (030). A named consumer that
+needs independent evidence of served identity or cost reopens the question,
+in a new spec. The rest of this text is kept as it was proposed.
+
+As drafted: backlog item
 RUSTEV-013 has no owning spec, and wire-witness's own backlog carries the
 matching item ("use captured exchanges as Rustev replay input", deferred
 until Rustev's semantic backend contract is implemented and an explicitly

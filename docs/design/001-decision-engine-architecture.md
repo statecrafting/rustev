@@ -810,7 +810,7 @@ Specs added since:
 | 022 | Jev production transport (amends 012) | approved, pending |
 | 023 | Real labeled data quality qualification | approved, pending |
 | 024 | Second local semantic backend | draft, deferred |
-| 025 | Wire-witness replay input | draft, deferred |
+| 025 | Wire-witness replay input | retired |
 | 026 | Live re-execution | approved, pending |
 
 ## 18. Owner decisions
