@@ -350,6 +350,14 @@ fn carried(
             let source = match &s.body {
                 StepBody::Corroborate(c) => Some(&c.claim),
                 StepBody::AcceptModelDerived(a) => Some(&a.field),
+                // Both yield ids of the pool they were given.
+                StepBody::Rank(r) => Some(&r.candidates),
+                StepBody::Select(s) => {
+                    if let rustev_contract::ranking::Backfill::From { from, .. } = &s.backfill {
+                        carried(def, decoded, from, None, visiting, out);
+                    }
+                    Some(&s.from)
+                }
                 _ => None,
             };
             if let Some(source) = source {
@@ -361,6 +369,25 @@ fn carried(
         }
         visiting.remove(id);
     }
+}
+
+/// Text a rank request holds: its projection, the bound items and the ids of
+/// the candidates it presents.
+fn rank_text(
+    def: &Definition,
+    decoded: &BTreeMap<String, OpArgs>,
+    r: &rustev_contract::ranking::Rank,
+) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let mut add = |r: &str| carried(def, decoded, r, None, &mut BTreeSet::new(), &mut out);
+    for p in r.project.iter().filter(|p| !p.starts_with("bind:")) {
+        add(p);
+    }
+    add(&r.candidates);
+    if let ItemSource::List { list, .. } = &r.items {
+        add(list);
+    }
+    out
 }
 
 fn model_text(
@@ -452,6 +479,15 @@ fn generation_text(
             }
         }
         for source in sources {
+            // The generation type check refuses every read of a selection.
+            if source.strip_prefix("step:").is_some_and(|r| {
+                let id = r.split('/').next().unwrap();
+                def.steps
+                    .iter()
+                    .any(|s| s.id == id && matches!(s.body, StepBody::Select(_)))
+            }) {
+                continue;
+            }
             carried(def, decoded, &source, None, &mut BTreeSet::new(), &mut out);
         }
     }
@@ -467,6 +503,12 @@ fn extract_text(
     for r in &e.projection {
         carried(def, decoded, r, None, &mut BTreeSet::new(), &mut out);
     }
+    // The request lists a vocabulary's options.
+    for v in e.vocabularies.values() {
+        if let rustev_contract::extraction::ExtractionVocabulary::Input { input } = v {
+            carried(def, decoded, input, None, &mut BTreeSet::new(), &mut out);
+        }
+    }
     out
 }
 
@@ -480,6 +522,7 @@ pub(super) fn coverage(
             StepBody::Generate(g) => generation_text(def, decoded, g),
             StepBody::Extract(e) => extract_text(def, decoded, e),
             StepBody::Semantic(d) if def.screening.is_some() => model_text(def, decoded, d),
+            StepBody::Rank(r) if def.screening.is_some() => rank_text(def, decoded, r),
             _ => continue,
         };
         for field in text {
@@ -537,6 +580,7 @@ pub(super) fn dependencies(
             StepBody::Semantic(d) => model_text(def, decoded, d),
             StepBody::Generate(g) => generation_text(def, decoded, g),
             StepBody::Extract(e) => extract_text(def, decoded, e),
+            StepBody::Rank(r) => rank_text(def, decoded, r),
             _ => BTreeSet::new(),
         };
         for f in fields {

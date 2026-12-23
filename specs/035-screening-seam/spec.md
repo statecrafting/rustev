@@ -1035,6 +1035,19 @@ any fallback that cannot serve its step (spec 003), the refusal is category 12
 with the shortfall. A plan with such a fallback no longer compiles or loads; no
 other plan, identity or golden changes.
 
+**Rank steps and extraction vocabularies are screened (2026-12-23, 3.1.4,
+3.5.2, 3.5.5, 3.8, 3.9).** 3.1.4 names `rank` as a model step, but the
+compiler neither checked its text nor made it wait for verdicts, and its
+request held text the screener had blocked or could not judge. A `rank` step
+now follows the rules of every model step: `unscreened_text` covers its
+projection, its bound items and its candidate ids; it waits for their
+verdicts; blocked text is the withheld marker; and an unavailable verdict
+under `fail_closed` or `skip_generation` makes no request. An `extract` step
+sends the options of a vocabulary it reads from an input, so
+`unscreened_text` now covers those too. Definitions that declare no screening
+keep their `rank` requests byte for byte. Test: `rustev-core`
+`screening_paths`, every model step against every source of text.
+
 ## Facts relied on
 
 Read on 2026-10-17 from the AWS documentation named; re-confirmed at the
