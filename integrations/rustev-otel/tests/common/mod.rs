@@ -47,6 +47,25 @@ pub fn plan(task: &str) -> Plan {
     p
 }
 
+/// The conformance suite's generation decision (`runtime.text-result`): its
+/// run record and the plan that produced it (spec 080, 3.5).
+pub fn generation() -> (RunRecord, Plan) {
+    let dir = "../../tools/rustev-conformance";
+    let mut bytes = read(&here(&format!(
+        "{dir}/expected/runtime/runtime.text-result/text.record.json"
+    )));
+    while bytes.last() == Some(&b'\n') {
+        bytes.pop();
+    }
+    let rec = RunRecord::parse(&bytes).unwrap();
+    let plan = Plan::parse(&read(&here(&format!(
+        "{dir}/fixtures/capture/capture-generation.plan.json"
+    ))))
+    .unwrap();
+    assert_eq!(plan.id().unwrap(), rec.plan_id);
+    (rec, plan)
+}
+
 /// The synthetic exchange records joined with the support record, by
 /// attempt id.
 pub fn exchanges() -> BTreeMap<String, Arc<ExchangeRecord>> {

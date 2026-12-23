@@ -1320,6 +1320,13 @@ impl EvidenceSink for OtelSink {
                 .map_err(|f| f.message)
         })
     }
+
+    /// Every run record version the projection reads (spec 080, 3.1). A
+    /// record it accepts may still hold a step kind the projection does not
+    /// know, which is counted as `projection_unknown`.
+    fn accepts(&self, schema: &str) -> bool {
+        crate::project::RUN_SCHEMAS.contains(&schema)
+    }
 }
 
 /// Keeps the host's evidence store as the sink of record (3.8.3): the

@@ -326,10 +326,13 @@ async fn shutdown_counts_what_it_could_not_flush() {
     };
     let s = sink(c, ex.clone());
     let rec = record("support");
-    for _ in 0..3 {
+    // The exporter holds the first tree before the others are queued: queued
+    // together, the worker may put two in its first batch.
+    s.deliver(&rec).await.unwrap();
+    entered(&ex, 1).await;
+    for _ in 0..2 {
         s.deliver(&rec).await.unwrap();
     }
-    entered(&ex, 1).await;
     s.shutdown(50).await;
     let st = s.stats();
     // One tree is in the exporter; two were still queued.

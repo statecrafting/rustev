@@ -119,3 +119,25 @@ fn the_remote_exchange_reproduces_its_golden_and_covers_every_genai_row() {
         assert!(withheld(l).is_empty(), "{}: {:?}", l.name, withheld(l));
     }
 }
+
+/// Spec 080, 3.5: a generation decision with two generated fields, one
+/// `absent{invalid_output}` and a repair attempt.
+#[test]
+fn a_generation_decision_reproduces_its_golden_span_tree() {
+    let (rec, plan) = generation();
+    let none = BTreeMap::new();
+    let b = Bindings::default();
+    let p = project_golden(&rec, Some(&plan), &none, &b, RedactionPolicy::default());
+    golden("generation.trace.jsonl", &bytes(&p.lines));
+
+    let names: Vec<&str> = rustev_contract::trace_fields::CATALOGUE
+        .iter()
+        .map(|e| e.name)
+        .filter(|n| added_by_080(n))
+        .collect();
+    let p = project_golden(&rec, Some(&plan), &none, &b, allow_all(&names));
+    golden("generation.allow.trace.jsonl", &bytes(&p.lines));
+    for l in &p.lines {
+        assert!(withheld(l).is_empty(), "{}: {:?}", l.name, withheld(l));
+    }
+}
