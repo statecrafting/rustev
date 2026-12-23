@@ -1,0 +1,90 @@
+{
+  "record": {
+    "amends": [
+      "058-one-tagged-run-releases-the-family"
+    ],
+    "created": "2026-12-23",
+    "dependsOn": [
+      "001-boundaries-and-authority",
+      "031-public-api-and-release-family",
+      "058-one-tagged-run-releases-the-family"
+    ],
+    "id": "083-a-version-bump-is-reviewed",
+    "implementation": "pending",
+    "obligations": [
+      {
+        "anchor": "3-1-the-comparison-tool",
+        "id": "I-1",
+        "kind": "invariant",
+        "text": "The tool reads the two commits as Git objects only: it checks nothing out, runs nothing from either commit, writes nothing to the repository and uses no network."
+      },
+      {
+        "anchor": "3-2-what-mechanical-means",
+        "id": "I-2",
+        "kind": "invariant",
+        "text": "A file is labelled `mechanical` only when every byte that differs is part of a digest that is replaced consistently across the change, or of a family version moving from the old version to the new; any other file is listed for reading."
+      },
+      {
+        "anchor": "3-3-how-a-bump-is-reviewed",
+        "id": "I-3",
+        "kind": "invariant",
+        "text": "No label, exit status or verdict of this spec approves a merge, a tag or a publication; they are evidence for the reviewer and the owner."
+      },
+      {
+        "anchor": "3-4-the-review-job-uses-it",
+        "id": "R-1",
+        "kind": "requirement",
+        "text": "The review job leaves out mechanical files only when it runs the base commit's copy of the tool itself, the tool reports no error, and the tool's path is in the owner-signed authority set."
+      }
+    ],
+    "references": [
+      {
+        "role": "context",
+        "unit": {
+          "kind": "file",
+          "path": "docs/decisions/00-founding-decisions.md"
+        }
+      }
+    ],
+    "sectionDigests": {
+      "083-a-version-bump-is-reviewed-amends-058": "020a0a3439f8e0ae06b63b7b5d4dee56677801e1a27d372e796eaeb1960da7ac",
+      "1-purpose": "93253ccdf9ba197f1367e31c60dae69586bbe59ab666028c83f93c8b412a7313",
+      "2-1-binding-principles": "6502d524afc2b87bb602b21469146e54c9f5f44fe7171ce874cee9688b3f760d",
+      "2-territory": "31b4e0486679e1073a04fca5e1af1f35ae8d1da4f1daf0b4e52f25064b76c5fa",
+      "3-1-the-comparison-tool": "03f1a7505220231f7729209875bc1397136c348c3f9643fd5b1993283f993d38",
+      "3-2-what-mechanical-means": "b6440e1efbc9b46fa169682698030c0b452071788add4fc4c4200abb6b45c9cc",
+      "3-3-how-a-bump-is-reviewed": "5c7a57fdb6c7483f5c79cc177bd5aa768f54f89feed2b93bd45e8ac28b642513",
+      "3-4-the-review-job-uses-it": "d71c9f4d77623e85b5fd3d990c5b5e0be477d726df455381dcfa9a391ecde629",
+      "3-behavior": "94ae7f088b0c44be6f7f6050cf762f4b71025edf2ff60ec0c814448286a9ae14",
+      "4-out-of-scope": "bad2f16cc9c72ca2e23cea12a182fdf86a1cb7d0e091953e26f6575246db272d",
+      "5-observable-negative-cases": "86f9f10a66850f02916e011ff7c198721056a712755828bcec12da541b270a2b",
+      "acceptance": "0f909d53df6640d455fa463bc213c9dc4ceb1437578c24349b7e57c80c8d99e7",
+      "decisions-at-ratification": "325129f5c54d3b3c9ba6d5db68726f94a3bc2ec8372b16631a295a7ffa5e83ff",
+      "increments": "0d2850b93486f5a962e604e96d4d9be640f72bda1a297270c406bbbc77f4dbab",
+      "verification": "7b798500a3990798098ecc544cb2e8cc19174e0c46ff6287e743f87088ee69b0"
+    },
+    "sectionHeadings": [
+      "083: A version bump is reviewed (amends 058)",
+      "1. Purpose",
+      "2. Territory",
+      "2.1 Binding principles",
+      "3. Behavior",
+      "3.1 The comparison tool",
+      "3.2 What mechanical means",
+      "3.3 How a bump is reviewed",
+      "3.4 The review job uses it",
+      "4. Out of scope",
+      "5. Observable negative cases",
+      "Increments",
+      "Acceptance",
+      "Verification",
+      "Decisions at ratification"
+    ],
+    "specPath": "specs/083-a-version-bump-is-reviewed/spec.md",
+    "status": "draft",
+    "summary": "Draft. A version bump changes about 400 files, because the compiler's version is part of every plan, so the AI review skips it as oversized and the few files a person wrote go unread. This spec adds a read-only comparison tool that proves which files changed only at digests and at the version, says how a bump is reviewed with it now, and states what the Statecraft setup profile must do before the review job may use it to leave those files out. No product behavior, document, identity or release artifact changes.\n",
+    "title": "A version bump is reviewed (amends 058)"
+  },
+  "shardHash": "47758007b067dfbf744cf915c153cd6fdb02397bea9b8efc6d0b674da4fca857",
+  "specVersion": "1.11.0"
+}
