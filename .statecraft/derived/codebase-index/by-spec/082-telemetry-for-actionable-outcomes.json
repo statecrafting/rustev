@@ -1,0 +1,32 @@
+{
+  "mapping": {
+    "amends": [
+      "028-opentelemetry-evidence-sink"
+    ],
+    "dependsOn": [
+      "028-opentelemetry-evidence-sink",
+      "033-provenance-rules-and-actionable-outcomes",
+      "080-telemetry-for-generation-records"
+    ],
+    "implementingPaths": [],
+    "resolvedUnits": [
+      {
+        "locations": [
+          {
+            "file": "docs/decisions/00-founding-decisions.md"
+          }
+        ],
+        "ownership": false,
+        "sourceField": "references",
+        "unit": {
+          "kind": "file",
+          "path": "docs/decisions/00-founding-decisions.md"
+        }
+      }
+    ],
+    "specId": "082-telemetry-for-actionable-outcomes",
+    "specStatus": "draft"
+  },
+  "schemaVersion": "1.3.0",
+  "shardHash": "fea7547ef6285940bdc82ff6ebdfbd5ab702d7266295302cb25f263e2d61c804"
+}
