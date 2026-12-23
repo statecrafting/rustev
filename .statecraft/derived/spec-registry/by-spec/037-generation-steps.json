@@ -226,7 +226,7 @@
       }
     ],
     "sectionDigests": {
-      "037-generation-steps-with-deterministic-backstops-and-per-field-origin-amends-002-003-and-004": "73fbe8ccce72b0149b2121418051344fd59992b5be0418ec9bc73739cab9077b",
+      "037-generation-steps-with-deterministic-backstops-and-per-field-origin-amends-002-003-and-004": "5dd4900da5b17dc16d556c6caa69115a760ae04fd119f59d8fa702ceca675ab8",
       "1-purpose": "fd977d8728f79b78a4ff674b1c7b282b81d81e55d33fa1b6f5a0acaa74b0d67a",
       "2-1-binding-principles-of-76": "3283c54be2cf3f6145c468f26d5137fd9f5fd27da33381f700c2da9b56c605ac",
       "2-territory": "b187192acf63fcf1b853714f8ffcee7c92af61f0b3ef9d79f05a8ac4792f52ff",
@@ -253,7 +253,7 @@
       "5-observable-negative-cases": "07ade0bde8c2e802885d81bd91c32a2035bee945001b67f670d35e4f1d3c577c",
       "acceptance": "3361e2e563272e5c97d80ed2e597210b619e9d6a04bbcd5751b809ca049423cb",
       "decisions-at-approval": "87051abe667faddb7a55f289105a37bd7672d0a1af846e9ceef3fb488bffc08b",
-      "implementation-record": "59a9519de16f3a468692cfb694518798a7e222e1c1ea3eabd4efe56c130f47fd",
+      "implementation-record": "fbce2366308e356603980f5ca513c09f313c1ecc55467bc4be2b406cb3402e69",
       "verification": "b7a9c00de95db5fe286411f8fe5f0f7d779d8a46aa318c32149ef818de047046"
     },
     "sectionHeadings": [
@@ -292,6 +292,6 @@
     "summary": "An amendment of approved specs 002, 003 and 004 (R-16), for #76 child B5 (#63), under owner decisions R-41 (OD-2) and R-42 (OD-4). Defines the bounded model step envelope that later model steps reuse, and its first kind, `generate`: a declared, finite step that runs after selection and asks a backend for schema-bounded text fields per selected item, with a versioned prompt template bound into `PlanId`, a deterministic backstop for every required field written in a logic-less template language implemented in `rustev-core`, optional bounded repair, ownership checks, and per-field origin (`generated`, `repaired`, `backstop{reason}`) in the text result, the evidence, every capture and every cached copy. Generated text is model-derived and can never reach an exact operator, a policy control, an acquisition request or another model step. Generate steps add to the shared #76 versions `rustev.definition/2`, `rustev.plan/3` and `rustev.evidence/2`; plans without any #76 construct keep byte-identical identities and documents. Approved (A-34); implementation is complete; approval authorizes no live provider call, spend, release or real-user data.\n",
     "title": "Generation steps with deterministic backstops and per-field origin (amends 002, 003 and 004)"
   },
-  "shardHash": "b46ea0d7eec9e6d37afe3d03cafd25acadd799731a36943c1938c91bdcc2631b",
+  "shardHash": "2a5fa451c16e3dca0b8885511800418d7e418b55e28beaa2df321d477e2c005e",
   "specVersion": "1.11.0"
 }
