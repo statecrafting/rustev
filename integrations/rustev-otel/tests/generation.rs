@@ -2,6 +2,8 @@
 //! and events, and the negative cases of section 5. SYNTHETIC only.
 
 mod common;
+#[path = "../../../crates/rustev-core/tests/common/output_screening.rs"]
+mod output_screening;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
@@ -15,8 +17,8 @@ use rustev_contract::generation_result::{
     FieldOrigin, GenerationEvidence, GenerationSkipReason, GenerationState, TextNotice,
     TextNoticeKind, TextOrigin, TextReason, TextSource,
 };
-use rustev_contract::output::{RawOutput, TextValue};
-use rustev_contract::plan::Plan;
+use rustev_contract::output::{RawOutput, ScreenUnits, TextValue};
+use rustev_contract::plan::{Plan, PlanStepDetail};
 use rustev_contract::redaction::{Action, FieldOverride, RedactionPolicy};
 use rustev_contract::run::{
     Charge, CoreEvidence, CostBound, CostModel, RunRecord, Termination, Transition,
@@ -25,11 +27,11 @@ use rustev_contract::snapshot::Snapshot;
 use rustev_contract::time::Timestamp;
 use rustev_contract::trace::{TraceEvent, TraceLine, TraceValue};
 use rustev_contract::{Document, schema, trace_fields};
-use rustev_core::Compiled;
 use rustev_core::seams::{
     AdapterFailure, AttemptCall, AttemptReport, BoxFuture, CancelAck, CancelSignal,
     DecisionBackend, EvidenceSink, RemoteEnd,
 };
+use rustev_core::{Compiled, compile_with_templates};
 use rustev_otel::jsonl::encode;
 use rustev_otel::sink::loss;
 use rustev_otel::{
@@ -437,6 +439,50 @@ fn generate_attempts_name_their_operation_and_screening_attempts_do_not() {
     assert_eq!(ops, [Some(&s("generate")), None]);
 }
 
+/// Screening a generated field is a request of its generate step, whatever
+/// step id the request carries (3.2). The record's own evidence settles it
+/// without a registered plan, and an id that only looks like one does not.
+#[test]
+fn an_output_screening_request_is_an_attempt_of_its_generate_step() {
+    use rustev_contract::generation::output_screen_step;
+    let (mut rec, _) = generation();
+    rec.requests[1].step = output_screen_step(STEP, "headline");
+    let p = show(&rec, false);
+    assert_eq!(steps_kinds(&p), ["generate"]);
+    let step = steps(&p)[0];
+    assert_eq!(attr(step, "rustev.step.id"), Some(&s(STEP)));
+    let parents: Vec<_> = p
+        .lines
+        .iter()
+        .filter(|l| l.name == "rustev.attempt")
+        .map(|l| l.parent_span_id.as_deref())
+        .collect();
+    assert_eq!(parents, [Some(step.span_id.as_str()); 2]);
+
+    rec.requests[1].step = output_screen_step(STEP, "not_a_field");
+    assert_eq!(steps(&show(&rec, false)).len(), 2);
+}
+
+/// The event bound of 028 3.5.5 on a generate step, whose fields are events.
+#[test]
+fn field_events_beyond_the_bound_are_counted_and_the_counts_stay_whole() {
+    let (mut rec, _) = generation();
+    let g = entry(&mut rec);
+    let item = g.items[0].clone();
+    g.items = vec![item; 50];
+    recount(g);
+    let p = show(&rec, true);
+    let step = steps(&p)[0];
+    assert_eq!(step.events.len(), 128);
+    // One transition and 150 fields.
+    assert_eq!(attr(step, "rustev.events_cut"), Some(&TraceValue::Int(23)));
+    assert_eq!(p.events_cut, 23);
+    for (k, n) in [("generated", 100), ("absent", 50)] {
+        let k = format!("rustev.generation.count.{k}");
+        assert_eq!(attr(step, &k), Some(&TraceValue::Int(n)), "{k}");
+    }
+}
+
 /// I-1, under a policy that allows every field of the catalogue by name.
 #[test]
 fn no_digest_of_a_generated_or_context_value_is_exported_under_any_policy() {
@@ -536,10 +582,20 @@ impl DecisionBackend for Backend {
     fn cost_bound(&self, _: &[u8]) -> CostBound {
         CostBound::Bounded { max_units: 1 }
     }
-    fn infer<'a>(&'a self, _: AttemptCall<'a>) -> BoxFuture<'a, AttemptReport> {
-        Box::pin(async {
+    fn infer<'a>(&'a self, call: AttemptCall<'a>) -> BoxFuture<'a, AttemptReport> {
+        let request: serde_json::Value = serde_json::from_slice(call.projection).unwrap();
+        let screens = request["task"] == "rustev.screen/1";
+        Box::pin(async move {
             AttemptReport {
-                result: self.answer.clone(),
+                result: if screens {
+                    Ok(RawOutput::Screen {
+                        blocked: false,
+                        categories: vec![],
+                        units: ScreenUnits::NotReported,
+                    })
+                } else {
+                    self.answer.clone()
+                },
                 charge: Charge::Observed { units: 1 },
                 cancel: CancelAck::NotRequested,
                 remote: RemoteEnd::Finished,
@@ -577,6 +633,28 @@ fn generate_case() -> Case {
             ("tags".into(), TextValue::List(vec!["quiet".into()])),
         ]))),
     }
+}
+
+/// `generate_case` with each generated text screened by the same backend.
+fn screened_output_case() -> Case {
+    let mut case = generate_case();
+    let mut definition = case.plan.definition.clone();
+    let PlanStepDetail::Generate(g) = &case.plan.steps[0].detail else {
+        panic!("{:?}", case.plan.steps[0])
+    };
+    let template = g.template.clone();
+    output_screening::configure(&mut definition, &mut case.descriptor);
+    case.plan = compile_with_templates(
+        &definition,
+        std::slice::from_ref(&case.descriptor),
+        &[],
+        &[],
+        None,
+        std::slice::from_ref(&template),
+    )
+    .unwrap()
+    .plan;
+    case
 }
 
 /// The core's extraction plan with a backend that never answers.
@@ -727,6 +805,75 @@ async fn a_generation_plan_decides_with_telemetry_and_exports_no_text() {
     for d in found {
         assert!(!everything.contains(d.trim_start_matches("sha256:")));
     }
+}
+
+/// Screened output end to end: required telemetry is delivered, and every
+/// request of the step is an attempt of its one span (3.2).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_generation_plan_that_screens_its_output_keeps_its_telemetry() {
+    let case = screened_output_case();
+    let (otel, ex) = telemetry(&case);
+    let d = decide(&case, tee(Primary::new(ALL), otel.clone(), true))
+        .await
+        .unwrap();
+    settle(&otel).await;
+    assert_eq!(d.record.requests.len(), 3, "one round, two screened fields");
+    assert!(otel.stats().decisions_lost.is_empty());
+    let trees = ex.0.lock().unwrap();
+    let named =
+        |n: &str| -> Vec<&TraceLine> { trees[0].lines.iter().filter(|l| l.name == n).collect() };
+    let step = named("rustev.step");
+    assert_eq!(step.len(), 1);
+    assert_eq!(attr(step[0], "rustev.step.kind"), Some(&s("generate")));
+    let attempts = named("rustev.attempt");
+    assert_eq!(attempts.len(), 3);
+    for a in attempts {
+        assert_eq!(a.parent_span_id.as_ref(), Some(&step[0].span_id));
+    }
+}
+
+/// A cancelled decision has no evidence; the registered plan's screener
+/// binding names the step.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cancelled_decision_keeps_its_output_screening_under_the_step() {
+    let case = screened_output_case();
+    let d = decide(&case, Primary::new(ALL)).await.unwrap();
+    let mut rec = (*d.record).clone();
+    rec.termination = Termination::Cancelled;
+    rec.core = CoreEvidence::NotProduced;
+    let p = project_golden(
+        &rec,
+        Some(&case.plan),
+        &BTreeMap::new(),
+        &Bindings::default(),
+        RedactionPolicy::default(),
+    );
+    assert_eq!(steps_kinds(&p), ["generate"]);
+    assert_eq!(p.facts.attempts.len(), 3);
+}
+
+/// Every span id comes from the host's source, a skipped step's included.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_generate_step_without_requests_takes_its_span_id_from_the_source() {
+    let case = generate_case();
+    let (mut rec, _) = generation();
+    rec.requests.clear();
+    let mut ids = vec![];
+    for _ in 0..2 {
+        let (otel, ex) = telemetry(&case);
+        otel.deliver(&rec).await.unwrap();
+        settle(&otel).await;
+        let trees = ex.0.lock().unwrap();
+        ids.push(
+            trees[0]
+                .lines
+                .iter()
+                .map(|l| l.span_id.clone())
+                .collect::<Vec<_>>(),
+        );
+    }
+    assert!(ids[0].len() >= 3, "{ids:?}");
+    assert_eq!(ids[0], ids[1]);
 }
 
 /// Section 5, rows 2 and 3 (R-1).

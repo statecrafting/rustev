@@ -359,6 +359,19 @@ cargo test -p rustev-otel --locked --test generation --test golden --test projec
   `rustev.run/3` once the sink does. The new test in
   `generation.test.mjs` is 079 section 5 row 8's telemetry half.
 
+**Screened output (2026-12-23, 3.2).** The record above says one span holds
+a generate step's screened output, but a request that screens a generated
+field names its own step, `screen-output:<step>:<field>`, which the
+projection did not resolve: with the plan registered the whole decision was
+lost as `projection_unknown`, and required telemetry failed its delivery;
+without the plan each such request was a step of kind `unknown`. A request
+now belongs to the step the record's generation entries say it screens, or,
+where the record has no evidence, the step whose plan binding names it,
+never a prefix alone. The sink also drew one span id too few for a generate
+step that made no request, so its last id came from the system and not from
+the host's id source. `tests/generation.rs` covers both, and the event bound
+of 028 3.5.5 over a generate step's field events.
+
 ## Decisions at ratification
 
 The owner ratified this spec on 2026-12-22 (A-98), accepting each
