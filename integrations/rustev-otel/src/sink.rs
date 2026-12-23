@@ -830,7 +830,8 @@ impl OtelSink {
             AlwaysSampleOn::Unresolved => {
                 facts.outcome == "unresolved" || !facts.step_unresolved_reasons.is_empty()
             }
-            AlwaysSampleOn::Refusal => facts.outcome == "escalate",
+            // 028 3.9.4: `escalate`, and spec 033's `refused`.
+            AlwaysSampleOn::Refusal => matches!(facts.outcome.as_str(), "escalate" | "refused"),
             AlwaysSampleOn::Fallback => facts.fallbacks > 0,
             AlwaysSampleOn::Cancelled => facts.termination == "cancelled",
         })

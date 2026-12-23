@@ -695,6 +695,12 @@ async fn sampling_modes_and_triggers_with_metrics_for_sampled_out_decisions() {
 
     // Each always_sample_on trigger overrides a negative decision.
     let mut escalate = rec.clone();
+    // Spec 033's refusal, which 028 3.9.4 puts under the same trigger.
+    let mut refused = rec.clone();
+    if let CoreEvidence::Recorded(e) = &mut refused.core {
+        e.judgment.outcome = actionable_outcome("refused");
+        e.judgment.schema = rustev_contract::schema::JUDGMENT_V2.into();
+    }
     let mut cancelled = rec.clone();
     let mut fallback = rec.clone();
     let mut step_unresolved = rec.clone();
@@ -720,6 +726,7 @@ async fn sampling_modes_and_triggers_with_metrics_for_sampled_out_decisions() {
         (AlwaysSampleOn::Unresolved, unresolved(rec.clone())),
         (AlwaysSampleOn::Unresolved, step_unresolved),
         (AlwaysSampleOn::Refusal, escalate),
+        (AlwaysSampleOn::Refusal, refused),
         (AlwaysSampleOn::Fallback, fallback),
         (AlwaysSampleOn::Cancelled, cancelled),
     ] {

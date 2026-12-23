@@ -1283,6 +1283,15 @@ forwards the primary's selection. The projection already reads
 `a_tee_forwards_the_primary_sinks_selected_run_schema` compares the version
 the primary receives with and without the tee.
 
+**A refusal is sampled (2026-12-23, 3.9.4).** `always_sample_on: refusal`
+covers `escalate` "and B3's refusal outcomes when they land". Spec 033 (B3)
+landed and the sink still tested for `escalate` alone, so a `refused` decision
+was sampled out. It now counts as a refusal. The projection's treatment of the
+three outcomes of `rustev.judgment/2` had no test: `needs_input` and an
+`unresolved` with its action are one `projection_unknown` loss, and `refused`
+is exported by its variant name only. Tests now hold both statements. No span,
+document, metric or default changes.
+
 ## Decisions at approval
 
 Each open point of #70 and of the work order, with the answer this spec
