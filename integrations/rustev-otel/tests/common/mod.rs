@@ -47,6 +47,16 @@ pub fn plan(task: &str) -> Plan {
     p
 }
 
+/// The outcome of the CLI's committed `actionable.run-<name>` golden (spec
+/// 033): `needs`, `unresolved` or `refused`.
+pub fn actionable_outcome(name: &str) -> rustev_contract::judgment::Outcome {
+    let bytes = read(&here(&format!(
+        "../../crates/rustev-cli/tests/golden/actionable.run-{name}.json"
+    )));
+    let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    serde_json::from_value(v["judgment"]["outcome"].clone()).unwrap()
+}
+
 /// The conformance suite's generation decision (`runtime.text-result`): its
 /// run record and the plan that produced it (spec 080, 3.5).
 pub fn generation() -> (RunRecord, Plan) {

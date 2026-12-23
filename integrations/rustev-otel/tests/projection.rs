@@ -26,6 +26,33 @@ fn default_project(rec: &RunRecord, with_plan: bool) -> rustev_otel::Projected {
     )
 }
 
+fn try_project(
+    rec: &RunRecord,
+    plan: Option<&rustev_contract::plan::Plan>,
+) -> Result<rustev_otel::Projected, rustev_otel::ProjectionUnknown> {
+    let redactor = Redactor::new(RedactionPolicy::default(), Some(test_key())).unwrap();
+    project(
+        &ProjectionInput {
+            record: rec,
+            plan,
+            exchanges: &BTreeMap::new(),
+            bindings: &Bindings::default(),
+            anchor: Anchor {
+                unix_nanos: ANCHOR_NANOS,
+                kind: AnchorKind::Begin,
+            },
+            root: RootIds {
+                trace_id: [1; 16],
+                span_id: [2; 8],
+                parent_span_id: None,
+            },
+            value_bound: 4096,
+        },
+        &redactor,
+        &mut SeededIds::new(b"x"),
+    )
+}
+
 fn attr<'a>(l: &'a TraceLine, k: &str) -> Option<&'a TraceValue> {
     l.attributes.get(k).map(|a| &a.v)
 }
@@ -238,6 +265,32 @@ fn a_record_it_does_not_know_is_projection_unknown() {
         Some("0303030303030303")
     );
     assert_eq!(attr(&p.lines[0], "rustev.time_anchor"), Some(&s("begin")));
+}
+
+/// The outcomes spec 033 added, as the CLI's `actionable` plan produced them.
+/// Two are one counted loss, never a guessed span (028 3.8.4); a refusal is
+/// exported by its variant name. Draft spec 082 proposes rows for all three.
+#[test]
+fn an_actionable_outcome_is_refused_or_exported_by_name_only() {
+    let plan = plan("support");
+    for (name, exported) in [("needs", false), ("unresolved", false), ("refused", true)] {
+        let mut rec = record("support");
+        let j = &mut evidence(&mut rec).judgment;
+        j.outcome = actionable_outcome(name);
+        j.schema = rustev_contract::schema::JUDGMENT_V2.into();
+        let r = try_project(&rec, Some(&plan));
+        assert_eq!(r.is_ok(), exported, "{name}: {r:?}");
+        if let Ok(p) = r {
+            let root = &p.lines[0];
+            assert_eq!(attr(root, "rustev.outcome"), Some(&s("refused")));
+            let more: Vec<&String> = root
+                .attributes
+                .keys()
+                .filter(|k| k.starts_with("rustev.outcome."))
+                .collect();
+            assert!(more.is_empty(), "{more:?}");
+        }
+    }
 }
 
 #[test]

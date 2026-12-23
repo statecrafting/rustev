@@ -8,13 +8,13 @@ summary: >
   Draft. For a plan that declares `actionability` (spec 033), the
   OpenTelemetry projection refuses every decision that ends `unresolved` or
   `needs_input`, as one counted `projection_unknown` loss. It exports a
-  `refused` decision, but without saying who can act, without sampling it
-  under `always_sample_on: refusal` and without a log record. This spec gives
-  the three outcomes their root span attributes: the variant, the party
-  addressed, the remediation code, the causes' kinds, the refusing checks and
-  the declared question ids. Remediation parameters, question texts, override
-  reasons and the continuation digest are never exported. No document, schema
-  or record byte changes; the field catalogue gains names.
+  `refused` decision, but without saying who can act and without a log
+  record. This spec gives the three outcomes their root span attributes: the
+  variant, the party addressed, the remediation code, the causes' kinds, the
+  refusing checks and the declared question ids. Remediation parameters,
+  question texts, override reasons and the continuation digest are never
+  exported. No document, schema or record byte changes; the field catalogue
+  gains names.
 amends:
   - "028-opentelemetry-evidence-sink"
 depends_on:
@@ -58,7 +58,7 @@ telemetry, after spec 080:
 | `propose`, `escalate` | Exported. |
 | `unresolved` with its action | Refused before any span is built: "judgment outcome of a later spec". One `projection_unknown` loss. |
 | `needs_input` | The same. |
-| `refused` | Exported as `rustev.outcome` = `refused` and nothing more. Not sampled by `always_sample_on: refusal`, and no log record. |
+| `refused` | Exported as `rustev.outcome` = `refused` and nothing more. No log record. |
 
 So a host that adopts actionable outcomes loses the traces and metrics of the
 decisions that did not proceed, which are the ones an operator looks for, and
@@ -66,12 +66,13 @@ with `require_telemetry` their deliveries fail. The decision itself is
 unaffected when `require_telemetry` is false.
 
 Spec 028 foresaw part of this: 3.6.1 names `rustev.addressed_to` on
-`rustev.decisions` "with B3", and 3.9.4 says `refusal` covers "B3's refusal
-outcomes when they land". Spec 033 is B3 and landed without either.
+`rustev.decisions` "with B3". Spec 033 is B3 and landed without it. (028 3.9.4
+also put B3's refusals under `always_sample_on: refusal`; the sink has done
+that since 2026-12-23.)
 
-This is from reading `project.rs` and `sink.rs`; no test shows it yet.
-Increment 1 starts with the CLI's committed `actionable` outcomes as failing
-projection tests.
+The test `an_actionable_outcome_is_refused_or_exported_by_name_only` shows
+this table with the CLI's committed `actionable` outcomes. Increment 1 turns
+it into the tests of the new rows.
 
 ## 2. Territory
 
@@ -176,8 +177,8 @@ Under no class and no policy, because none of these is a catalogue field:
    for the three outcomes. Every other series keeps its attributes.
 2. `rustev.unresolved` with scope `outcome` counts an unresolved outcome of
    either version. `needs_input` is not counted there.
-3. `always_sample_on: refusal` also covers `refused`, as 028 3.9.4 states.
-   `unresolved` covers both versions and `needs_input`.
+3. `always_sample_on: unresolved` covers both versions of the outcome and
+   `needs_input`. `refusal` covers `refused` already.
 4. With `logs: on`, `refused` and `needs_input` decisions get one log record
    each, with the fixed bodies `decision refused: addressed to <party>` and
    `decision needs input`.
@@ -197,8 +198,8 @@ delivered and that no exported line holds a question's text.
 ### 3.8 Compatibility and release
 
 A host whose decisions were a counted loss now gets their spans, and with
-`require_telemetry` their deliveries succeed. More `refused` decisions are
-sampled and logged than today for a host that enabled those options. The
+`require_telemetry` their deliveries succeed. A host
+with logs on also gets a log record for a `refused` decision. The
 change is additive for `rustev-otel` and the npm package: a minor version
 before 1.0 (021 3.2). Ratification opens no release cycle.
 
@@ -217,7 +218,7 @@ suggestion to a host about how to answer its caller (033 3.10).
 | A `needs_input` outcome | Fields and question ids; no text, no continuation; not counted as unresolved. |
 | A remediation parameter that is an `input:` reference to a canary | The canary is in no line, log record or metric, under an all-`allow` policy. |
 | An override with a reason | `override` is `declared`; the reason is in no line. |
-| A `refused` outcome, root sampling `never`, `always_sample_on: refusal` | The trace is exported. |
+| A `needs_input` outcome, root sampling `never`, `always_sample_on: unresolved` | The trace is exported. |
 | A `refused` outcome with 130 refusals | `rustev.outcome.refusals` is 130; the root span holds at most 128 events. |
 | A redaction policy that names `rustev.outcome.continuation` | The policy is refused: not a catalogue field. |
 | A record that projects today and is not `refused` | Span lines byte-identical to today's goldens. |
