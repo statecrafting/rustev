@@ -8,7 +8,7 @@ use rustev_contract::screening::{
     OnBlock, OnUnavailable, PlanScreening, ScreenerBinding, ScreeningItemId, ScreeningStep,
 };
 
-pub(super) struct Field {
+pub(crate) struct Field {
     pub step: String,
     entry: usize,
     reference: String,
@@ -559,7 +559,10 @@ pub(super) fn dependencies(
     }
 }
 
-pub(super) fn candidate(
+/// Whether `b` can serve `d`; for a lowered screening step (`field`), also
+/// whether it can screen that field. The bound screener and every fallback
+/// meet the same checks.
+pub(crate) fn candidate(
     field: Option<&Field>,
     d: &SemanticDecl,
     b: &BackendDescriptor,

@@ -349,6 +349,19 @@ fn refused(p: Value) -> K {
 }
 
 #[test]
+fn a_typed_program_of_another_schema_is_refused() {
+    let rules = json!([rule(
+        "r",
+        json!("all"),
+        vec![pat("none", "none", json!([{ "text": "x" }]))]
+    )]);
+    let mut p = program("exact", rules);
+    assert!(build(p.clone()).is_ok());
+    p["schema"] = "rustev.rules/1".into();
+    assert!(matches!(refused(p), K::Document(_)));
+}
+
+#[test]
 fn validation_limits_at_and_past_their_bounds() {
     let p1 = |atoms: Value| pat("none", "none", atoms);
     let ok_rule = |id: &str| rule(id, json!("all"), vec![p1(json!([{ "text": "x" }]))]);

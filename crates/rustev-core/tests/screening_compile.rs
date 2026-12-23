@@ -457,6 +457,58 @@ fn text_units_round_up_and_list_multiplicity_counts() {
 }
 
 #[test]
+fn a_fallback_screener_meets_the_checks_of_the_bound_one() {
+    // Spec 035 3.5.4 and spec 078 3.8.2 hold for every screener a lowered
+    // step can reach. Without the input's field name a field-scoped screener
+    // skips its `only` rules, so as a fallback it would pass blocked text.
+    use rustev_contract::descriptor::ScreenScope;
+    use rustev_contract::execution::{CostPolicy, Delay, FailureClass};
+    use rustev_core::compile::ShortfallReason;
+    use rustev_core::compile_with;
+    let step = "screen:caller_text:0";
+    let policy = execution(
+        CostPolicy::Unlimited,
+        vec![step_exec(
+            step,
+            1,
+            &[],
+            Delay::None,
+            &["screen-b"],
+            &[FailureClass::Overloaded],
+        )],
+    );
+    let refused = |change: fn(&mut BackendDescriptor)| {
+        let mut b = backends();
+        let mut second = b[0].clone();
+        second.backend_id = "screen-b".into();
+        change(&mut second);
+        b.push(second);
+        compile_with(&definition(), &b, &[], &policy).map_err(|r| {
+            assert_eq!(r.category, Category::InvalidExecution, "{r}");
+            assert_eq!(r.shortfalls[0].backend_id, "screen-b");
+            r.shortfalls[0].reasons.clone()
+        })
+    };
+    assert!(refused(|_| {}).is_ok());
+    assert_eq!(
+        refused(|b| b.operations[0].screen.as_mut().unwrap().scope = ScreenScope::Field)
+            .unwrap_err(),
+        [ShortfallReason::FieldScoped]
+    );
+    assert_eq!(
+        refused(|b| b.operations[0].screen.as_mut().unwrap().max_text_bytes = 31).unwrap_err(),
+        [ShortfallReason::ScreenTextLimit {
+            max: 31,
+            needed: 32
+        }]
+    );
+    assert_eq!(
+        refused(|b| b.input_limit.on_excess = InputExcess::TruncateStart).unwrap_err(),
+        [ShortfallReason::ScreenInputExcess]
+    );
+}
+
+#[test]
 fn field_scoped_screener_is_no_input_screening_candidate() {
     // Spec 078 3.8.2: a `screening` entry never binds a field-scoped
     // screener; with no candidate left the refusal is category 5 with the
