@@ -35,7 +35,7 @@
     "id": "006-cli-surface",
     "implementation": "complete",
     "sectionDigests": {
-      "006-cli-surface": "4c14cfefc5e63da4e66d62920626dac4b01a0216b973f326f666ee9f6284a1ff",
+      "006-cli-surface": "ed54ae99a6eb4a24216b3a175b1c008026bc1c81bdf18ca8e9aecd066c8300d8",
       "1-purpose": "4e2e2f237b2a801fa00173df8cfad9bc84473b9b0606fbb2bcf9d0270d91a3bc",
       "2-territory": "ee3b1cab96531588fb2efc6d6a7b67db773b6749d4e9b4106a7b164f0213b910",
       "3-1-invocation-and-output": "a4493237889bb81be796ff380faec13dbf8dfd484ca6479dacb10d7b4f42f959",
@@ -56,7 +56,8 @@
       "decision-history": "303ad270260dd9e6decd8555255783cb5b83e2046e6c17d77768aecba51c445e",
       "engineering-choices": "dc8108b84dc3fbaa8d5ff56c1b148b3a62864fffc727e3c78579f07ba1a29d42",
       "implementation-record": "03e56a9a8c3d02f7c3a1c43b678024f1574a9f6368cf21b7e5910f243cc7d86c",
-      "readme-sample-record-2026-12-23": "a0856fd50d28445610dfe5d7eadf9f7693272bbbc8e820293a286f0cd3160875",
+      "readme-quick-start-record-2026-12-23": "5cccf955d445d252e0afbd40457bdc66b7471720f7f234c1093fb0df1b7209a6",
+      "readme-sample-record-2026-12-23": "62227dc1d9a9471f142ef314c26aa0322c3939401f5d84f08ea9d3e4178abeef",
       "tooling-compatibility-record-2026-10-02": "cbfadd7e1ab5201b963edec7122b6f8a21e0b2ddcce73fd622343d1688945f6a",
       "verification": "8a26cd5de979bcae91f5dc431f30058c5c5754e4c6909a618892cf285d2733df"
     },
@@ -84,13 +85,14 @@
       "Engineering choices",
       "Tooling compatibility record (2026-10-02)",
       "Contract compatibility record (2026-10-18)",
-      "README sample record (2026-12-23)"
+      "README sample record (2026-12-23)",
+      "README quick start record (2026-12-23)"
     ],
     "specPath": "specs/006-cli-surface/spec.md",
     "status": "approved",
     "summary": "Increment 2: `rustev`, a command-line host over the library. Plan check, compile and show against descriptor, rules-program, calibration and execution-policy files; run one snapshot through `rustev-runtime` on rules-program backends with a file evidence sink and optional bounded capture into a replay bundle; offline replay under an explicitly supplied trusted scope; evaluation reports with their detail and configuration companions, regression gates, and temperature fitting with its lineage record, through `rustev-eval`. Bounded file access, stable JSON output and distinct exit codes. No network, no hosting, no live inference beyond the deterministic rules backend.\n",
     "title": "CLI surface"
   },
-  "shardHash": "ceed54e3041dbfa14106b69ea1665a2c369c351fe5e067eb1f9370176d3fe9ca",
+  "shardHash": "4789c244305cd9b8f7498d33fede81229b2a12f800fdb93f9318e4ab2dc3dcd8",
   "specVersion": "1.11.0"
 }

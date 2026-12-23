@@ -628,3 +628,11 @@ the 0.7.0 id through 0.8.0, 0.8.1 and 0.9.0 with no failing check. The test
 `the_readme_shows_the_lodging_plan_id_this_version_compiles` compares it with
 the golden, so a version bump updates both. Behavior, documents and every
 other test of this spec are unchanged.
+
+## README quick start record (2026-12-23)
+
+`crates/rustev-cli/tests/readme.rs` takes the quick start's commands and
+sample outputs from `README.md`, runs the commands on the repository's copy of
+the files they download, and compares. It also checks that every relative link
+of the README names a file and that its feature table lists the features of the
+`rustev` facade. Behavior and documents of this spec are unchanged.
