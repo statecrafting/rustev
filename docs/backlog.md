@@ -4,23 +4,20 @@ This file is the canonical inventory of unfinished Rustev product work. It
 contains only tasks. Completed implementation and historical evidence stay in
 their owning specs, decision records, reports, and retained evidence stores.
 
-The current roadmap is tracking issue
-[#76](https://github.com/statecrafting/rustev/issues/76). Its child issues
-(#56 to #75) supersede or carry several items below. An item that is done,
+The 2026-10 roadmap was tracking issue
+[#76](https://github.com/statecrafting/rustev/issues/76), now closed. Its
+child issues (#56 to #75) superseded or carried several items below. An item that is done,
 now owned by an approved spec, or carried by a #76 child keeps its entry
 with a State line that points there; the owning spec and the issue are
-authoritative. Reconciled on 2026-10-16 (RUSTEV-004).
+authoritative. Reconciled on 2026-10-16 (RUSTEV-004) and on 2026-12-23.
 
 ## Immediate sequence
 
 ### RUSTEV-001: Decide spec 011
 
 - Type: feature contract and owner decision.
-- State: done. Spec `011` is approved (A-28, under R-36), with the #69
-  selections in its section 3.3 and implementation pending; carried by
-  [#69](https://github.com/statecrafting/rustev/issues/69). The
-  ratification-readiness draft named below was not landed; its points are
-  covered by the approved text.
+- State: done. Spec `011` is approved (A-28, under R-36) and
+  implementation-complete.
 - Input: clean signed draft commit
   `303446c7cdf8a4b40124920ffe112705a27ad26f` on
   `spec/011-semantic-backend-readiness`.
@@ -36,12 +33,9 @@ authoritative. Reconciled on 2026-10-16 (RUSTEV-004).
 ### RUSTEV-002: Produce the local-backend feasibility record
 
 - Type: feature feasibility and supply-chain qualification.
-- State: owned by spec `011` section 3.2 (the `rustev.embed-feasibility/1`
-  record), approved (A-28); carried by
-  [#69](https://github.com/statecrafting/rustev/issues/69). The owner
-  authorized acquiring the pinned checkpoint and an ONNX Runtime library
-  and running local CPU inference on synthetic texts for it (R-43; spec
-  `011`, Decision 18).
+- State: done under spec `011` section 3.2 (the
+  `rustev.embed-feasibility/1` record; R-43, Decision 18). The spec and the
+  record say what each platform measured.
 - Task: evaluate the selected immutable checkpoint, tokenizer,
   preprocessing, ONNX export and operators, pinned `ort` and ONNX Runtime,
   platform and linking matrix, packaging, offline acquisition, licenses,
@@ -70,9 +64,9 @@ authoritative. Reconciled on 2026-10-16 (RUSTEV-004).
 ### RUSTEV-003: Implement the first local semantic backend
 
 - Type: feature.
-- State: owned by spec `011`, approved (A-28), with implementation
-  pending and its inference dependencies gated on RUSTEV-002; carried by
-  [#69](https://github.com/statecrafting/rustev/issues/69).
+- State: done. Spec `011` is implementation-complete (2026-11-06);
+  `backends/rustev-backend-embed-linear` exists. Which platforms are
+  qualified is the feasibility record's to say.
 - Task: add `backends/rustev-backend-embed-linear` as an ordinary
   `DecisionBackend` using frozen embeddings and an externally produced,
   identified task-specific linear head.
@@ -115,10 +109,10 @@ authoritative. Reconciled on 2026-10-16 (RUSTEV-004).
 ### RUSTEV-005: Qualify adapter-scoped batching
 
 - Type: enhancement and external qualification.
-- State: implemented but disabled by default (R-28); evidence required
-  before use. Carried by
-  [#75](https://github.com/statecrafting/rustev/issues/75) (F1, item 5) under
-  spec `017`.
+- State: done under spec `044` section 3.8, for both adapters: the Jev
+  adapter measured `not_qualified` (43 of 46 pairs agree) and the remote-http
+  adapter `qualified` over a hosted Jev head (48 of 48). Adapter-scoped
+  batching stays off by default (R-28).
 - Task: qualify specs 009 and 012 shared-state same-decision batching for the
   intended adapter, including batch bounds, member attribution, partial-member
   liability, cancellation, deadlines, cost settlement, and failure behavior.
@@ -132,8 +126,8 @@ authoritative. Reconciled on 2026-10-16 (RUSTEV-004).
 
 - Type: enhancement contract.
 - State: done. Spec `017` (general runtime batching, duplicate suppression,
-  and caches) is approved (A-16, R-34); the decision-result cache that #75
-  proposes is a further amendment of `017`.
+  and caches) is approved (A-16, R-34); spec `044` amends it with the
+  decision-result cache.
 - Task: draft one separately reviewable spec covering runtime-planned batching,
   cross-request duplicate suppression, reusable inference caches, and
   persistent caches. Treat adapter-scoped batching as an existing special case.
@@ -146,10 +140,9 @@ authoritative. Reconciled on 2026-10-16 (RUSTEV-004).
 ### RUSTEV-007: Implement general runtime optimization
 
 - Type: enhancement.
-- State: in progress under spec `017`. Increment 1 (runtime-planned
-  batching, bounded memory cache and invalidation) is implemented; increment
-  2 (concurrent duplicate suppression, persistent caches) and the benchmarks
-  are carried by [#75](https://github.com/statecrafting/rustev/issues/75).
+- State: done. Spec `017` (increment 1) and spec `044` (increment 2:
+  duplicate suppression, persistent and decision-result caches, benchmarks)
+  are implementation-complete.
 - Task: implement only the ratified batching, duplicate-suppression, and cache
   contract, preserving bounded admission, deterministic core semantics,
   request isolation, explicit unresolved outcomes, and honest evidence.
@@ -159,10 +152,8 @@ authoritative. Reconciled on 2026-10-16 (RUSTEV-004).
 ### RUSTEV-008: Add live re-execution
 
 - Type: feature.
-- State: owned by spec `026` (live re-execution), approved (A-17), with
-  implementation pending; superseded by
-  [#74](https://github.com/statecrafting/rustev/issues/74) (E3), which
-  implements `026` and extends it to dataset scale.
+- State: done. Spec `026` is implementation-complete, and spec `043`
+  extends it to dataset scale.
 - Task: specify and implement fresh re-execution separately from spec 004's
   offline historical reproduction. Define authorization inputs, new
   observations, backend dispatch, cost, retention, divergence, cancellation,
@@ -173,9 +164,9 @@ authoritative. Reconciled on 2026-10-16 (RUSTEV-004).
 ### RUSTEV-009: Add dynamic questions as a narrow class
 
 - Type: feature.
-- State: owned by spec `019` (dynamic questions as a narrow evaluated
-  class), approved (A-18), with implementation pending. #76 lists it as a
-  basis for future multi-turn work, not as a child issue.
+- State: done with scripted backends. Spec `019` is
+  implementation-complete; it claims no accuracy, calibration or production
+  readiness.
 - Task: define dynamic questions as a separately evaluated class with narrower
   claims, bounded labels and context, capability disclosure, abstention,
   injection-resistant data handling, cost limits, and dedicated evaluation.
@@ -187,10 +178,10 @@ authoritative. Reconciled on 2026-10-16 (RUSTEV-004).
 ### RUSTEV-010: Qualify a production remote transport and served identity
 
 - Type: fix and production qualification.
-- State: owned by spec `022` (amends `012`), approved (A-21), with
-  implementation pending; superseded by
-  [#68](https://github.com/statecrafting/rustev/issues/68) (C3). Live
-  stages still need external evidence within R-29's testing cap.
+- State: done. Spec `022` (amends `012`) is implementation-complete:
+  the direct transport with a pinned version, and the owner's acceptance of
+  its first qualification record (A-72). Production use, deployment and
+  real-user data stay separate owner acts.
 - Task: qualify TypeSafe's direct API with a pinned version, or prove and record
   equivalent Gateway pinning. Bind request and response shapes, transport,
   endpoint, served model identity, privacy posture, retries, timeouts, TLS,
@@ -203,9 +194,9 @@ authoritative. Reconciled on 2026-10-16 (RUSTEV-004).
 ### RUSTEV-011: Produce real labeled quality and calibration evidence
 
 - Type: quality enhancement and external qualification.
-- State: owned by spec `023`, approved (A-22, R-36, R-37), with
-  implementation pending; still dependent on external evidence, since no
-  dataset is admitted yet. Scheduled in wave 4 of #76.
+- State: open. Spec `023` is implementation-complete for the admission
+  and qualification procedure (A-46); no dataset is admitted, so no quality
+  or calibration claim exists. It needs a dataset the owner admits.
 - Task: identify an appropriately licensed public dataset or independently
   human-labeled dataset, record provenance, labeling method, splits and
   limitations, bind the dataset and evaluator configuration, then measure
@@ -260,16 +251,9 @@ authoritative. Reconciled on 2026-10-16 (RUSTEV-004).
 ### RUSTEV-015: Deliver optional ecosystem integrations and hosting
 
 - Type: feature.
-- State: owned by spec `010`, approved (A-15), with implementation pending.
-  The owner approved the three binding records and confirmed their
-  written text (R-44, A-45). The
-  `rustev-rahi` and `rustev-aicortex` records pass and both crates are
-  implemented; the `rustev-aicortex` record passes since spec `021` 3.4's
-  source rule covers the release closure (R-49). The
-  `rustev-serve` record refuses until spec `042`'s contract documents exist
-  and its Sigstore crate is assessed.
-  The service part is carried by
-  [#57](https://github.com/statecrafting/rustev/issues/57) (A2).
+- State: done. Spec `010` is implementation-complete;
+  `rustev-aicortex`, `rustev-rahi` and `rustev-serve` exist, and spec `042`
+  owns the service contract.
 - Task: specify and implement only evidenced needs for `rustev-aicortex`,
   `rustev-rahi`, and `rustev-serve` under `integrations/`.
 - Required boundaries: Aicortex supplies attributed context and receives only
@@ -282,9 +266,7 @@ authoritative. Reconciled on 2026-10-16 (RUSTEV-004).
 ### RUSTEV-016: Refine the remote protocol and transport
 
 - Type: enhancement.
-- State: owned by spec `020` (remote protocol and evidence refinements),
-  approved (A-19), with implementation pending. #76 children A2, C1 and F1
-  depend on it.
+- State: done. Spec `020` is implementation-complete.
 - Task: evaluate and separately specify `rustev.run/2` structured remote
   evidence, runtime-planned batch dispatch, per-phase timeouts, connection
   reuse, and a principal option for host-operated remote endpoints.
@@ -294,11 +276,9 @@ authoritative. Reconciled on 2026-10-16 (RUSTEV-004).
 ### RUSTEV-017: Define packaging and publish the first release
 
 - Type: release feature.
-- State: owned by spec `021`, approved (A-20), with candidate
-  implementation pending; approval authorizes no publication, tag or
-  release. Its extension to the facade crate, new integrations, npm packages
-  and the service image is carried by
-  [#58](https://github.com/statecrafting/rustev/issues/58) (A3, OD-6).
+- State: done. Spec `021` is implementation-complete and releases are
+  published, the latest `v0.9.0`; spec `031` owns the public API and the
+  release family. Every release stays the owner's act.
 - Task: define crate boundaries and publishability, version policy, registry
   contents, feature policy, dependency and license audit, reproducible package
   checks, signed tag and release artifacts, release notes, and registry-only
@@ -306,8 +286,6 @@ authoritative. Reconciled on 2026-10-16 (RUSTEV-004).
 - Done when: the governed release spec is approved and complete, published
   crates resolve without path or Git overrides, the signed release identity is
   verified, and a fresh consumer proves the public surface.
-- Boundary: current `0.1.0`, `publish = false` manifests and immutable Git
-  consumption are not a release.
 
 ## Deferred research and non-default directions
 
@@ -343,11 +321,11 @@ authoritative. Reconciled on 2026-10-16 (RUSTEV-004).
 ### RUSTEV-021: Evaluate extension mechanisms without dynamic plugin loading
 
 - Type: research.
-- State: not schedulable under D-06 without an explicit amendment. Related:
-  OD-5 of #76 would clarify D-06 so that seams implemented in a host language
-  through a Node binding, or across a remote protocol, count as explicit
-  composition rather than dynamic plugin loading. OD-5 is not yet recorded
-  in the decisions record and does not resolve this item.
+- State: not schedulable under D-06 without an explicit amendment.
+  Related: R-38 (OD-5 of #76) clarifies D-06, so seams implemented in a host
+  language through the Node binding, or across a remote protocol, count as
+  explicit composition rather than dynamic plugin loading. It does not
+  resolve this item.
 - Task: if static Rust traits and versioned remote adapters prove insufficient,
   produce evidence and compare sandboxed extensions against current explicit
   composition. Do not introduce dynamic plugin loading or a marketplace by
