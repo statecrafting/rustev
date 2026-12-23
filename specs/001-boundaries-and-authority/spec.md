@@ -380,6 +380,8 @@ sh -c 'for d in crates tools; do [ -d "$d" ] || continue; if grep -rnE "(struct|
   are unchanged, and every spec still runs exactly once. The same limit
   ejected #613, a lockfile change, on 2026-12-03 (run 47051600424,
   `selection` cancelled at 45 minutes, every other job green).
+- 2026-12-22: A-100. The design document this spec owns lists spec `025` as
+  retired. Editorial only; no principle, boundary or check changed.
 
 ## Profile upgrade record (2026-10-02)
 
