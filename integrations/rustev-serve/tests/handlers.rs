@@ -349,9 +349,11 @@ async fn http_routes_enforce_group_headers_declared_and_chunked_body_bounds() {
     let listener = s.config.listeners.as_slice()[0].clone();
     let mut task = tokio::spawn(rustev_serve::transport::listen(s.clone(), listener));
     tokio::time::timeout(Duration::from_secs(2), async {
-        while !path.exists() {
+        // The path exists from `bind`, before `listen` accepts: only a
+        // connection shows that the listener is up.
+        while tokio::net::UnixStream::connect(&path).await.is_err() {
             if task.is_finished() {
-                panic!("listener exited before binding: {:?}", (&mut task).await);
+                panic!("listener exited before accepting: {:?}", (&mut task).await);
             }
             tokio::task::yield_now().await;
         }
