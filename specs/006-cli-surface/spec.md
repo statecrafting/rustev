@@ -619,3 +619,12 @@ Spec 032's contract additions (a `present_when` member on record types, the
 `corroborate` step kind and the snapshot entry's optional `grade`) are not
 covered by this crate's exhaustive patterns and struct literals; the CLI's calibration lookup and its plan test treat a corroborate step as not semantic.
 Behavior, documents and tests of this spec are unchanged.
+
+## README sample record (2026-12-23)
+
+`README.md` shows the output of `plan compile` for the lodging plan with a
+shortened plan id. The id covers the compiler's version. The sample kept
+the 0.7.0 id through 0.8.0, 0.8.1 and 0.9.0 with no failing check. The test
+`the_readme_shows_the_lodging_plan_id_this_version_compiles` compares it with
+the golden, so a version bump updates both. Behavior, documents and every
+other test of this spec are unchanged.
