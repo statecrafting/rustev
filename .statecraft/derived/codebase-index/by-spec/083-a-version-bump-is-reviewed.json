@@ -1,0 +1,32 @@
+{
+  "mapping": {
+    "amends": [
+      "058-one-tagged-run-releases-the-family"
+    ],
+    "dependsOn": [
+      "001-boundaries-and-authority",
+      "031-public-api-and-release-family",
+      "058-one-tagged-run-releases-the-family"
+    ],
+    "implementingPaths": [],
+    "resolvedUnits": [
+      {
+        "locations": [
+          {
+            "file": "docs/decisions/00-founding-decisions.md"
+          }
+        ],
+        "ownership": false,
+        "sourceField": "references",
+        "unit": {
+          "kind": "file",
+          "path": "docs/decisions/00-founding-decisions.md"
+        }
+      }
+    ],
+    "specId": "083-a-version-bump-is-reviewed",
+    "specStatus": "draft"
+  },
+  "schemaVersion": "1.3.0",
+  "shardHash": "47758007b067dfbf744cf915c153cd6fdb02397bea9b8efc6d0b674da4fca857"
+}
