@@ -1771,6 +1771,12 @@ grype 0.120.1 with the database of 2026-12-11 found nothing. The
 operator note above no longer applies: the image has no glibc resolver,
 and its exception is removed (spec 060).
 
+2026-12-23 (tests only, no claim of this spec changes): the shared
+conformance runner (3.17) and the HTTP handler test treated a Unix
+listener as started once its socket path existed. The path exists from
+`bind`, before `listen` accepts, so under load the first request could be
+refused. Both now wait until a connection succeeds.
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child

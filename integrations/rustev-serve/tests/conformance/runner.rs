@@ -323,7 +323,9 @@ async fn start(
         for _ in 0..200 {
             up = match &target {
                 Target::Tcp(addr, _) => tokio::net::TcpStream::connect(addr).await.is_ok(),
-                Target::Unix(path) => path.exists(),
+                // The path exists from `bind`, before `listen` accepts: only
+                // a connection shows that the listener is up.
+                Target::Unix(path) => tokio::net::UnixStream::connect(path).await.is_ok(),
             };
             if up || task.is_finished() {
                 break;
