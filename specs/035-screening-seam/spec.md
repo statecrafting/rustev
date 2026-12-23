@@ -1024,6 +1024,17 @@ acceptance group. Acceptance, item by item:
 
 Every acceptance item holds, so `implementation` is `complete`.
 
+**Fallback screeners are checked (2026-12-23, 3.5.4).** An execution policy may
+give a lowered screening step a fallback backend. The compiler checked such a
+fallback as an ordinary proposition backend, so it accepted one whose
+`max_text_bytes` is below the field's `max_bytes`, whose input limit truncates,
+or, since spec 078, whose profile is field-scoped. Input screening names no
+field, so a field-scoped fallback skipped its field lists and could pass text
+they block. Every fallback now meets the checks of the bound screener. As for
+any fallback that cannot serve its step (spec 003), the refusal is category 12
+with the shortfall. A plan with such a fallback no longer compiles or loads; no
+other plan, identity or golden changes.
+
 ## Facts relied on
 
 Read on 2026-10-17 from the AWS documentation named; re-confirmed at the

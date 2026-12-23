@@ -220,7 +220,7 @@
       }
     ],
     "sectionDigests": {
-      "035-untrusted-text-screening-seam-amends-002-003-and-009": "a74551aa62e4cfe01db752ef87e054ea8e4de96c8350bd66b62adce7029d1f73",
+      "035-untrusted-text-screening-seam-amends-002-003-and-009": "0cae0baaab628432d8686927e62bd1f8e7d247334f6090b6498a8707f0de2c28",
       "1-purpose": "b55f92ecbb9ed3b5a29fc31d21c08319053a3ec820d01a5108e68659cb82860a",
       "2-1-binding-principles-of-76": "9826edf89a9ccf289c81a45ebc975bf82443f7a8f9cffda17a2942c3403efc7d",
       "2-territory": "32c0fe06608ad4ee2076ea56e8dbd695594a4e0b7e1b7c7a633748dad4e76d21",
@@ -248,7 +248,7 @@
       "acceptance": "f47b9c395480eea127c60bdafe4d220c8c2984c10dbd6c09c72a9a9683cad19c",
       "decisions-at-approval": "d4258072b38094ef047ded0a4a4398fd64c5a67d35ba2b20a0c9fd5717b2831e",
       "facts-relied-on": "f770d42ca292aed0dc2a8ecbf6a20b99e87743e3733d235d13523958a11cd661",
-      "implementation-record": "24323937ac58e7d6e2e45ce744ad8122a8839e155b70ed5b9a7691ac625491b2",
+      "implementation-record": "102fb4df04c21f49f3ff4052e1f96c172be87cb087db9e5a844732b5806a9ad6",
       "verification": "e08afabd330ca9d4edbc457d3776b784e85bd090a566aa8c31cd081e647c33e9"
     },
     "sectionHeadings": [
@@ -288,6 +288,6 @@
     "summary": "An amendment of approved specs 002, 003 and 009, for #76 child B7 (#65). A definition may declare a `screening` block that names untrusted text fields (caller text, third-party text, list item text), the screener backend that judges each one, a consequence on block (`refuse`, `drop_field`, `drop_text`, `drop_item`) and a consequence when the screener is unavailable (`fail_closed`, `skip_generation`, `fail_open`). The block compiles down to ordinary `proposition` steps, one text value per request, plus consequence rules evaluated before the selection policy; a screener is an ordinary backend that declares a `screen` profile (categories, maximum text bytes, text unit size) and uses the general per-capability `isolation: per_item` member this spec introduces. In a definition that declares screening, the compiler refuses a model step that reads unscreened untrusted text. A blocked value under `refuse` yields spec 033's `refused` outcome with its computed addressing. Adds a `screen_unavailable` unresolved reason, an explicit withheld marker in projections, per-value screening evidence with digests only, text-unit budgets, verdict caching through spec 017's cache, the reserved `rustev.screening` metric of spec 028, a per-item isolation rule for spec 009 remote adapters, and the mapping constraints for spec 030's reserved Bedrock screening values. New members go into the shared #76 track versions (`rustev.definition/2`, `rustev.plan/3`, `rustev.evidence/2`, `rustev.judgment/2`, `rustev.run/3`); definitions, descriptors and plans that use no #76 construct keep byte-identical identities. Approved (A-32); implementation is complete.\n",
     "title": "Untrusted-text screening seam (amends 002, 003 and 009)"
   },
-  "shardHash": "f1011280a16176153d59b9c7a5244a283917687d8b1fa81949a85009dab37097",
+  "shardHash": "6a9bfd560143c8412490b497a153f615ad1bcdc08c5e7238ae75ac01701feee4",
   "specVersion": "1.11.0"
 }

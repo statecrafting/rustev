@@ -21,7 +21,7 @@ use rustev_contract::plan::{
 };
 use rustev_contract::{Identified, schema};
 
-use crate::compile::{Category, Refusal, Shortfall, check_candidate};
+use crate::compile::{Category, Refusal, Shortfall};
 
 fn refuse<T>(subject: impl Into<String>, detail: impl Into<String>) -> Result<T, Refusal> {
     Err(Refusal {
@@ -118,6 +118,7 @@ fn validate_optimization(policy: &OptimizationPolicy) -> Result<(), Refusal> {
 pub(crate) fn validate(
     policy: &ExecutionPolicy,
     def: &Definition,
+    screens: &[crate::compile::screening::Field],
     sorted: &[&BackendDescriptor],
     details: &BTreeMap<String, PlanStepDetail>,
     bind_ctx: &BTreeMap<String, (u64, u64)>,
@@ -294,7 +295,14 @@ pub(crate) fn validate(
                         .map_err(|e| e.shortfalls.into_iter().flat_map(|s| s.reasons).collect())
                 }
                 (StepBody::Semantic(d), PlanStepDetail::Semantic(primary)) => {
-                    check_candidate(d, b, primary.requires, options_needed, bound)
+                    crate::compile::screening::candidate(
+                        screens.iter().find(|f| f.step == decl.id),
+                        d,
+                        b,
+                        primary.requires,
+                        options_needed,
+                        bound,
+                    )
                 }
                 (StepBody::Extract(e), PlanStepDetail::Extract(primary)) => {
                     crate::extraction_compile::candidate(
@@ -735,8 +743,15 @@ mod tests {
             }],
         };
         let details = BTreeMap::from([(step.id.clone(), step.detail.clone())]);
-        let refusal = validate(&policy, &plan.definition, &[], &details, &BTreeMap::new())
-            .expect_err("a missing primary descriptor must be refused");
+        let refusal = validate(
+            &policy,
+            &plan.definition,
+            &[],
+            &[],
+            &details,
+            &BTreeMap::new(),
+        )
+        .expect_err("a missing primary descriptor must be refused");
         assert_eq!(refusal.category, Category::InvalidExecution);
         assert_eq!(refusal.subject, format!("step:{}", step.id));
         assert_eq!(

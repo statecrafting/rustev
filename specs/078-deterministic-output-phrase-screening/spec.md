@@ -601,6 +601,15 @@ Section 5 coverage, by row:
 | Capture replayed offline | both `generation_replay` end-to-end tests |
 | No screen program: unchanged bytes | `rustev-contract` `screening_wire::screen_scope_is_omitted_when_value_and_binds_identity_when_field`, `rustev-core` `identity` and `reference_plans`, and every existing golden and conformance case, unchanged |
 
+**Two refusals added (2026-12-23).** A field-scoped screener was refused as the
+screener of a `screening` entry but accepted as the runtime fallback of its
+lowered step (3.8.2, R-2); it is now refused there too, as spec 035's record of
+this date states. `ScreenRulesBackend::new` accepted a typed program whose
+`schema` is not `rustev.screen-rules/1`, which `load` and `from_bytes` already
+refused (3.1). Tests:
+`screening_compile::a_fallback_screener_meets_the_checks_of_the_bound_one` and
+`screen_tests::a_typed_program_of_another_schema_is_refused`.
+
 ## Decisions at ratification
 
 The owner ratified this spec on 2026-12-16 (A-97), accepting each

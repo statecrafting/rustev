@@ -2180,7 +2180,9 @@ fn compile_generation(
     // (spec 003, 3.2.3).
     let mut plan_execution = match execution {
         None => PlanExecution::None,
-        Some(policy) => crate::execution::validate(policy, def, &sorted, &details, &bind_ctx)?,
+        Some(policy) => {
+            crate::execution::validate(policy, def, &screens, &sorted, &details, &bind_ctx)?
+        }
     };
     // The decision-result cache's key schema and refresh closure (spec 044,
     // 3.1).

@@ -352,6 +352,15 @@ fn check_pattern(at: &str, p: &Pattern, case: CaseMode) -> Result<CPattern, Scre
 /// Validate a program (spec 078, 3.2).
 fn check(p: &ScreenRulesProgram) -> Result<Vec<CRule>, ScreenProgramError> {
     use ScreenProgramErrorKind as K;
+    if p.schema != SCHEMA {
+        return Err(err(
+            "schema",
+            K::Document(DocumentError::Schema {
+                expected: SCHEMA,
+                found: p.schema.chars().take(80).collect(),
+            }),
+        ));
+    }
     let id = p.backend_id.as_bytes();
     if id.is_empty()
         || id.len() > limits::BACKEND_ID_BYTES
