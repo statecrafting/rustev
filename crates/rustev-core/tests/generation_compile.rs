@@ -741,3 +741,77 @@ fn a_decision_cache_over_generation_steps_compiles() {
     );
     assert_ne!(cached.id, compile(None).unwrap().id);
 }
+
+/// Output screening has one bound screener and no runtime fallback, so the
+/// checks at binding are the only ones needed (specs 035 3.5.4, 078 3.8).
+#[test]
+fn output_screening_takes_no_fallback_and_checks_the_screener_it_binds() {
+    use rustev_contract::descriptor::InputExcess;
+    use rustev_contract::execution::*;
+    let (mut d, p, mut b) = fixture();
+    output_screening::configure(&mut d, &mut b);
+    let id = d.steps[0].id.clone();
+
+    // A screener that truncates or states no text unit never binds. The text
+    // limit is covered by the test above.
+    let mut truncates = b.clone();
+    truncates.input_limit.on_excess = InputExcess::TruncateEnd;
+    let mut no_unit = b.clone();
+    no_unit
+        .operations
+        .last_mut()
+        .unwrap()
+        .screen
+        .as_mut()
+        .unwrap()
+        .text_unit_bytes = 0;
+    for bad in [&truncates, &no_unit] {
+        assert_eq!(run(&d, &p, bad).unwrap_err().category, C::NoCapableBackend);
+    }
+
+    // A second backend that generates, and screens fewer bytes than needed.
+    let mut other = b.clone();
+    other.backend_id = "zz-other".into();
+    other
+        .operations
+        .last_mut()
+        .unwrap()
+        .screen
+        .as_mut()
+        .unwrap()
+        .max_text_bytes = 1;
+    let backends = [b.clone(), other];
+    let with = |step: &str| {
+        let policy = common::execution(
+            CostPolicy::Unlimited,
+            vec![common::step_exec(
+                step,
+                1,
+                &[],
+                Delay::None,
+                &["zz-other"],
+                &[FailureClass::Overloaded],
+            )],
+        );
+        compile_with_templates(
+            &d,
+            &backends,
+            &[],
+            &[],
+            Some(&policy),
+            std::slice::from_ref(&p),
+        )
+    };
+    // No execution entry can name the output screening of a field.
+    for field in ["headline", "why"] {
+        let r = with(&output_screen_step(&id, field)).unwrap_err();
+        assert_eq!(r.category, C::InvalidExecution, "{r}");
+        assert!(r.shortfalls.is_empty(), "{r}");
+    }
+    // A fallback of the generation step leaves the screener as bound.
+    let c = with(&id).unwrap();
+    let PlanStepDetail::Generate(g) = &c.plan.steps[0].detail else {
+        panic!()
+    };
+    assert_eq!(g.output_screener.as_ref().unwrap().backend_id, b.backend_id);
+}

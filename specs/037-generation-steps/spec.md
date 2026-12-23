@@ -1214,6 +1214,14 @@ are out of scope (section 4), and admitting Bedrock's reserved `generate`
 value is its own change under 030 3.12, made only after spec 030 is
 complete.
 
+**Output screening binding, tested (2026-12-23).** Output screening has one
+bound screener and no runtime fallback: an execution entry cannot name a
+field's output screening, a fallback of the generation step leaves the screener
+as bound, and a screener that truncates its input or states no text unit never
+binds. Test:
+`generation_compile::output_screening_takes_no_fallback_and_checks_the_screener_it_binds`.
+No behavior changes.
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child
