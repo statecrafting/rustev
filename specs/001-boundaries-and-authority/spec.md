@@ -313,7 +313,6 @@ sh -c 'for d in crates tools; do [ -d "$d" ] || continue; if grep -rnE "(struct|
   issue #76: status notes added to the design, backlog states point at their
   owning specs or #76 children. Editorial only; no principle, boundary or
   check changed.
-
 - 2026-10-21: R-45. 3.5 amended: a transitive violation found in the
   workspace-wide `cargo metadata` resolution stands only when the crate's
   own `cargo tree -p` resolution confirms it, and it stands when that graph
@@ -382,6 +381,9 @@ sh -c 'for d in crates tools; do [ -d "$d" ] || continue; if grep -rnE "(struct|
   `selection` cancelled at 45 minutes, every other job green).
 - 2026-12-22: A-100. The design document this spec owns lists spec `025` as
   retired. Editorial only; no principle, boundary or check changed.
+- 2026-12-23: the design document's status notes and `docs/backlog.md` were
+  reconciled again with the governed specs, 011, 017, 019 to 023, 026 and 044
+  among them. Editorial only; no principle, boundary or check changed.
 
 ## Profile upgrade record (2026-10-02)
 

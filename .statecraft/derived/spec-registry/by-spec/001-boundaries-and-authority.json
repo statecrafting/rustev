@@ -43,7 +43,7 @@
     "id": "001-boundaries-and-authority",
     "implementation": "complete",
     "sectionDigests": {
-      "001-ecosystem-boundaries-proposals-versus-authority-and-product-principles": "0a91de87f23d040b061227d17b0e8a6fe09765b5c140120e0683b597c172c048",
+      "001-ecosystem-boundaries-proposals-versus-authority-and-product-principles": "7cc5906f5480e2f8f48be7703866b3ff2bc2caa7d7bc2d811f339270bd662e4f",
       "1-purpose": "23d9fbfd79c7d53855467fa3936d5b3587d0827055ec39dc204addca739a071f",
       "2-territory": "c011c575f7bd83c135b1913052b322c24e052219daaba432722e5187a695a5c7",
       "3-1-responsibilities": "9239843abb6815deae05a2316acdf2bccb66d4c1a40ba6272b5163b0714aaa28",
@@ -57,7 +57,7 @@
       "4-out-of-scope": "30a6983b336dcd6d618d6c7c0e79c40ca2f613a405388db45671aea9b51e4b46",
       "5-observable-negative-cases": "ed4f8a5dc1222abdb7b175f801fe1fff4affd9f10758ff1aeee33d3194125af3",
       "acceptance": "6745eef13e379ef3665bc3d6f9153896b02a987b6d493e3b6920797347a3e5f8",
-      "decision-history": "b892ddd204f9f1112074b3df4705f6d688ac433a6a39d33cc67e575590f9fe53",
+      "decision-history": "64bac41e0844d8dd33a5c03041d6a4bbcf8a43aae912a36203016eacbd4ee190",
       "engine-upgrade-record-2026-10-02": "8cfcc682ca909b50cbf09611e2b7364ad69cf404c792c633ddc5e4ff20bb1937",
       "implementation-record": "52419cd7b88d1b024a3d22f2d0d0ef6f4b538f4bd4846122dedc955cbeeb9d41",
       "profile-and-engine-upgrade-record-2026-11-05": "aced93d03af82ad429e52cae4af30e3a4d43bb77266c2e1f884232d1dfee0968",
@@ -103,6 +103,6 @@
     "summary": "What Rustev owns and refuses to own within the ecosystem (spec-spine, Aicortex, Rahi, statecraft-cli, applications), the rule that Rustev produces proposals and never grants, the provenance classes of Rustev outputs, the dependency layout that keeps contracts transport-neutral and the core free of integrations, and the product principles that are the constitution's principles VI onward. Owns the workspace manifest, the Makefile and the boundary check that enforces the dependency rules.\n",
     "title": "Ecosystem boundaries, proposals versus authority, and product principles"
   },
-  "shardHash": "430072e97c20e612a723d52f8dcc379a1f5a46663f9cf971268ce4747b53148a",
+  "shardHash": "1fa9e50127d9e75ff7ef3c2d4da3989c9188e5c958e94ca91e9bc1d349b97ab2",
   "specVersion": "1.11.0"
 }
