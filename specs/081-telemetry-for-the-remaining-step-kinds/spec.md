@@ -67,9 +67,11 @@ a host with telemetry:
 
 Each is one `projection_unknown` loss per decision. The decision is unchanged
 when `require_telemetry` is false, and its delivery fails when it is true
-(080 3.3). The second row was found by reading the projection against the
-committed `screening.plan.json` and `screening.eval.pass.json` goldens of
-`rustev-core`; increment 1 starts with a failing test that confirms it.
+(080 3.3). The second row was confirmed on
+2026-12-23 by projecting `rustev-core`'s committed `screening.plan.json` with
+its `screening.eval.pass.json` evidence, over 080's implementation: the
+projection answers "step screen:caller_text:0 is not in the registered plan".
+Increment 1 starts with that case as a failing test.
 
 ## 2. Territory
 
@@ -174,6 +176,8 @@ extract step has `gen_ai.operation.name` `extract`.
 
 ### 3.5 `accept_model_derived`
 
+Every attribute is on the step span.
+
 | Name | Class | Source |
 |---|---|---|
 | `rustev.acceptance.field` | plan-metadata | `field` |
@@ -184,7 +188,9 @@ extract step has `gen_ai.operation.name` `extract`.
 
 ### 3.6 `rank` and `select`
 
-| Name | Kind | Class | Source |
+Every attribute is on the step span of the kind named.
+
+| Name | Step kind | Class | Source |
 |---|---|---|---|
 | `rustev.ranking.mode` | rank | enum | `listwise`, `pointwise`, `pairwise` |
 | `rustev.ranking.count.pool`, `.ranked`, `.unranked`, `.dropped` | rank | number | list lengths |
@@ -201,6 +207,8 @@ A decision with at least one backfilled entry adds one to the
 reserved. An exact `rank` operation keeps today's projection.
 
 ### 3.7 `corroborate`
+
+Every attribute is on the step span.
 
 | Name | Class | Source |
 |---|---|---|
