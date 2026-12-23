@@ -1,9 +1,13 @@
 # The project's gitleaks configuration (secret-scan, spec 044 section 3.6):
-# gitleaks' default rules, with one allowlist. Spec 011's feasibility record
+# gitleaks' default rules, with two allowlists. Spec 011's feasibility record
 # and its evidence bind public files (checkpoint, tokenizer, runtime) by
 # SHA-256, and the generic-api-key rule reads a `"..._sha256": "<64 hex>"`
 # pair as a key. Only such digest pairs, only under the qualification
 # directory, are allowed; every other finding there still fails.
+# The second (the owner's decision of 2026-12-22) allows spec-spine's section
+# digests: in a generated registry shard, a line holding only a heading
+# anchor and the SHA-256 of its text, which the same rule reads as a key when
+# the heading contains the word "key". Anything else in a shard still fails.
 [extend]
 useDefault = true
 
@@ -13,3 +17,11 @@ condition = "AND"
 regexTarget = "match"
 paths = ['''^backends/rustev-backend-embed-linear/qualification/''']
 regexes = ['''sha256"\s*:\s*"[0-9a-f]{64}"''']
+
+[[allowlists]]
+description = "spec-spine section digests: a heading anchor and the SHA-256 of its text, in a generated registry shard"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "line"
+paths = ['''^\.statecraft/derived/spec-registry/by-spec/[^/]+\.json$''']
+regexes = ['''^\s*"[a-z0-9-]+": "[0-9a-f]{64}",?\s*$''']
