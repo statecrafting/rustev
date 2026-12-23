@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use rustev_contract::definition::{Operation, ProvenanceClass, StepBody};
 use rustev_contract::evidence::{EvidenceRecord, InputStatus, StepEvidence, StepStatus};
+use rustev_contract::generation::{output_screen_binding, output_screen_step};
 use rustev_contract::generation_result::{
     FieldOrigin, GenerationEvidence, GenerationSkipReason, GenerationState, TextSource,
 };
@@ -324,7 +325,7 @@ struct Ctx<'a> {
     anchor_kind: AnchorKind,
 }
 
-impl Ctx<'_> {
+impl<'a> Ctx<'a> {
     fn step_body(&self, step: &str) -> Option<&StepBody> {
         self.plan?
             .definition
@@ -351,6 +352,23 @@ impl Ctx<'_> {
     fn is_generate(&self, step: &str) -> bool {
         self.generation(step).is_some()
             || matches!(self.step_body(step), Some(StepBody::Generate(_)))
+    }
+
+    /// The step a request belongs to: the generate step whose text it
+    /// screens (spec 037), by the record's own evidence or else the
+    /// registered plan, and otherwise the step it names.
+    fn owner(&self, step: &'a str) -> &'a str {
+        let screens = |g: &&GenerationEvidence| {
+            g.items
+                .iter()
+                .flat_map(|i| i.generated.keys())
+                .any(|f| output_screen_step(&g.step, f) == step)
+        };
+        self.evidence
+            .and_then(|e| e.generation.as_ref()?.iter().find(screens))
+            .map(|g| g.step.as_str())
+            .or_else(|| output_screen_binding(self.plan?, step).map(|(id, _)| id))
+            .unwrap_or(step)
     }
 
     fn generation(&self, step: &str) -> Option<&GenerationEvidence> {
@@ -596,7 +614,7 @@ pub fn project(
     let mut take = |step: &str| -> Vec<&RequestRecord> {
         let mut out = vec![];
         for (i, r) in rec.requests.iter().enumerate() {
-            if !used[i] && r.step == step {
+            if !used[i] && ctx.owner(&r.step) == step {
                 used[i] = true;
                 out.push(r);
             }
@@ -612,11 +630,12 @@ pub fn project(
         });
     }
     for r in &rec.requests {
-        if ctx.is_generate(&r.step) {
-            let requests = take(&r.step);
+        let step = ctx.owner(&r.step);
+        if ctx.is_generate(step) {
+            let requests = take(step);
             if !requests.is_empty() {
                 order.push(StepRow {
-                    step: &r.step,
+                    step,
                     evidence: None,
                     requests,
                 });

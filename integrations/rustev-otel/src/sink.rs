@@ -662,7 +662,9 @@ impl OtelSink {
                     .map(|r| r.attempts.len())
                     .sum::<usize>()
                 + match &record.core {
-                    rustev_contract::run::CoreEvidence::Recorded(e) => e.steps.len(),
+                    rustev_contract::run::CoreEvidence::Recorded(e) => {
+                        e.steps.len() + e.generation.as_ref().map_or(0, Vec::len)
+                    }
                     _ => 0,
                 };
             let mut ids = PreDrawn::default();
