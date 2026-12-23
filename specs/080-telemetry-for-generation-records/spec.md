@@ -350,6 +350,11 @@ cargo test -p rustev-otel --locked --test generation --test golden --test projec
   step (R-1). `tests/generation.rs` covers section 5; the goldens are
   `generation.trace.jsonl` and `generation.allow.trace.jsonl`, from the
   conformance suite's `runtime.text-result` record.
+- **A test race in 028's sink tests**, met while running this spec's
+  verification. `shutdown_counts_what_it_could_not_flush` queued three trees
+  and expected the exporter to hold exactly one, but the worker may batch two.
+  It now queues the others once the first is in the exporter. No sink code
+  changed for it.
 - **Node.** No binding code changed: the engine's tee accepts
   `rustev.run/3` once the sink does. The new test in
   `generation.test.mjs` is 079 section 5 row 8's telemetry half.

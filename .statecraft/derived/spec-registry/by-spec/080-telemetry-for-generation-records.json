@@ -85,7 +85,7 @@
       }
     ],
     "sectionDigests": {
-      "080-telemetry-for-generation-run-records-amends-028": "24354900cd165c9f744328f6a19f8458d09972693114d77e9df770ce34c1a6df",
+      "080-telemetry-for-generation-run-records-amends-028": "98e3d79720198b9c00d79d9da54e30f2302cfcf09206f04445792bd6303d9b68",
       "1-purpose": "81417bc05a0cd340951b5fcdc0b44d257dfd6da9a34efd3191cf8ac2a80f269d",
       "2-1-binding-principles": "ca666b30799fda25bd42b82a9acdc6cd1ec120f2dff338e4466f2a24fc9dcdff",
       "2-territory": "0da4a26e6102fe766882c7bb8e36124119ed039f5c2437c38cc5a1baf74af248",
@@ -103,7 +103,7 @@
       "acceptance": "a4d6a6ad7399d0fa72b8e3e859fdd988279689116e4652588385c1a56b98f14d",
       "amendments": "4a37a223e2cc79e4d057cbe9a961a5f33a9e19bdf508aea980ec464ae9846100",
       "decisions-at-ratification": "6fd012ac2602aa2b9d510ecce2fe2cf54b7d3727f4d07aa71884b8881d5b7ffb",
-      "implementation-record": "cb17cbe3a9be7459cb448fa2ae8ca4b7744eac5711251e16244a73f13eb619e1",
+      "implementation-record": "95d971f7e026890b817deb8eb114403fb8680f90072f4b55443ce6b4aa6307dd",
       "increments": "d16cd1344ff9b911547b17f8d822332c5ef6e5f8b8d76a352d26f1959b7f3e50",
       "verification": "6ac171934b61575403085da7d2d63dac9f0aaad55da3c7515b7dd6f0ecd20013"
     },
@@ -135,6 +135,6 @@
     "summary": "Ratified by the owner on 2026-12-22 (A-98), for issue #649. The OpenTelemetry sink (spec 028) keeps the core seam's default and accepts only `rustev.run/1`, so the runtime refuses to prepare any `rustev.plan/3` plan (every plan compiled from a `rustev.definition/2`, which includes every plan with a generate step) for a host that attached telemetry: `sink_version_unsupported`. A Node engine with telemetry therefore cannot run generation plans. This spec lets the sink accept `rustev.run/2` and `rustev.run/3`, and projects the `generate` step kind that 028 3.5.6 reserved for #76 child B5 (#63): a step span with the generation evidence's state, text origin, counts and per-field origins, and never a generated value or a digest of one. Other reserved step kinds stay `projection_unknown`, as 028 already states. It carries spec 079 section 5 row 8's telemetry half as acceptance. No document, schema or record byte changes; the contract's closed field catalogue gains the names this spec exports (amended 2026-12-22, A-99).\n",
     "title": "Telemetry for generation run records (amends 028)"
   },
-  "shardHash": "89d87ad50a044cbdae91080202fd5fd87d263b8e1cb1b8adef4c454bd7a6e19a",
+  "shardHash": "86e0dc4e3c89b5b8733e38eb2ded3f229d1f81432f5e5352400dea82f6f5f43a",
   "specVersion": "1.11.0"
 }
