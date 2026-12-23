@@ -96,9 +96,9 @@
     ],
     "specPath": "specs/081-telemetry-for-the-remaining-step-kinds/spec.md",
     "status": "draft",
-    "summary": "Draft. After spec 080 a host with telemetry can prepare every plan 3, but the OpenTelemetry projection still refuses, as one counted `projection_unknown` loss per decision, any plan that holds an `acquire`, `widen`, `extract`, `accept_model_derived`, `rank`, `select` or `corroborate` step, and any plan that screens inputs (its lowered screening steps are not in the authored definition). Such a host gets no trace, and with `require_telemetry` its deliveries fail. This spec gives each of those kinds a step span built from the evidence the record already holds: states, outcomes, counts, origins and reasons, never a value, a value digest, a candidate id or a score. No document, schema or record byte changes; the field catalogue gains names. The judgment outcomes `needs_input` and `unresolved_action` stay refused.\n",
+    "summary": "Draft. After spec 080 a host with telemetry can prepare every `rustev.plan/3` plan, but the OpenTelemetry projection still refuses, as one counted `projection_unknown` loss per decision, any plan that holds an `acquire`, `widen`, `extract`, `accept_model_derived`, `rank`, `select` or `corroborate` step, and any plan that screens inputs (its lowered screening steps are not in the authored definition). Such a host gets no trace, and with `require_telemetry` its deliveries fail. This spec gives each of those kinds a step span built from the evidence the record already holds: states, outcomes, counts, origins and reasons, never a value, a value digest, a candidate id or a score. No document, schema or record byte changes; the field catalogue gains names. The judgment outcomes `needs_input` and `unresolved_action` stay refused.\n",
     "title": "Telemetry for the remaining step kinds (amends 028 and 080)"
   },
-  "shardHash": "71294220230edbbee423522229c38a874fe06ec72e795d570eb7c128149b2156",
+  "shardHash": "c4b2c4715d9281f6b4a39c7307c97d7528cdc3f34782103a2075601a805e97ab",
   "specVersion": "1.11.0"
 }

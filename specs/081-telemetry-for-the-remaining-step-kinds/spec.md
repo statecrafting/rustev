@@ -5,7 +5,7 @@ status: draft
 implementation: pending
 created: "2026-12-23"
 summary: >
-  Draft. After spec 080 a host with telemetry can prepare every plan 3, but
+  Draft. After spec 080 a host with telemetry can prepare every `rustev.plan/3` plan, but
   the OpenTelemetry projection still refuses, as one counted
   `projection_unknown` loss per decision, any plan that holds an `acquire`,
   `widen`, `extract`, `accept_model_derived`, `rank`, `select` or
