@@ -353,7 +353,7 @@ async fn http_routes_enforce_group_headers_declared_and_chunked_body_bounds() {
         // connection shows that the listener is up.
         while tokio::net::UnixStream::connect(&path).await.is_err() {
             if task.is_finished() {
-                panic!("listener exited before binding: {:?}", (&mut task).await);
+                panic!("listener exited before accepting: {:?}", (&mut task).await);
             }
             tokio::task::yield_now().await;
         }
