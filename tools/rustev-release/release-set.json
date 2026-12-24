@@ -1,7 +1,7 @@
 {
   "schema": "rustev.release-set/1",
-  "version": "0.9.0",
-  "tag": "v0.9.0",
+  "version": "0.9.1",
+  "tag": "v0.9.1",
   "registry": "crates-io",
   "index": "registry+https://github.com/rust-lang/crates.io-index",
   "layers": [
