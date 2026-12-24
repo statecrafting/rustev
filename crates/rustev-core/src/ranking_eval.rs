@@ -66,7 +66,14 @@ impl Evaluation<'_> {
             .insert(format!("step:{id}"), Derivation::ModelDerived);
         self.lineage
             .insert(format!("step:{id}"), self.lineage_of(deps));
-        if let Some(u) = merge(deps.iter().filter_map(|r| self.status(r).err()).collect()) {
+        if let Some(u) = merge(
+            deps.iter()
+                // A verdict decides what a request may hold, not whether the
+                // step's inputs resolved (spec 035, 3.8 and 3.9).
+                .filter(|r| !self.is_screen_ref(r))
+                .filter_map(|r| self.status(r).err())
+                .collect(),
+        ) {
             return Err(u);
         }
         let value = self.ranking_ref(&r.candidates)?;
@@ -213,6 +220,9 @@ impl Evaluation<'_> {
     }
 
     fn rank_projection(&self, r: &Rank, request: &PresentedRequest) -> Result<Vec<u8>, Unresolved> {
+        if self.compiled.plan.screening.is_some() {
+            return self.screened_rank_projection(r, request);
+        }
         let mut presented = vec![];
         for id in &request.presented {
             let item = match &r.items {
@@ -237,6 +247,68 @@ impl Evaluation<'_> {
                 values.insert(reference.clone(), self.ranking_ref(reference)?.to_json());
             }
         }
+        Self::rank_envelope(r, request, presented, values)
+    }
+
+    /// The projection in a definition that declares screening: withheld text
+    /// is replaced by its marker and an unavailable verdict fails the request,
+    /// as for every other model step (spec 035, 3.8 and 3.9).
+    fn screened_rank_projection(
+        &self,
+        r: &Rank,
+        request: &PresentedRequest,
+    ) -> Result<Vec<u8>, Unresolved> {
+        let mut unavailable = BTreeSet::new();
+        let ids = self.model_node(&r.candidates);
+        let ids = ["eligible", "ids"]
+            .iter()
+            .find_map(|n| ids.children.get(*n))
+            .unwrap_or(&ids);
+        let mut presented = vec![];
+        for id in &request.presented {
+            for n in ids.elements() {
+                if n.value.as_str() == Some(id) {
+                    n.render(&mut unavailable);
+                }
+            }
+            let item = match &r.items {
+                ItemSource::None => Json::Null,
+                ItemSource::List { list, id_field } => {
+                    self.ranking_ref(list)?;
+                    self.model_node(list)
+                        .children
+                        .values()
+                        .find(|n| n.value.get(id_field).and_then(Json::as_str) == Some(id))
+                        .ok_or_else(invalid)?
+                        .render(&mut unavailable)
+                }
+            };
+            presented.push(json!({"id":id,"item":item}));
+        }
+        let mut values = Map::new();
+        for reference in &r.project {
+            let value = if reference == &format!("bind:{}", r.bind) {
+                Json::Array(presented.iter().map(|p| p["item"].clone()).collect())
+            } else {
+                self.ranking_ref(reference)?;
+                self.model_node(reference).render(&mut unavailable)
+            };
+            values.insert(reference.clone(), value);
+        }
+        if !unavailable.is_empty() {
+            return Err(Unresolved::ScreenUnavailable {
+                fields: unavailable.into_iter().collect(),
+            });
+        }
+        Self::rank_envelope(r, request, presented, values)
+    }
+
+    fn rank_envelope(
+        r: &Rank,
+        request: &PresentedRequest,
+        presented: Vec<Json>,
+        values: Map<String, Json>,
+    ) -> Result<Vec<u8>, Unresolved> {
         let mode = match r.mode {
             RankMode::Listwise { .. } => "listwise",
             RankMode::Pointwise => "pointwise",

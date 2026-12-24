@@ -247,12 +247,15 @@ outside `integrations/` (spec 009, I-7).
 
 1. **Text value.** A value of type `text` (spec 002, 3.7.2): a `text`
    input, a `text` field of a record input, or a `text` field of each
-   record of a list input. Enum values are declared options and are not
-   text values.
+   record of a list input; a `text` field of an item that an `acquire` or
+   `widen` step (spec 036) obtained; and a key of a `map` input. Enum values
+   are declared options and are not text values.
 2. **Untrusted.** A text value is untrusted when its input accepts any
    provenance class other than `system-of-record`. Provenance is per input
-   entry, so every text field of a record or list input shares its input's
-   classes.
+   entry, so every text field of a record or list input, and every key of a
+   map input, shares its input's classes. An acquired text value is
+   untrusted when its source's operation declares the field any class other
+   than `system-of-record`; for `widen`, when any mapped source does.
 3. **Caller-controlled classes.** The definition's `caller_controlled`
    declaration of spec 033 decides addressing (3.7). For the `fail_open`
    refusal of 3.5.3 only, a field is **caller-supplied** when its input
@@ -416,7 +419,8 @@ outside `integrations/` (spec 009, I-7).
    covers. A projection can carry: a projected `input:` text value; every
    text field of a projected record or list input; every text field of a
    bound item (`bind:`), including its id field; the `instance` ids of a
-   fan-out over a list input's id field; and the text a projected exact
+   fan-out over a list input's id field; every text field of acquired
+   items; the keys of a projected map; and the text a projected exact
    step copies from its lineage (ids for `filter_with_reasons`, `top_k`
    and `weighted_rank`, the selected field for `extremum`), by a per
    operator table the implementation pins in tests. An id field is covered
@@ -1034,6 +1038,30 @@ they block. Every fallback now meets the checks of the bound screener. As for
 any fallback that cannot serve its step (spec 003), the refusal is category 12
 with the shortfall. A plan with such a fallback no longer compiles or loads; no
 other plan, identity or golden changes.
+
+**Rank steps and extraction vocabularies are screened (2026-12-23, 3.1.4,
+3.5.2, 3.5.5, 3.8, 3.9).** 3.1.4 names `rank` as a model step, but the
+compiler neither checked its text nor made it wait for verdicts, and its
+request held text the screener had blocked or could not judge. A `rank` step
+now follows the rules of every model step: `unscreened_text` covers its
+projection, its bound items and its candidate ids; it waits for their
+verdicts; blocked text is the withheld marker; and an unavailable verdict
+under `fail_closed` or `skip_generation` makes no request. An `extract` step
+sends the options of a vocabulary it reads from an input, so
+`unscreened_text` now covers those too. Definitions that declare no screening
+keep their `rank` requests byte for byte. Test: `rustev-core`
+`screening_paths`, every model step against every source of text.
+
+**Acquired text and map keys are text values (2026-12-23, 3.1.1, 3.1.2,
+3.5.5).** The terms named only the text of inputs. Spec 036 later added items
+a source supplies during a decision, and a map's keys were never named, so a
+model step could read either, untrusted, with no refusal, against R-1. Both
+are now text values. An entry names only `input:` record and list fields
+(3.4), so no entry can cover them: a model step that reads them untrusted is
+refused `unscreened_text`, under the same conditions as any other uncovered
+text. `join_keyed` copies the left id and not the map's key, so a join does
+not carry keys. A plan that read such text no longer compiles or loads; no
+other plan or identity changes. Test: `rustev-core` `screening_paths`.
 
 ## Facts relied on
 

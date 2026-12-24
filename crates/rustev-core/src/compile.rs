@@ -1780,7 +1780,7 @@ fn compile_generation(
     )?;
     crate::extraction_compile::budget(def, &input_tys, &step_tys, execution)?;
     ranking::consumers(def, &deps, &step_tys, &decoded)?;
-    screening::coverage(authored, &screens, &decoded)?;
+    screening::coverage(authored, &screens, &decoded, sources)?;
     let mut generated = crate::generation::type_check(
         def,
         &prompts,
