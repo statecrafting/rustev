@@ -41,7 +41,7 @@
     {
       "golden": "crates/rustev-cli/tests/golden/extraction-documents.check.json",
       "normalize": [],
-      "sha256": "43148fe0c3561915eacb582d707cc4de6c45e98731dad76bfd0c02f88d5a12eb",
+      "sha256": "11f4737a536d97d333020e64de78005dedb694181dc9ecb3a67d525c652d8b89",
       "stream": "stdout"
     }
   ],

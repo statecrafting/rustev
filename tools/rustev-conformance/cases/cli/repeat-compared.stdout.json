@@ -37,42 +37,42 @@
     {
       "name": "bundles/s-1.json",
       "path": "tools/rustev-conformance/fixtures/cli/repeat-compared.stdout/bundles/s-1.json",
-      "sha256": "7f88bd59970c01cec464ed31f36b08e7427e13062bbb0812174d14e7da141e74"
+      "sha256": "1c62b18d076c5a668dedc46c0cb6089834efd9954f5970ae750acb9232748fd2"
     },
     {
       "name": "bundles/s-2.json",
       "path": "tools/rustev-conformance/fixtures/cli/repeat-compared.stdout/bundles/s-2.json",
-      "sha256": "5b4706d6fdb177e5c2f189f672747ec3986a47c19efa749b0e7f4ae3fceebd51"
+      "sha256": "b68834f41406d8f8971334b20c5398339e57144557ed27b4ec3cfdabafe5f018"
     },
     {
       "name": "bundles/s-3.json",
       "path": "tools/rustev-conformance/fixtures/cli/repeat-compared.stdout/bundles/s-3.json",
-      "sha256": "a0c1781e97f55af737e146e80bc007b24b79c230673dd5fc76e0e385f45cdb6e"
+      "sha256": "e15d2bce857f8ec18b59871bc9aecf5cf79bd70440a810fe8ae25d8ada73bc44"
     },
     {
       "name": "bundles/s-4.json",
       "path": "tools/rustev-conformance/fixtures/cli/repeat-compared.stdout/bundles/s-4.json",
-      "sha256": "733e926362fdff75a196fddabf738ad16b46a9a2f89dbb6cc289db74c452fff4"
+      "sha256": "8f572f0843866ad6f35b3a83b2e6cf471fe05051520a931b24f9b237c21fa286"
     },
     {
       "name": "bundles/s-5.json",
       "path": "tools/rustev-conformance/fixtures/cli/repeat-compared.stdout/bundles/s-5.json",
-      "sha256": "a929201a98c973cf20bcb68281260fb71c25e5fdfadf54023a6d2aa05d354a59"
+      "sha256": "efffdef6cfb491f9bcd9515f61ba9d6027fd0cbac4bb01739773be7c7575bdd6"
     },
     {
       "name": "bundles/s-6.json",
       "path": "tools/rustev-conformance/fixtures/cli/repeat-compared.stdout/bundles/s-6.json",
-      "sha256": "56b1ed17d74c306d720f341f0414a4c0657325415ce23bc3aa486f819d063e01"
+      "sha256": "1b7a169b98b079cb5f42e43a770b1918b6348d966c418edcbf16b66f627731b5"
     },
     {
       "name": "bundles/s-7.json",
       "path": "tools/rustev-conformance/fixtures/cli/repeat-compared.stdout/bundles/s-7.json",
-      "sha256": "17b7d11466edeb49f2767779e0622ad06db5e797d1309acb09e39f69acd2690d"
+      "sha256": "c4223744aa3fd0a2bc951b48d4567e273d5095d3f3962d30ef371f9dfd2f68d2"
     },
     {
       "name": "bundles/s-8.json",
       "path": "tools/rustev-conformance/fixtures/cli/repeat-compared.stdout/bundles/s-8.json",
-      "sha256": "aec5129297e15c7c6c01d73513e032b17baf2c1af569795c67d1392e528beb5d"
+      "sha256": "43d4813b4840b53bf858e17ac445e08fa2d1158daa85abdf6950eb57c5fa7724"
     },
     {
       "name": "comparison/.keep",
@@ -107,7 +107,7 @@
     {
       "name": "variants/z/plan.json",
       "path": "tools/rustev-conformance/fixtures/cli/repeat-compared.stdout/variants/z/plan.json",
-      "sha256": "aa86306c502bea6f19ad7dc64655f77fe1c4740c6d7234420211221dcf3935b8"
+      "sha256": "9190a0ed497c262088b311c6422f6e74cd09e8a33bb0f9ea7c9c38cf5697f358"
     },
     {
       "name": "variants/z/rules/rules.json",
@@ -126,7 +126,7 @@
       "file": "comparison/comparison.json",
       "golden": "crates/rustev-cli/tests/golden/repeat-comparison.json",
       "normalize": [],
-      "sha256": "fad43b1bc6b960f0eba65c33761c5450ffc13a8eee8a50ac9d854c7d4a8d200c"
+      "sha256": "a091dc84c60bdef98f2f059112e08062bb47e0160bfa56bd4259e6bb8303d0d4"
     },
     {
       "file": "comparison/comparison.md",

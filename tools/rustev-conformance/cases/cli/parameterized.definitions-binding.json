@@ -61,14 +61,14 @@
     {
       "golden": "crates/rustev-cli/tests/golden/parameterized.definitions-binding.json",
       "normalize": [],
-      "sha256": "682d8f4d48c7cd4ee041c055fe0446a7be24e16ec38fd21a286bad3112efd724",
+      "sha256": "66a79213065a284cdf287438e27a98a562035b14b461b05da13d94b094f172f1",
       "stream": "stdout"
     },
     {
       "file": "diff",
       "golden": "crates/rustev-cli/tests/golden/parameterized.definitions-binding.document.json",
       "normalize": [],
-      "sha256": "f74a57dd6551ea4ed7ff7bc5b47f4340bab0f55e88dfdc379c340bb56f315ccb"
+      "sha256": "f44127128de7587aee5bb880ecff7f5fd55d69dedb8899c0220443ee9402bdfa"
     }
   ],
   "surfaces": [

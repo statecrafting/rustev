@@ -35,7 +35,7 @@
     {
       "golden": "crates/rustev-cli/tests/golden/lodging.compile.json",
       "normalize": [],
-      "sha256": "dc1e7831966b1498c5e519c05fe2af29fc2ef3e2314817ed3abbcd3288cd74ee",
+      "sha256": "0be2aefc36f1ed74970e0c47f8475ba7a24e868ef133320a6a5ba4f7edb18b31",
       "stream": "stdout"
     }
   ],
