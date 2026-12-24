@@ -20,14 +20,14 @@
     {
       "name": "lodging-emb.bundle.json",
       "path": "tools/rustev-conformance/fixtures/cli/lodging.replay/lodging-emb.bundle.json",
-      "sha256": "e78500e443c903a456d69a7baef3bf5368a7fb570adfa02b085be8073965602a"
+      "sha256": "67be7e948182d5732b041719907bf5712d13bf3129b13ed622b4a108b66f78d1"
     }
   ],
   "outputs": [
     {
       "golden": "crates/rustev-cli/tests/golden/lodging.replay.json",
       "normalize": [],
-      "sha256": "8dc78316782da365088ca919b2835f61b0da81506f64121ec891e5552a0a05ee",
+      "sha256": "838e8c6beccb1eeb9c5a54337764b74585127da45b315e61e540d752f3118f87",
       "stream": "stdout"
     }
   ],

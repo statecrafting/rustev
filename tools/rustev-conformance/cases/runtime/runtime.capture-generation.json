@@ -10,7 +10,7 @@
     {
       "name": "capture-generation.plan.json",
       "path": "tools/rustev-conformance/fixtures/capture/capture-generation.plan.json",
-      "sha256": "2ce2ba359463bd1a986f948e99590e0fdaca86602c18fe1c24c3f5f8a737dea9"
+      "sha256": "47cfb078e3c1ed062846c4f4c8229cde96b7637684d372e69b09632006c1b860"
     },
     {
       "name": "capture-generation.snapshot.json",
@@ -24,19 +24,19 @@
       "file": "embedded.bundle.json",
       "golden": "tools/rustev-conformance/expected/runtime/runtime.capture-generation/embedded.bundle.json",
       "normalize": [],
-      "sha256": "db5c09974b2e09e4b9a03c5494d7471593815e5bff90e4aa034cfecc818c558b"
+      "sha256": "f04ba05d65fe621682f4fcdd907cf9116e43913f188286ca35e1dc4ced1bf7f2"
     },
     {
       "file": "embedded.record.json",
       "golden": "tools/rustev-conformance/expected/runtime/runtime.capture-generation/embedded.record.json",
       "normalize": [],
-      "sha256": "3b0236c310ea5b21324d3ae089d2bdc3fc99dbd41e2e1ee0434a4f74fa12a693"
+      "sha256": "4907320fb39b470dd17927745273a01a08a74ca903bff61377d743b65df03f11"
     },
     {
       "file": "embedded.replay.json",
       "golden": "tools/rustev-conformance/expected/runtime/runtime.capture-generation/embedded.replay.json",
       "normalize": [],
-      "sha256": "453f34592deadcc62a1fb6d7b1b26db233c4d3ee5f3f792b992f35fc210af53a"
+      "sha256": "be3a47d29dfde557b5a1c4e4bdce7e85989d8d223f25bc964825f3c1df8e6480"
     },
     {
       "file": "embedded.result.json",
@@ -48,19 +48,19 @@
       "file": "external.bundle.json",
       "golden": "tools/rustev-conformance/expected/runtime/runtime.capture-generation/external.bundle.json",
       "normalize": [],
-      "sha256": "3a522c49b378fe792359071d692c2060d4ce569d58a08832e7f670e6821c4602"
+      "sha256": "02e2fcd330920c6b570d36eaad356bf1152c0b4bd79f26a7faa9b79375a12efd"
     },
     {
       "file": "external.record.json",
       "golden": "tools/rustev-conformance/expected/runtime/runtime.capture-generation/external.record.json",
       "normalize": [],
-      "sha256": "8b08c7f8044bc24da94cb4519b12f1d0b2ad054f8431bdd411d5273e5879cb18"
+      "sha256": "b324494a6b0dcb1bf28f931b5e93c9d6a4bc06fb33131c9cde7d1a4bfe2ccfb5"
     },
     {
       "file": "external.replay.json",
       "golden": "tools/rustev-conformance/expected/runtime/runtime.capture-generation/external.replay.json",
       "normalize": [],
-      "sha256": "f98996aeb3d5e8ac0be1d132d60f039e115810ef28ba0bd4aa6d973aa8a07232"
+      "sha256": "7d9b77403805f79509c8688e7655449d53219814646d0a94bad22930e799041d"
     },
     {
       "file": "external.result.json",

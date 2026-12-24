@@ -30,7 +30,7 @@
     {
       "name": "support.plan.json",
       "path": "tools/rustev-conformance/fixtures/cli/support.run/support.plan.json",
-      "sha256": "aa86306c502bea6f19ad7dc64655f77fe1c4740c6d7234420211221dcf3935b8"
+      "sha256": "9190a0ed497c262088b311c6422f6e74cd09e8a33bb0f9ea7c9c38cf5697f358"
     },
     {
       "name": "support.rules.json",
@@ -54,7 +54,7 @@
       "normalize": [
         "receipt"
       ],
-      "sha256": "e4937913d95f3f0608e0a4f1e61c6d99ea29b77e3c2298540ba9533e31d54132",
+      "sha256": "625d8b3c2aa037be32f8f4015b26f74561c0468304468c76aced469d20cb1fa9",
       "stream": "stdout"
     },
     {
@@ -63,7 +63,7 @@
       "normalize": [
         "timing"
       ],
-      "sha256": "f97b0246f18b29263446574cbfbd25e2b70c99a07fbd91077feffe9e55536a71"
+      "sha256": "2da936307349d0c0cbf8893965d10113b18a5d1b19fccb60d5206c1c77cb4961"
     }
   ],
   "surfaces": [

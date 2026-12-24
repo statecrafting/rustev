@@ -30,7 +30,7 @@
     {
       "name": "actionable.plan.json",
       "path": "tools/rustev-conformance/fixtures/cli/actionable.run-refused/actionable.plan.json",
-      "sha256": "75a19f7af0882b58c9a2c3c18b0bd606997bc05d565f1b8ca2a9bc07340dd6c7"
+      "sha256": "36960a2a754df72cf0e13b61b0b935df121c3ec62c0e3ffb250d3a0493bd719f"
     },
     {
       "name": "refused.snapshot.json",
@@ -54,7 +54,7 @@
       "normalize": [
         "receipt"
       ],
-      "sha256": "b463054463c4b14c47485cf24f69e5c6b9b8465134c04ff1a85ab635a005dc12",
+      "sha256": "e08ca3211701021ddd323424b3e22d9891e96b183cd1a11b35cc036b85f82be1",
       "stream": "stdout"
     }
   ],
