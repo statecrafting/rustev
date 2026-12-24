@@ -1,11 +1,11 @@
 ---
 id: "081-telemetry-for-the-remaining-step-kinds"
 title: "Telemetry for the remaining step kinds (amends 028 and 080)"
-status: draft
+status: approved
 implementation: pending
 created: "2026-12-23"
 summary: >
-  Draft. After spec 080 a host with telemetry can prepare every `rustev.plan/3` plan, but
+  Ratified by the owner on 2026-12-23 (A-102). After spec 080 a host with telemetry can prepare every `rustev.plan/3` plan, but
   the OpenTelemetry projection still refuses, as one counted
   `projection_unknown` loss per decision, any plan that holds an `acquire`,
   `widen`, `extract`, `accept_model_derived`, `rank`, `select` or
@@ -20,6 +20,16 @@ summary: >
 amends:
   - "028-opentelemetry-evidence-sink"
   - "080-telemetry-for-generation-records"
+extends:
+  # The projection, its goldens and tests (3.1 to 3.8, 3.10).
+  - { spec: "028-opentelemetry-evidence-sink", unit: { kind: directory, path: "integrations/rustev-otel/" }, nature: amending }
+  # The names of 3.9 in the field catalogue. Purely additive.
+  - { spec: "002-decision-contract-and-pure-core", unit: { kind: directory, path: "crates/rustev-contract/" }, nature: additive }
+  # The Node test of 3.10.
+  - { spec: "027-node-and-wasm-bindings", unit: { kind: directory, path: "integrations/rustev-node/" }, nature: additive }
+  # Adds 081 to `make verify` and a CI acceptance group at completion.
+  - { spec: "001-boundaries-and-authority", unit: { kind: file, path: "Makefile" }, nature: additive }
+  - { spec: "001-boundaries-and-authority", unit: { kind: directory, path: "scripts/acceptance/" }, nature: additive }
 depends_on:
   - "028-opentelemetry-evidence-sink"
   - "032-evidence-quality"
@@ -48,7 +58,8 @@ obligations:
 
 # 081: Telemetry for the remaining step kinds (amends 028 and 080)
 
-Draft: a proposal, not a claim about code. Ratification is the owner's act.
+Approved: ratified by the owner on 2026-12-23 (A-102), accepting every
+recommendation the draft wrote; implementation is pending.
 The approved texts of 028 and 080 are not edited; this spec records what it
 changes in them, as 028 3.5.6 foresees ("each of those specs adds its rows to
 this table").
@@ -75,8 +86,7 @@ Increment 1 starts with that case as a failing test.
 
 ## 2. Territory
 
-Proposed `extends` edges, added at ratification (a merged draft that claims
-these directories would refuse every other change to them):
+The `extends` edges:
 
 - `integrations/rustev-otel/` (028, amending): the projection, its goldens
   and tests.
@@ -314,6 +324,9 @@ entries, tests and golden:
 Declared at completion with the implementation's test names.
 
 ## Decisions at ratification
+
+The owner ratified this spec on 2026-12-23 (A-102), accepting each
+recommendation below as written. No release cycle is opened.
 
 1. **Ratify, and the release.** Recommended: ratify, and ship in the first
    minor release after its last increment. Increment 1 alone is useful, so a
