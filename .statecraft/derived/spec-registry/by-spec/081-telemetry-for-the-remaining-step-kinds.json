@@ -15,6 +15,48 @@
       "070-extract-rules-2",
       "080-telemetry-for-generation-records"
     ],
+    "extends": [
+      {
+        "nature": "amending",
+        "spec": "028-opentelemetry-evidence-sink",
+        "unit": {
+          "kind": "directory",
+          "path": "integrations/rustev-otel/"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "002-decision-contract-and-pure-core",
+        "unit": {
+          "kind": "directory",
+          "path": "crates/rustev-contract/"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "027-node-and-wasm-bindings",
+        "unit": {
+          "kind": "directory",
+          "path": "integrations/rustev-node/"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "001-boundaries-and-authority",
+        "unit": {
+          "kind": "file",
+          "path": "Makefile"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "001-boundaries-and-authority",
+        "unit": {
+          "kind": "directory",
+          "path": "scripts/acceptance/"
+        }
+      }
+    ],
     "id": "081-telemetry-for-the-remaining-step-kinds",
     "implementation": "pending",
     "obligations": [
@@ -47,10 +89,10 @@
       }
     ],
     "sectionDigests": {
-      "081-telemetry-for-the-remaining-step-kinds-amends-028-and-080": "ed0f5ac18bc9d78d3ec31fb7d1b163f220557c7165c813d9e238a901112c7ef7",
+      "081-telemetry-for-the-remaining-step-kinds-amends-028-and-080": "0ca0603857401b7ec5a25b849252075615cec9cf587c97c2eaed6fccb351afb4",
       "1-purpose": "e75da5442b1d014a84f1ff1318d7eb0948ff07b5a8d2f0af3f249ed7654389f6",
       "2-1-binding-principles": "76e8b49fecfafdd10e706b59f0c26fb62e6735c231a0f428c4db2ece249123eb",
-      "2-territory": "c2a1145077bec927aff286642129e8cd988faac44489c6096706f75cd4ad23d7",
+      "2-territory": "b57a54049ddb29f6cd99093e7d0c9e584ca6bb1498a0d3d6fcd9d7bdf638dc17",
       "3-1-rules-for-every-kind": "c3b405f1db78923d92ddbcf2644cde9e6df24e5e04c7989c79985cf68c33cac4",
       "3-10-goldens-and-node": "bbd135aed969d329f954b78d6cf6368f1780dd1f0bec36b54e5bc6e69f423f9e",
       "3-11-compatibility-and-release": "09d4321bf458ca6373dfece96b88594348ab8a38e38088d574b1da19db58bc37",
@@ -66,7 +108,7 @@
       "4-out-of-scope": "1195f3601d5826506f7fe9e5d039bbc2706e3ac4ad93d5ee2f0048385607b7d1",
       "5-observable-negative-cases": "fc21052e2a72d1dd5d078c2f6af13ebe977d8cec8768e7fe84c3259ccdd6bd3b",
       "acceptance": "d39434947ab24ffe139dc5770e70cef3c8ee2d56d249bf1ae872af9cd23ebd73",
-      "decisions-at-ratification": "81ef52a54c8de2c57d2dc7421f8afd99b48c5f5c824ba98b798a57faa2e26e45",
+      "decisions-at-ratification": "0272102cc9e84e52c2562701640420cab56d9a8bd22fa2124c92413c2f6a9e2c",
       "increments": "1f2d4ecfb453c375b4a4c183dddda805714366ba2be19d55476970191bece88b",
       "verification": "5789fb856e2c87887b4d44ca30b59eb8bf55742ce0dab6e3dfaf3556f0e5d712"
     },
@@ -95,10 +137,10 @@
       "Decisions at ratification"
     ],
     "specPath": "specs/081-telemetry-for-the-remaining-step-kinds/spec.md",
-    "status": "draft",
-    "summary": "Draft. After spec 080 a host with telemetry can prepare every `rustev.plan/3` plan, but the OpenTelemetry projection still refuses, as one counted `projection_unknown` loss per decision, any plan that holds an `acquire`, `widen`, `extract`, `accept_model_derived`, `rank`, `select` or `corroborate` step, and any plan that screens inputs (its lowered screening steps are not in the authored definition). Such a host gets no trace, and with `require_telemetry` its deliveries fail. This spec gives each of those kinds a step span built from the evidence the record already holds: states, outcomes, counts, origins and reasons, never a value, a value digest, a candidate id or a score. No document, schema or record byte changes; the field catalogue gains names. The judgment outcomes `needs_input` and `unresolved_action` stay refused.\n",
+    "status": "approved",
+    "summary": "Ratified by the owner on 2026-12-23 (A-102). After spec 080 a host with telemetry can prepare every `rustev.plan/3` plan, but the OpenTelemetry projection still refuses, as one counted `projection_unknown` loss per decision, any plan that holds an `acquire`, `widen`, `extract`, `accept_model_derived`, `rank`, `select` or `corroborate` step, and any plan that screens inputs (its lowered screening steps are not in the authored definition). Such a host gets no trace, and with `require_telemetry` its deliveries fail. This spec gives each of those kinds a step span built from the evidence the record already holds: states, outcomes, counts, origins and reasons, never a value, a value digest, a candidate id or a score. No document, schema or record byte changes; the field catalogue gains names. The judgment outcomes `needs_input` and `unresolved_action` stay refused.\n",
     "title": "Telemetry for the remaining step kinds (amends 028 and 080)"
   },
-  "shardHash": "c4b2c4715d9281f6b4a39c7307c97d7528cdc3f34782103a2075601a805e97ab",
+  "shardHash": "025bde6afb326cab6c70316a0b4d5257e6b3073520d2104a5353f8104f10fe2e",
   "specVersion": "1.11.0"
 }

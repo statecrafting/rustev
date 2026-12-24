@@ -792,6 +792,14 @@ the 0.9.0 changelog states for each reference plan): anything keyed by a
 PlanId, such as evaluation baselines, ledgers and cache keys, must be
 re-derived with 0.9.0 when upgrading.
 
+**Correction (2026-12-23, A-101).** The version-move records from 0.4.1 to
+0.9.0 say that every fixture carrying a PlanId is regenerated. That holds for
+the fixtures the bless and harvest paths write. 16 test inputs are not
+regenerated and keep a 0.1.0 PlanId: the 15 plans and bundles under
+`crates/rustev-cli/tests/golden/explain/`, frozen by spec 040, and
+`integrations/rustev-rahi/tests/fixtures/run.record.json`. No fixture and no
+check changes.
+
 ## Open questions for the owner
 
 Settled at ratification (A-61): the `release` Environment has no

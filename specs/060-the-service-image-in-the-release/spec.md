@@ -6,7 +6,7 @@ implementation: complete
 created: "2026-11-02"
 summary: >
   An amendment of approved specs 031 (3.1 layer 7, 3.9), 056 (3.3) and
-  058 (3.3.4, 3.5.2), ratified (A-76) for the release after 0.4.0. Spec 042 3.16's `rustev-serve`
+  058 (3.3.3, 3.3.4, 3.5.2 and its Acceptance), ratified (A-76) for the release after 0.4.0. Spec 042 3.16's `rustev-serve`
   image is built, checked, compared, described and scanned in every
   release run, and is not published: 058 3.3.4 gives no job
   `packages: write`, and the owner decided on 2026-11-02 that 0.4.0
@@ -202,6 +202,12 @@ image definition, its base and `check.sh` are 042's.
    yet present and never replaces an asset. Until then they are attached
    by hand on the owner's instruction. The workflow change needs the
    owner's approval of the `statecraft-review-exception` Environment.
+   This amends 058 3.3.3 and the matching Acceptance clause of 058:
+   `github-release` is the only job of `release.yml` that holds
+   `contents: write` itself, and `attach` is the only job of `qualify.yml`
+   that does. `release.yml`'s `qualify` call grants the permission only as
+   the ceiling of the workflow it calls. `attach` adds missing
+   `qualification-` assets and never replaces one.
 
 ## 4. Out of scope
 
