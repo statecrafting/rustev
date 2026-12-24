@@ -88,7 +88,7 @@ This runs a lodging recommendation from the reference package, with the
 files come from the release tag of the version you installed.
 
 ```sh
-V="$(rustev --version | cut -d' ' -f2)"   # for example 0.9.0
+V="$(rustev --version | cut -d' ' -f2)"   # for example 0.9.1
 REF="https://raw.githubusercontent.com/statecrafting/rustev/v$V"
 curl -fsSLO "$REF/packages/rustev-pkg-lodging/data/lodging-recommendation.definition.json"
 curl -fsSLO "$REF/backends/rustev-backend-rules/tests/fixtures/lodging.rules.json"
@@ -108,7 +108,7 @@ rustev run --plan lodging.plan.json --rules lodging.rules.json \
 compiler's version, so it changes with each release):
 
 ```json
-{"command":"plan compile","out":"lodging.plan.json","plan_id":"sha256:1aacb2b9…","status":"compiled"}
+{"command":"plan compile","out":"lodging.plan.json","plan_id":"sha256:04415e74…","status":"compiled"}
 ```
 
 `run` prints the judgment (abridged here) and exits 0:
@@ -285,7 +285,7 @@ attested by the release workflow.
 To verify a CLI binary you downloaded:
 
 ```sh
-V=0.9.0 T=linux-x64-gnu   # the version and platform you downloaded
+V=0.9.1 T=linux-x64-gnu   # the version and platform you downloaded
 gh release download "v$V" -R statecrafting/rustev -p "rustev-$V-$T.tar.gz*"
 sha256sum -c "rustev-$V-$T.tar.gz.sha256"            # shasum -a 256 -c on macOS
 gh attestation verify "rustev-$V-$T.tar.gz" --repo statecrafting/rustev

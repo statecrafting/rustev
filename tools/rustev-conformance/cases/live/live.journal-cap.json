@@ -20,7 +20,7 @@
     {
       "name": "candidates/a/plan.json",
       "path": "tools/rustev-conformance/fixtures/live/candidates/a/plan.json",
-      "sha256": "04536c026b49fb72774c0465c74684cddc14b48fc99f37b89a173a24d44ede75"
+      "sha256": "a00993ee3edb1b94d72b63f6f830f85e6a102469ec1f2a128dc9eee6d42be0d1"
     },
     {
       "name": "config.json",
@@ -220,7 +220,7 @@
       "file": "run-1/out/checkpoint.json",
       "golden": "tools/rustev-conformance/expected/live/live.journal-cap/run-1/out/checkpoint.json",
       "normalize": [],
-      "sha256": "f9ec8b58845e49d5e19a6403f20e962ac9758a3dd3cb0d4872a0106f6325d7df"
+      "sha256": "3dc34dee4dfa925e71e53e87e82c767f578af821ab0c24dafc2bc47ed3b30de5"
     },
     {
       "file": "run-1/out/live-config.json",
@@ -232,25 +232,25 @@
       "file": "run-1/out/live-run.json",
       "golden": "tools/rustev-conformance/expected/live/live.journal-cap/run-1/out/live-run.json",
       "normalize": [],
-      "sha256": "f07923b456ec8264065900b121a055c3f9e5abddb28973adfbe7523cfb555131"
+      "sha256": "c624f46df9e68b129a32a40cad1ad55da3087bf95865a1d578a34edc9cef23f6"
     },
     {
       "file": "run-1/out/probe/1.1.case.json",
       "golden": "tools/rustev-conformance/expected/live/live.journal-cap/run-1/out/probe/1.1.case.json",
       "normalize": [],
-      "sha256": "ea72dde9d37d505b220be537670b25deb8740f23e47857b475dfda25563dc7ea"
+      "sha256": "68fc34c57fda845fa37b140e9ddb18e532f6b1864946b37bdd8ea689184d521a"
     },
     {
       "file": "run-1/out/probe/1.1.live.json",
       "golden": "tools/rustev-conformance/expected/live/live.journal-cap/run-1/out/probe/1.1.live.json",
       "normalize": [],
-      "sha256": "c2c63475cd63714271e83c85f3fa05d12282fe7ee0437583feba9856ba753ac3"
+      "sha256": "53f2551f42511c8615738fb648b256854f5d269c61d3447b60fe2eb739d6c76e"
     },
     {
       "file": "run-1/out/probe/1.1.run.json",
       "golden": "tools/rustev-conformance/expected/live/live.journal-cap/run-1/out/probe/1.1.run.json",
       "normalize": [],
-      "sha256": "2ba543fd1686c0ca5b1d3e947bdb09b3b3eca2b04a10078c6c5408fccb2373d4"
+      "sha256": "779a5e50c7a68f556064e1c5fb68b5276432276b88350424fb834320ada3dba4"
     },
     {
       "file": "status.json",

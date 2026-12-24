@@ -38,7 +38,7 @@
     {
       "golden": "crates/rustev-cli/tests/golden/parameterized.compile.json",
       "normalize": [],
-      "sha256": "c6e407d4690e8d4e46718b7ba17f9963ae2f3d7c5270c339a5e677d7b257ba90",
+      "sha256": "0977f4d6318bd6c476d6a69665ceb84922be415e4a024e26f0612bded1669da2",
       "stream": "stdout"
     }
   ],

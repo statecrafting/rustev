@@ -800,6 +800,27 @@ regenerated and keep a 0.1.0 PlanId: the 15 plans and bundles under
 `integrations/rustev-rahi/tests/fixtures/run.record.json`. No fixture and no
 check changes.
 
+**The 0.9.1 version move (2026-12-24).** The owner decided on 2026-12-24
+(A-103) that the release after 0.9.0 (tagged at `v0.9.0`) is 0.9.1, a patch.
+It carries the corrections merged since 0.9.0 (rustev#653, rustev#665,
+rustev#667 and rustev#669) and spec 080's generation telemetry (rustev#655
+and rustev#657), whose additions to the public API spec 021 3.2 would
+otherwise put in a minor release; A-103 records that exception, so that hosts
+that require `0.9` receive the corrections with an ordinary update. Every
+release-set crate and npm package moves from `0.9.0` to `0.9.1` in lockstep,
+in the same sites as the 0.9.0 move and in the README's examples. The fixtures
+that the bless and harvest paths write are regenerated through them, with byte
+copies where a file mirrors another and the `rustev-serve` Sigstore fixture
+re-signed with throwaway keys. The correction above counts 16 test inputs that
+are not regenerated; there are 24, because it leaves out the eight
+`*.record.json` files under `crates/rustev-cli/tests/golden/explain/`, frozen
+by spec 040 as well. All 24 keep their PlanId. The move itself changes no
+behavior. For consumers, every PlanId
+changes from 0.9.0 to 0.9.1, even for an unchanged definition (031 3.6.4,
+which the 0.9.1 changelog states for each reference plan): anything keyed by a
+PlanId, such as evaluation baselines, ledgers and cache keys, must be
+re-derived with 0.9.1 when upgrading.
+
 ## Open questions for the owner
 
 Settled at ratification (A-61): the `release` Environment has no

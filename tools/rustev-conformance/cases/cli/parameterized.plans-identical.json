@@ -17,21 +17,21 @@
     {
       "name": "left",
       "path": "tools/rustev-conformance/fixtures/cli/parameterized.plans-identical/left",
-      "sha256": "685096131a98bbc9f3f89b37a845b694ab01b48773e384f1df61d670a08f2e41"
+      "sha256": "a4771285b65cd238192e556a56ba3e92ac255d4668f39f9b890783ec5f08c25f"
     }
   ],
   "outputs": [
     {
       "golden": "crates/rustev-cli/tests/golden/parameterized.plans-identical.json",
       "normalize": [],
-      "sha256": "7d096a37c35e7412920b9b4f121a18c778b297c8463b1788185021f63aae29f5",
+      "sha256": "4d707da5ce3c28f7d7ed090247b506d6d66801399d4b97919fd590598e6a9dae",
       "stream": "stdout"
     },
     {
       "file": "diff",
       "golden": "crates/rustev-cli/tests/golden/parameterized.plans-identical.document.json",
       "normalize": [],
-      "sha256": "937d03507635f67dfa0ec7f50c3cf97eccddd78336bf5db6d5b324debc7c2297"
+      "sha256": "6ac7955031e6d7fa572015666b9e74b70ab977a37afbc10bb0698e363cc6b624"
     }
   ],
   "surfaces": [
