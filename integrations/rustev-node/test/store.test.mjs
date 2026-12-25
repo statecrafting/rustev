@@ -24,6 +24,11 @@ const outputs = {
 };
 const descriptors = ['synthetic-linear-head', 'synthetic-label-only', 'synthetic-linear-head-replica', 'synthetic-other-head']
   .map((n) => fx('runtime', `${n}.descriptor.json`));
+// A Promise that never settles, kept reachable: once nothing can settle a
+// Promise the engine may collect it, and the binding then counts its call as
+// settled, not pending.
+const kept = [];
+const never = () => { const p = new Promise(() => {}); kept.push(p); return p; };
 const tick = () => new Promise((r) => setImmediate(r));
 async function until(what, cond) {
   for (let i = 0; i < 2000; i++) { if (cond()) return; await tick(); }
@@ -154,7 +159,7 @@ test('a full store queue is a store failure at once; a late get is discarded and
 
 test('plan.invalidate reaches the store; a never-settling store call ends at timeoutMs as pending', async (t) => {
   let signal;
-  const st = scripted({ invalidate: (c) => { signal = c.signal; return new Promise(() => {}); } });
+  const st = scripted({ invalidate: (c) => { signal = c.signal; return never(); } });
   const { e, p } = await engine(t, st);
   await decide(p, 'cold');
   const gets = st.calls.get;
@@ -196,7 +201,7 @@ test('a store invalidation that throws leaves the selection pending; a later cal
 });
 
 test('shutdown reports a pending store callback abandoned', async (t) => {
-  const st = scripted({ get: () => new Promise(() => {}) });
+  const st = scripted({ get: never });
   const { e, p } = await engine(t, st, { shutdown: false });
   const r = decide(p, 'stuck').catch((err) => err);
   // One get per request, in parallel.

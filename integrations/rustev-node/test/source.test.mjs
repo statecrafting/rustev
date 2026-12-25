@@ -116,6 +116,11 @@ const pageFor = (call, ids = [1], extra = {}) => ({
   schema: 'rustev.acquisition-page/1', request: call.requestId, as_of_ms: 900,
   items: ids.map(id => ({ id })), next: 'none', ...extra,
 });
+// A Promise that never settles, kept reachable: once nothing can settle a
+// Promise the engine may collect it, and the binding then counts its call as
+// settled, not pending.
+const kept = [];
+const never = () => { const p = new Promise(() => {}); kept.push(p); return p; };
 const tick = () => new Promise(r => setImmediate(r));
 async function until(what, cond) {
   for (let i = 0; i < 2000; i++) { if (cond()) return; await tick(); }
@@ -239,7 +244,7 @@ test('a never-settling Promise ends at the window, is aborted and counted abando
 });
 
 test('shutdown with a pending callback reports it abandoned', async t => {
-  const { e, p, calls } = await sourced(t, () => new Promise(() => {}));
+  const { e, p, calls } = await sourced(t, never);
   const r = decideOne(p).catch(err => err);
   await until('the call', () => calls.length === 1);
   const s = await e.shutdown({ drainMs: 0 });
