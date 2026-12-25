@@ -713,6 +713,32 @@ fn policies_fit_the_emitted_redaction_schema() {
     fits_emitted_schema(&rich, rustev_contract::redaction::REDACTION);
 }
 
+/// Spec 082, 3.6.5: the names it adds, each with the class it states.
+#[test]
+fn the_outcome_fields_of_spec_082_are_in_the_catalogue() {
+    use FieldClass::{Enum, Number, PlanMetadata};
+    for (name, class) in [
+        ("addressed_to", Enum),
+        ("causes", Enum),
+        ("computed_party", Enum),
+        ("needs_input.fields", PlanMetadata),
+        ("needs_input.questions", PlanMetadata),
+        ("override", Enum),
+        ("refusal.addressed_to", Enum),
+        ("refusal.check", PlanMetadata),
+        ("refusal.remediation", PlanMetadata),
+        ("refusal.subject", PlanMetadata),
+        ("refusal.transient", Enum),
+        ("refusals", Number),
+        ("remediation", PlanMetadata),
+        ("transient", Enum),
+    ] {
+        let name = format!("rustev.outcome.{name}");
+        let f = trace_fields::lookup(&name).unwrap_or_else(|| panic!("{name}"));
+        assert_eq!(f.rule, trace_fields::ClassRule::Class(class), "{name}");
+    }
+}
+
 /// Spec 080, 3.8: the names its tables add, each with the class they state.
 /// A policy may name each one, and a reader shows it under the default
 /// policy when its class allows it.

@@ -16,6 +16,7 @@ use rustev_contract::acquisition_record::{
     AcquisitionAttempt, AcquisitionCache, AcquisitionEvidence, AcquisitionKind, AcquisitionOutcome,
     AcquisitionRecord, AcquisitionResult, TierOutcome,
 };
+use rustev_contract::actionability::{Action, Cause, Override, Refusal, Remediation};
 use rustev_contract::definition::{Operation, ProvenanceClass, StepBody};
 use rustev_contract::evidence::{
     CheckResult, Corroboration, EvidenceRecord, InputStatus, StepEvidence, StepStatus,
@@ -683,14 +684,6 @@ pub fn project(
         }
         CoreEvidence::NotProduced => None,
     };
-    if let Some(ev) = evidence
-        && matches!(
-            ev.judgment.outcome,
-            Outcome::NeedsInput(_) | Outcome::UnresolvedAction { .. }
-        )
-    {
-        return Err(unknown("judgment outcome of a later spec"));
-    }
     if let Some(p) = input.plan
         && ![schema::PLAN, schema::PLAN_V3].contains(&p.schema.as_str())
     {
@@ -1128,6 +1121,102 @@ fn resource() -> TraceResource {
     }
 }
 
+/// The party an actionable outcome addresses (spec 082, 3.2).
+pub(crate) const ADDRESSED_TO: &str = "rustev.outcome.addressed_to";
+
+/// The party `rec`'s outcome addresses, when it is one of the three that
+/// state one (spec 082, 3.6.1).
+pub(crate) fn addressed_to(rec: &RunRecord) -> Option<String> {
+    let CoreEvidence::Recorded(ev) = &rec.core else {
+        return None;
+    };
+    let party = match &ev.judgment.outcome {
+        Outcome::UnresolvedAction { action, .. } => &action.addressed_to,
+        Outcome::Refused { addressed_to, .. } => addressed_to,
+        Outcome::NeedsInput(n) => &n.action.addressed_to,
+        Outcome::Propose { .. } | Outcome::Escalate { .. } | Outcome::Unresolved(_) => return None,
+    };
+    Some(name_of(party))
+}
+
+fn unresolved_attributes(b: &mut SpanBuilder<'_>, facts: &mut Facts, u: &Unresolved) {
+    use FieldClass::*;
+    let (kind, fields, detail) = unresolved_parts(u);
+    b.put("rustev.outcome.unresolved_reason", Enum, kind.into());
+    facts.outcome_unresolved_reason = Some(kind.into());
+    if let Some(f) = fields {
+        b.put("rustev.outcome.unresolved_fields", PlanMetadata, strs(f));
+    }
+    if let Some(d) = detail {
+        b.put("rustev.outcome.unresolved_detail", FreeTextDetail, d.into());
+    }
+}
+
+/// The action of an outcome (spec 082, 3.2). A remediation's parameters and
+/// an override's reason are never read (3.5).
+fn action_attributes(b: &mut SpanBuilder<'_>, a: &Action) {
+    use FieldClass::*;
+    b.put(ADDRESSED_TO, Enum, name_of(&a.addressed_to).into());
+    b.put(
+        "rustev.outcome.computed_party",
+        Enum,
+        name_of(&a.computed).into(),
+    );
+    let by = match &a.override_ {
+        Override::None => "none".into(),
+        Override::Applied { basis, .. } => name_of(basis),
+    };
+    b.put("rustev.outcome.override", Enum, by.into());
+    b.put(
+        "rustev.outcome.remediation",
+        PlanMetadata,
+        remediation_code(&a.remediation).into(),
+    );
+    b.put("rustev.outcome.transient", Enum, a.transient.into());
+    let causes: BTreeSet<String> = a.caused_by.iter().map(|c| cause_kind(c).into()).collect();
+    b.put(
+        "rustev.outcome.causes",
+        Enum,
+        strs(&causes.into_iter().collect::<Vec<_>>()),
+    );
+}
+
+/// The keys of one refusal's event (spec 082, 3.3).
+fn refusal(r: &Refusal) -> Vec<(&'static str, FieldClass, TraceValue)> {
+    use FieldClass::*;
+    let a = &r.action;
+    vec![
+        ("check", PlanMetadata, r.check.as_str().into()),
+        ("subject", PlanMetadata, r.subject.as_str().into()),
+        ("addressed_to", Enum, name_of(&a.addressed_to).into()),
+        (
+            "remediation",
+            PlanMetadata,
+            remediation_code(&a.remediation).into(),
+        ),
+        ("transient", Enum, a.transient.into()),
+    ]
+}
+
+fn remediation_code(r: &Remediation) -> &str {
+    match r {
+        Remediation::None => "none",
+        Remediation::Some { code, .. } => code,
+    }
+}
+
+/// A cause's kind, never its field, step, resource or site.
+fn cause_kind(c: &Cause) -> &'static str {
+    match c {
+        Cause::Input { .. } => "input",
+        Cause::Backend { .. } => "backend",
+        Cause::Budget { .. } => "budget",
+        Cause::Deadline => "deadline",
+        Cause::Capability { .. } | Cause::CapabilityStep { .. } => "capability",
+        Cause::Policy { .. } => "policy",
+    }
+}
+
 fn root_attributes(
     b: &mut SpanBuilder<'_>,
     rec: &RunRecord,
@@ -1189,22 +1278,44 @@ fn root_attributes(
                     "escalate"
                 }
                 Outcome::Unresolved(u) => {
-                    let (kind, fields, detail) = unresolved_parts(u);
-                    b.put("rustev.outcome.unresolved_reason", Enum, kind.into());
-                    facts.outcome_unresolved_reason = Some(kind.into());
-                    if let Some(f) = fields {
-                        b.put("rustev.outcome.unresolved_fields", PlanMetadata, strs(f));
-                    }
-                    if let Some(d) = detail {
-                        b.put("rustev.outcome.unresolved_detail", FreeTextDetail, d.into());
-                    }
+                    unresolved_attributes(b, facts, u);
                     "unresolved"
                 }
-                Outcome::Refused { .. } => "refused",
-                // `project` returns before any span is built for
-                // `NeedsInput` and `UnresolvedAction` (the early check above),
-                // so this arm is never reached; `Refused` has its own arm.
-                Outcome::NeedsInput(_) | Outcome::UnresolvedAction { .. } => "unknown",
+                Outcome::UnresolvedAction { reason, action } => {
+                    unresolved_attributes(b, facts, reason);
+                    action_attributes(b, action);
+                    "unresolved"
+                }
+                Outcome::Refused {
+                    refusals,
+                    addressed_to,
+                } => {
+                    b.put(ADDRESSED_TO, Enum, name_of(addressed_to).into());
+                    b.put(
+                        "rustev.outcome.refusals",
+                        Number,
+                        num(refusals.len() as u64),
+                    );
+                    for r in refusals {
+                        b.event(event::REFUSAL, root_start, refusal(r));
+                    }
+                    "refused"
+                }
+                Outcome::NeedsInput(n) => {
+                    action_attributes(b, &n.action);
+                    b.put(
+                        "rustev.outcome.needs_input.fields",
+                        PlanMetadata,
+                        strs(&n.fields),
+                    );
+                    let ids: Vec<String> = n.questions.iter().map(|q| q.id.clone()).collect();
+                    b.put(
+                        "rustev.outcome.needs_input.questions",
+                        PlanMetadata,
+                        strs(&ids),
+                    );
+                    "needs_input"
+                }
             };
             facts.outcome = outcome.into();
             b.put("rustev.outcome", Enum, outcome.into());

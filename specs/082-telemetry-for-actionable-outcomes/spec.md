@@ -2,7 +2,7 @@
 id: "082-telemetry-for-actionable-outcomes"
 title: "Telemetry for actionable outcomes (amends 028)"
 status: approved
-implementation: pending
+implementation: in-progress
 created: "2026-12-22"
 summary: >
   Ratified by the owner on 2026-12-25 (A-105). For a plan that declares `actionability` (spec 033), the
@@ -51,7 +51,8 @@ obligations:
 # 082: Telemetry for actionable outcomes (amends 028)
 
 Approved: ratified by the owner on 2026-12-25 (A-105), accepting every
-recommendation the draft wrote; implementation is pending.
+recommendation the draft wrote; implementation is in progress (see the
+implementation record).
 The approved text of 028 is not edited; this spec records what it changes in
 it. Spec 081 covers the step kinds and leaves these outcomes to a
 separate spec (its question 4). The two are independent and may land in
@@ -249,6 +250,30 @@ its own pull request.
 ## Verification
 
 Declared at completion with the implementation's test names.
+
+## Implementation record
+
+**2026-12-25.** `rustev-otel` projects the three outcomes with the rows of 3.2
+to 3.4, and the field catalogue has their 14 names and the event
+`rustev.outcome.refusal`. The match over the outcome names every variant, so
+a new one does not compile until it has rows (R-1). The choices:
+
+- **Refusal events come first** on the root span, before the input and notice
+  events, so 028's limit of 128 cuts those before it cuts a refusal.
+- **The metric dimension** `rustev.addressed_to` is redacted as the field
+  `rustev.outcome.addressed_to`: a policy that drops one drops the other. It
+  is read from the record, not added to the public `Facts`, whose fields a
+  caller may construct.
+- **The log body** of a `refused` decision names the party, as 028's names an
+  unresolved reason, whatever the policy says of the attribute.
+- **The goldens** are `needs-input`, `unresolved` and `refused`. No committed
+  document is the run record of an `actionable` decision, so the tests run
+  the plan over its CLI inputs under a manual clock and check each outcome
+  against the CLI's own golden. The second refusal is added to the record.
+
+`tests/actionable.rs` has the rows of section 5, and replaces the test
+`an_actionable_outcome_is_refused_or_exported_by_name_only`. The Node test of
+3.7 is in `telemetry.test.mjs`.
 
 ## Decisions at ratification
 

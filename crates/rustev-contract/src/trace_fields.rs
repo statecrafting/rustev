@@ -45,7 +45,9 @@ pub mod event {
     pub const WIDEN_TIER: &str = "rustev.widen.tier";
     /// One per attempt of a page request (spec 081, 3.3).
     pub const ACQUISITION_ATTEMPT: &str = "rustev.acquisition.attempt";
-    pub const ALL: [&str; 10] = [
+    /// One per refusal of a `refused` outcome (spec 082, 3.3).
+    pub const REFUSAL: &str = "rustev.outcome.refusal";
+    pub const ALL: [&str; 11] = [
         INPUT,
         NOTICE,
         TRANSITION,
@@ -56,6 +58,7 @@ pub mod event {
         EXTRACTION_FIELD,
         WIDEN_TIER,
         ACQUISITION_ATTEMPT,
+        REFUSAL,
     ];
 }
 
@@ -311,13 +314,27 @@ pub const CATALOGUE: &[CatalogueField] = &[
     fixed_field(fixed::SCHEMA_VERSION),
     f("rustev.outcome", E),
     f("rustev.outcome.action", PM),
+    f("rustev.outcome.addressed_to", E),
+    f("rustev.outcome.causes", E),
+    f("rustev.outcome.computed_party", E),
     f("rustev.outcome.escalate_reason", PM),
+    f("rustev.outcome.needs_input.fields", PM),
+    f("rustev.outcome.needs_input.questions", PM),
+    f("rustev.outcome.override", E),
     CatalogueField {
         name: PARAM_PREFIX,
         rule: ClassRule::Lineage,
         template: true,
         content: false,
     },
+    f("rustev.outcome.refusal.addressed_to", E),
+    f("rustev.outcome.refusal.check", PM),
+    f("rustev.outcome.refusal.remediation", PM),
+    f("rustev.outcome.refusal.subject", PM),
+    f("rustev.outcome.refusal.transient", E),
+    f("rustev.outcome.refusals", N),
+    f("rustev.outcome.remediation", PM),
+    f("rustev.outcome.transient", E),
     f("rustev.outcome.unresolved_detail", FT),
     f("rustev.outcome.unresolved_fields", PM),
     f("rustev.outcome.unresolved_reason", E),

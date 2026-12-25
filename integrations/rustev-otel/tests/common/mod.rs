@@ -163,6 +163,22 @@ pub fn added_by_081(name: &str) -> bool {
     .any(|p| name.starts_with(p))
 }
 
+/// Whether spec 082 added `name` to the catalogue, for the same reason.
+pub fn added_by_082(name: &str) -> bool {
+    [
+        "rustev.outcome.addressed_to",
+        "rustev.outcome.causes",
+        "rustev.outcome.computed_party",
+        "rustev.outcome.needs_input.",
+        "rustev.outcome.override",
+        "rustev.outcome.refusal",
+        "rustev.outcome.remediation",
+        "rustev.outcome.transient",
+    ]
+    .iter()
+    .any(|p| name.starts_with(p))
+}
+
 /// An all-`allow` test policy for spec 028's catalogue and the names `extra`
 /// adds: every class that may be granted class-wide is, and every other
 /// field is allowed by name (3.4.2 permits no class-wide grant of a deny
@@ -181,6 +197,7 @@ pub fn allow_all(extra: &[&str]) -> RedactionPolicy {
                 && e.rule != ClassRule::Fixed
                 && !added_by_080(e.name)
                 && !added_by_081(e.name)
+                && !added_by_082(e.name)
         })
         .map(|e| e.name.to_string())
         .collect();
