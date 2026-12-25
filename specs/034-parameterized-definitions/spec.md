@@ -2,7 +2,7 @@
 id: "034-parameterized-definitions"
 title: "Parameterized definitions, variants and tenant profiles (amends 002 and 006)"
 status: approved
-implementation: in-progress
+implementation: complete
 created: "2026-10-17"
 summary: >
   An amendment of approved specs 002 and 006 (R-16), for #76 child B4.
@@ -23,8 +23,8 @@ summary: >
   (`rustev.plan-diff/1`) and `rustev profile check`. A
   `rustev.definition/1` compiled without a profile still yields a
   byte-identical `rustev.plan/2` and `PlanId`. Approved (A-31). Amended
-  2026-12-25 with a published schema of the template (3.17), so
-  implementation is in progress again (see the implementation record).
+  2026-12-25 with a published schema of the template (3.17), implemented the
+  same day (see the implementation record).
 amends:
   - "002-decision-contract-and-pure-core"
   - "006-cli-surface"
@@ -875,8 +875,10 @@ Declared for `spec-spine verify 034`; 034 is in `make verify` and the
 feature (spec 050), so those commands enable it.
 
 ```verify:cli
-# 3.1, 3.2, 3.5, 3.6, 3.10 and 3.12: documents, versions and wire forms.
-cargo test -p rustev-contract --locked --test parameterized_wire
+# 3.1, 3.2, 3.5, 3.6, 3.10 and 3.12: documents, versions and wire forms;
+# 3.17: the template schema against every committed template and refusal, and
+# its committed bytes.
+cargo test -p rustev-contract --locked --test parameterized_wire --test schemas
 # 3.1 to 3.10: instantiation, every refusal code of 3.9 with a passing
 # neighbour, plan 3 emission, identity and loading; 3.12 and 3.13: plan
 # diff and profile check.
@@ -1004,9 +1006,12 @@ those the schema refuses, and those only core refuses (the rules of 3.17.3).
 Core's `instantiate_analysis` refuses every entry of both. The contract's
 `parameterized_wire` checks both lists against the schema, and checks every
 committed `*.template.json`, which the definition schema's test leaves out.
-Both tests are in the `verify:cli` block. This amendment moves
-`implementation` back to `in-progress`; the move to `complete` is a separate
-change that the owner signs.
+Both tests are in the `verify:cli` block. This amendment moved
+`implementation` back to `in-progress` until the schema merged (#681).
+
+**Completion, 2026-12-25.** The declared verification passes with the schema
+on `main`, and now also runs the contract's `schemas` test, which compares the
+committed template schema with the emitted bytes.
 
 ## Decisions at approval
 
