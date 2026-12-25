@@ -953,7 +953,16 @@ their never-settling Promises reachable; no assertion and no binding code
 changed. A host sees the same: a Promise that it drops with no way to settle
 it may end its call early with an error, and is then counted in
 `lateResolutionsDiscarded` if the runtime had stopped waiting, where 3.4.5
-says it stays in `abandonedPending`. Whether to change that is open.
+says it stays in `abandonedPending`. The next entry changes that.
+
+**Fix, 2026-12-25 (3.4.5, a dropped Promise).** The owner decided that 3.4.5
+stands and the binding follows it. `index.js` now holds the Promise of every
+source and store call until it settles, so the engine cannot collect it: a
+Promise the host drops, or a thenable that drops its callbacks, ends its call
+at the deadline and stays in `abandonedPending`. The cost is one held Promise
+per call that never settles. No native code changed. `test/source.test.mjs`
+and `test/store.test.mjs` no longer keep their never-settling Promises, and
+force collection both while the runtime waits and after it stopped.
 
 ## Decisions at approval
 

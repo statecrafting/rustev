@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
+import { collect } from './gc.mjs';
 import { ValkeyCluster, ValkeyStore } from './valkey-double.mjs';
 const rustev = createRequire(import.meta.url)('../index.js');
 const fx = (dir, n) => readFileSync(new URL(`../../../tools/rustev-conformance/fixtures/${dir}/${n}`, import.meta.url));
@@ -24,11 +25,9 @@ const outputs = {
 };
 const descriptors = ['synthetic-linear-head', 'synthetic-label-only', 'synthetic-linear-head-replica', 'synthetic-other-head']
   .map((n) => fx('runtime', `${n}.descriptor.json`));
-// A Promise that never settles, kept reachable: once nothing can settle a
-// Promise the engine may collect it, and the binding then counts its call as
-// settled, not pending.
-const kept = [];
-const never = () => { const p = new Promise(() => {}); kept.push(p); return p; };
+// A Promise that never settles and that the host drops at once: nothing here
+// keeps it reachable, so the binding must (3.4.5).
+const never = () => new Promise(() => {});
 const tick = () => new Promise((r) => setImmediate(r));
 async function until(what, cond) {
   for (let i = 0; i < 2000; i++) { if (cond()) return; await tick(); }
@@ -180,6 +179,22 @@ test('plan.invalidate reaches the store; a never-settling store call ends at tim
   await assert.rejects(p.invalidate({ timeoutMs: 600_001 }), (err) => err instanceof rustev.ConfigRefused);
   const plain = await engine(t, scripted(), { plan: 'support.plan.json' });
   assert.equal(await plain.p.invalidate(), null);
+});
+
+test('a dropped store Promise is collected neither while the runtime waits nor after it stopped', async (t) => {
+  const { e, p } = await engine(t, scripted({ invalidate: never }));
+  let settled = false;
+  const pending = p.invalidate({ timeoutMs: 50 }).finally(() => { settled = true; });
+  await until('the timeout timer', () => e.clockDelays().includes(50));
+  await until('the call', () => gauge(e).queueDepth === 1);
+  await collect();
+  assert.equal(settled, false, 'the call does not end before its timeout');
+  assert.equal(gauge(e).queueDepth, 1, 'the runtime still waits');
+  e.advanceClock(50);
+  assert.equal((await pending).persistent, 'pending');
+  await collect();
+  const g = gauge(e);
+  assert.deepEqual([g.abandonedPending, g.lateResolutionsDiscarded], [1, 0]);
 });
 
 test('a store invalidation that throws leaves the selection pending; a later call completes it', async (t) => {

@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { collect } from './gc.mjs';
 const rustev = createRequire(import.meta.url)('../index.js');
 
 const grade = (path, max_grade) => ({ path, max_grade, reliability: 'reliable' });
@@ -116,11 +117,9 @@ const pageFor = (call, ids = [1], extra = {}) => ({
   schema: 'rustev.acquisition-page/1', request: call.requestId, as_of_ms: 900,
   items: ids.map(id => ({ id })), next: 'none', ...extra,
 });
-// A Promise that never settles, kept reachable: once nothing can settle a
-// Promise the engine may collect it, and the binding then counts its call as
-// settled, not pending.
-const kept = [];
-const never = () => { const p = new Promise(() => {}); kept.push(p); return p; };
+// A Promise that never settles and that the host drops at once: nothing here
+// keeps it reachable, so the binding must (3.4.5).
+const never = () => new Promise(() => {});
 const tick = () => new Promise(r => setImmediate(r));
 async function until(what, cond) {
   for (let i = 0; i < 2000; i++) { if (cond()) return; await tick(); }
@@ -242,6 +241,36 @@ test('a never-settling Promise ends at the window, is aborted and counted abando
   g = gauge(e);
   assert.equal(g.abandonedPending, 0);
 });
+
+// A thenable that drops its callbacks can never settle either.
+for (const [what, dropped] of [['Promise', never], ['thenable', () => ({ then() {} })]]) {
+  test(`a dropped ${what} collected while the runtime waits still ends at the window, abandoned`, async t => {
+    const { e, p, calls } = await sourced(t, dropped);
+    let settled = false;
+    const r = decideOne(p).finally(() => { settled = true; });
+    await until('the call', () => calls.length === 1);
+    await until('the window timer', () => e.clockDelays().includes(20));
+    await collect();
+    assert.equal(settled, false, 'the call does not end before its window');
+    assert.equal(gauge(e).queueDepth, 1, 'the runtime still waits');
+    e.advanceClock(20);
+    assert.deepEqual(ends(await r), ['deadline']);
+    const g = gauge(e);
+    assert.deepEqual([g.abandonedPending, g.lateResolutionsDiscarded], [1, 0]);
+  });
+
+  test(`a dropped ${what} collected after the window stays abandoned, never a late settlement`, async t => {
+    const { e, p, calls } = await sourced(t, dropped);
+    const r = decideOne(p);
+    await until('the call', () => calls.length === 1);
+    await until('the window timer', () => e.clockDelays().includes(20));
+    e.advanceClock(20);
+    assert.deepEqual(ends(await r), ['deadline']);
+    await collect();
+    const g = gauge(e);
+    assert.deepEqual([g.abandonedPending, g.lateResolutionsDiscarded], [1, 0]);
+  });
+}
 
 test('shutdown with a pending callback reports it abandoned', async t => {
   const { e, p, calls } = await sourced(t, never);
