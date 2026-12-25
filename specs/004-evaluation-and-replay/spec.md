@@ -521,6 +521,13 @@ sh crates/rustev-eval/mutation/seeds.sh
 
 ## Implementation record
 
+- 2026-12-25: CI runs the unfiltered seed run in two parts, in parallel
+  jobs. `RUSTEV_SEED_SHARD=<part>/<parts>` selects every n-th seed; the
+  acceptance partition (`scripts/acceptance/verify.py`) requires every part
+  exactly once. Without it every seed runs, a filtered run ignores it, and a
+  malformed or empty part is an error. Section 6's required categories are
+  judged over the whole control, before it is split. Seeds and verdict rules
+  are unchanged.
 - 2026-11-07: the seed run starts from the job's build. The first
   worker's target directory is seeded with a copy of the units the selected
   packages' tests build, as cargo reports them for the job's own tree and

@@ -379,6 +379,19 @@ sh -c 'for d in crates tools; do [ -d "$d" ] || continue; if grep -rnE "(struct|
   are unchanged, and every spec still runs exactly once. The same limit
   ejected #613, a lockfile change, on 2026-12-03 (run 47051600424,
   `selection` cancelled at 45 minutes, every other job green).
+- 2026-12-25 (CI only, no claim of this spec changes): the `evaluation`
+  acceptance group (004 alone) ran 24 to 33 minutes on four merge-queue
+  runs of that day and was cancelled at the job's 45-minute limit on a fifth
+  (run 51795106075, #680's first queue entry), which ejected the entry.
+  Nothing hung: that runner was slower throughout. Spec 004's mutation seeds
+  are about 85% of the group's commands (1,212 of 1,448 seconds in run
+  51748646397), so its unfiltered seed run splits into two parts, run by
+  `evaluation` and `evaluation-2`. Each group runs all of 004's other
+  commands, about 4 minutes, and one half of the seeds. The partition check
+  refuses a split spec unless every part runs exactly once, and a local
+  `make verify` still runs every seed. `evaluation-2` restores no dependency
+  cache until a push to `main` that changes `Cargo.lock` or the toolchain
+  saves one. Commands, seeds and verdict rules are unchanged.
 - 2026-12-22: A-100. The design document this spec owns lists spec `025` as
   retired. Editorial only; no principle, boundary or check changed.
 - 2026-12-23: the design document's status notes and `docs/backlog.md` were
