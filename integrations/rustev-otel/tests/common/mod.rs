@@ -141,14 +141,26 @@ pub const SCREENING_AND_CORROBORATION_081: &[&str] = &[
     "rustev.screening.result.",
 ];
 pub const EXTRACTION_081: &[&str] = &["rustev.acceptance.", "rustev.extraction."];
+pub const ACQUISITION_081: &[&str] = &[
+    "rustev.acquisition.attempt.",
+    "rustev.acquisition.attempts",
+    "rustev.acquisition.items",
+    "rustev.acquisition.result",
+    "rustev.widen.tier.",
+];
 pub const RANKING_081: &[&str] = &["rustev.ranking.", "rustev.selection."];
 
 /// Whether spec 081 added `name` to the catalogue.
 pub fn added_by_081(name: &str) -> bool {
-    [SCREENING_AND_CORROBORATION_081, EXTRACTION_081, RANKING_081]
-        .concat()
-        .iter()
-        .any(|p| name.starts_with(p))
+    [
+        SCREENING_AND_CORROBORATION_081,
+        EXTRACTION_081,
+        RANKING_081,
+        ACQUISITION_081,
+    ]
+    .concat()
+    .iter()
+    .any(|p| name.starts_with(p))
 }
 
 /// An all-`allow` test policy for spec 028's catalogue and the names `extra`

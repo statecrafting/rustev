@@ -23,7 +23,9 @@ pub mod span {
     pub const STEP: &str = "rustev.step";
     pub const ATTEMPT: &str = "rustev.attempt";
     pub const POLICY: &str = "rustev.policy";
-    pub const ALL: [&str; 4] = [DECISION, STEP, ATTEMPT, POLICY];
+    /// One page request of an `acquire` or `widen` step (spec 081, 3.3).
+    pub const ACQUIRE: &str = "rustev.acquire";
+    pub const ALL: [&str; 5] = [DECISION, STEP, ATTEMPT, POLICY, ACQUIRE];
 }
 
 /// Event names (3.5.5).
@@ -39,7 +41,11 @@ pub mod event {
     pub const SCREENING_RESULT: &str = "rustev.screening.result";
     /// One per declared field of an `extract` step (spec 081, 3.4).
     pub const EXTRACTION_FIELD: &str = "rustev.extraction.field";
-    pub const ALL: [&str; 8] = [
+    /// One per tier of a `widen` step, in order (spec 081, 3.3).
+    pub const WIDEN_TIER: &str = "rustev.widen.tier";
+    /// One per attempt of a page request (spec 081, 3.3).
+    pub const ACQUISITION_ATTEMPT: &str = "rustev.acquisition.attempt";
+    pub const ALL: [&str; 10] = [
         INPUT,
         NOTICE,
         TRANSITION,
@@ -48,6 +54,8 @@ pub mod event {
         TEXT_FIELD,
         SCREENING_RESULT,
         EXTRACTION_FIELD,
+        WIDEN_TIER,
+        ACQUISITION_ATTEMPT,
     ];
 }
 
@@ -129,7 +137,13 @@ pub const CATALOGUE: &[CatalogueField] = &[
     f("rustev.acceptance.origin", E),
     f("rustev.acceptance.outcome", E),
     f("rustev.acceptance.validation", E),
+    f("rustev.acquisition.attempt.cancellation", E),
+    f("rustev.acquisition.attempt.charge_kind", E),
+    f("rustev.acquisition.attempt.charge_units", N),
+    f("rustev.acquisition.attempt.end", E),
+    f("rustev.acquisition.attempt.remote_state", E),
     f("rustev.acquisition.attempt_id", ID),
+    f("rustev.acquisition.attempts", N),
     f("rustev.acquisition.cache", E),
     f("rustev.acquisition.cache.age_ms", N),
     f("rustev.acquisition.cancellation", E),
@@ -144,6 +158,7 @@ pub const CATALOGUE: &[CatalogueField] = &[
     f("rustev.acquisition.ended_ms", N),
     f("rustev.acquisition.guard", PM),
     f("rustev.acquisition.item.digest", CD),
+    f("rustev.acquisition.items", N),
     f("rustev.acquisition.operation", PM),
     f("rustev.acquisition.outcome", E),
     f("rustev.acquisition.page", N),
@@ -152,6 +167,7 @@ pub const CATALOGUE: &[CatalogueField] = &[
     f("rustev.acquisition.remote_state", E),
     f("rustev.acquisition.request", CD),
     f("rustev.acquisition.request_constructed", E),
+    f("rustev.acquisition.result", E),
     f("rustev.acquisition.source", PM),
     f("rustev.acquisition.step", PM),
     f("rustev.acquisition.stopped_by", E),
@@ -400,6 +416,15 @@ pub const CATALOGUE: &[CatalogueField] = &[
     f("rustev.transition.reason", FT),
     f("rustev.transition.to", N),
     f("rustev.unresolved.scope", E),
+    f("rustev.widen.tier.duplicates", N),
+    f("rustev.widen.tier.items_received", N),
+    f("rustev.widen.tier.operation", PM),
+    f("rustev.widen.tier.outcome", E),
+    f("rustev.widen.tier.pages", N),
+    f("rustev.widen.tier.relaxation", N),
+    f("rustev.widen.tier.source", PM),
+    f("rustev.widen.tier.tier", PM),
+    f("rustev.widen.tier.unique_items_added", N),
 ];
 
 /// One instance-specific segment of a template name: non-empty, at most

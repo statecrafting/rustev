@@ -801,6 +801,15 @@ fn the_step_kind_fields_of_spec_081_are_in_the_catalogue() {
             ("rustev.acceptance.origin", Enum),
             ("rustev.acceptance.outcome", Enum),
             ("rustev.acceptance.validation", Enum),
+            ("rustev.acquisition.attempt.cancellation", Enum),
+            ("rustev.acquisition.attempt.charge_kind", Enum),
+            ("rustev.acquisition.attempt.charge_units", Number),
+            ("rustev.acquisition.attempt.end", Enum),
+            ("rustev.acquisition.attempt.remote_state", Enum),
+            ("rustev.acquisition.attempts", Number),
+            ("rustev.acquisition.guard", PlanMetadata),
+            ("rustev.acquisition.items", Number),
+            ("rustev.acquisition.result", Enum),
             ("rustev.corroboration.count.contradicts", Number),
             ("rustev.corroboration.count.no_evidence", Number),
             ("rustev.corroboration.count.supports", Number),
@@ -842,6 +851,15 @@ fn the_step_kind_fields_of_spec_081_are_in_the_catalogue() {
             ("rustev.selection.k", Number),
             ("rustev.selection.model", Enum),
             ("rustev.selection.shortfall", Number),
+            ("rustev.widen.tier.duplicates", Number),
+            ("rustev.widen.tier.items_received", Number),
+            ("rustev.widen.tier.operation", PlanMetadata),
+            ("rustev.widen.tier.outcome", Enum),
+            ("rustev.widen.tier.pages", Number),
+            ("rustev.widen.tier.relaxation", Number),
+            ("rustev.widen.tier.source", PlanMetadata),
+            ("rustev.widen.tier.tier", PlanMetadata),
+            ("rustev.widen.tier.unique_items_added", Number),
         ]
         .map(|(n, c)| (n.to_string(), c))
         .to_vec(),
@@ -849,6 +867,8 @@ fn the_step_kind_fields_of_spec_081_are_in_the_catalogue() {
     for e in [
         trace_fields::event::SCREENING_RESULT,
         trace_fields::event::EXTRACTION_FIELD,
+        trace_fields::event::WIDEN_TIER,
+        trace_fields::event::ACQUISITION_ATTEMPT,
     ] {
         assert!(trace_fields::event::ALL.contains(&e));
     }

@@ -401,6 +401,37 @@ with a backfilled selection, which holds no requests; the tests of requests run
 a scripted ranker. 080's test of a step kind without rows now reads the
 conformance suite's widening decision.
 
+**Increment 4, 2026-12-25 (`acquire`, `widen`).** Both kinds have their rows of
+3.3, with their catalogue names, the span `rustev.acquire` and the events
+`rustev.widen.tier` and `rustev.acquisition.attempt`. Every step kind now has
+rows, so the projection's kind match is exhaustive and cannot fail (R-1). The
+choices:
+
+- **The page span's names** are the catalogue's of spec 036 where it has them
+  (`tier_index`, `page`, `cache`, `cache.age_ms`), and `rustev.acquisition.result`
+  and `.attempts` beside them. An attempt event adds `charge_kind` to the
+  charged units, as 028 does for an attempt, so an estimate is not read as an
+  observed charge; an unknown charge has no units.
+- **The step's window** is that of its page requests' attempts. A step or a page
+  request with no attempt has `rustev.timing` `not_recorded`.
+- **Tier events are a `widen` step's only.** An `acquire` step's evidence holds
+  one tier, whose counts its own span states.
+- **A failed tier or page** states `failed` and no reason, as 3.3 lists; the
+  attempts' ends say what happened, and the step's status has its reason.
+- **Without evidence** the page spans stay, from the run record; without a
+  registered plan as well, the kind is `unknown`.
+- **028's `rustev.acquisition.duration` histogram** stays reserved: this spec
+  does not name it.
+
+The `acquisition.*` golden is the conformance suite's `runtime.acquire-widen`
+record. The tests also read its retried page and expired window records; the
+failed tier, cache hit, skipped step and withheld page change the evidence of
+the first. 080's test of a counted loss now uses a judgment of a later
+version, since no step kind lacks rows.
+
+Closure (the declared acceptance and the move to `complete`) is a change of its
+own, which the owner signs.
+
 ## Decisions at ratification
 
 The owner ratified this spec on 2026-12-23 (A-102), accepting each

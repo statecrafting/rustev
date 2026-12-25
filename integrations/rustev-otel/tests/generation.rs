@@ -772,20 +772,15 @@ async fn a_generate_step_without_requests_takes_its_span_id_from_the_source() {
     assert_eq!(ids[0], ids[1]);
 }
 
-/// Section 5, rows 2 and 3 (R-1), with the conformance suite's decision of a
-/// plan that holds a `widen` step.
+/// Section 5, rows 2 and 3 (R-1). Every step kind has rows since spec 081,
+/// so the record this projection does not know is one of a later version.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_step_kind_without_rows_is_one_counted_loss() {
-    let suite = "../../tools/rustev-conformance";
-    let read = |path: &str| {
-        let bytes = std::fs::read(here(&format!("{suite}/{path}"))).unwrap();
-        bytes.trim_ascii_end().to_vec()
+async fn a_record_without_rows_is_one_counted_loss() {
+    let (mut rec, plan) = generation();
+    let CoreEvidence::Recorded(ev) = &mut rec.core else {
+        panic!("no evidence");
     };
-    let plan = Plan::parse(&read("fixtures/acquire/acquire-widen.plan.json")).unwrap();
-    let rec = RunRecord::parse(&read(
-        "expected/runtime/runtime.acquire-widen/widen.record.json",
-    ))
-    .unwrap();
+    ev.judgment.schema = "rustev.judgment/3".into();
     for required in [false, true] {
         let (otel, ex) = telemetry(&plan);
         let primary = Primary::new(ALL);

@@ -1,6 +1,7 @@
 //! The projection of a delivered run record into one decision's span tree
 //! (spec 028, 3.5): `rustev.decision`, a `rustev.step` per step evidence
-//! entry, a `rustev.attempt` per attempt, and `rustev.policy` last.
+//! entry, a `rustev.attempt` per attempt, a `rustev.acquire` per page request
+//! (spec 081, 3.3), and `rustev.policy` last.
 //!
 //! Every value leaves through [`SpanBuilder::put`], which applies the
 //! redaction policy and the per-attribute value bound; there is no other
@@ -11,6 +12,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
 
+use rustev_contract::acquisition_record::{
+    AcquisitionAttempt, AcquisitionCache, AcquisitionEvidence, AcquisitionKind, AcquisitionOutcome,
+    AcquisitionRecord, AcquisitionResult, TierOutcome,
+};
 use rustev_contract::definition::{Operation, ProvenanceClass, StepBody};
 use rustev_contract::evidence::{
     CheckResult, Corroboration, EvidenceRecord, InputStatus, StepEvidence, StepStatus,
@@ -377,13 +382,18 @@ impl<'a> Ctx<'a> {
                 "extract"
             } else if self.acceptance(step).is_some() {
                 "accept_model_derived"
+            } else if let Some(a) = self.acquisition(step) {
+                match a.kind {
+                    AcquisitionKind::Acquire => "acquire",
+                    AcquisitionKind::Widen => "widen",
+                }
             } else {
                 "unknown"
             };
             return Ok(kind.into());
         };
         match self.step_body(step) {
-            Some(body) => known_kind(step, body),
+            Some(body) => Ok(known_kind(body).into()),
             None if is_screen_items(plan, step) => Ok("exact".into()),
             None => Err(unknown(format!(
                 "step {step} is not in the registered plan"
@@ -479,6 +489,14 @@ impl<'a> Ctx<'a> {
             .find(|a| a.step == step)
     }
 
+    fn acquisition(&self, step: &str) -> Option<&'a AcquisitionEvidence> {
+        self.evidence?
+            .acquisitions
+            .as_ref()?
+            .iter()
+            .find(|a| a.step == step)
+    }
+
     fn operation(&self, step: &str) -> Option<&'static str> {
         if self.extraction(step).is_some() {
             return Some(operation_name(Operation::Extract));
@@ -568,21 +586,20 @@ fn verdict_name(v: &ScreenVerdict) -> &'static str {
     }
 }
 
-/// The kind name of a step, or the error for one this schema version has no
-/// rows for (3.5.6; spec 080, 3.3).
-fn known_kind(step: &str, body: &StepBody) -> Result<String, ProjectionUnknown> {
-    let later = |kind: &str| Err(unknown(format!("step kind {kind} ({step})")));
+/// The kind name of a step. The match is exhaustive, so a new kind needs its
+/// rows here before it can be projected (spec 081, 3.11.2).
+fn known_kind(body: &StepBody) -> &'static str {
     match body {
-        StepBody::Exact(_) => Ok("exact".into()),
-        StepBody::Semantic(s) => Ok(operation_name(s.operation).into()),
-        StepBody::Generate(_) => Ok("generate".into()),
-        StepBody::Acquire(_) => later("acquire"),
-        StepBody::Widen(_) => later("widen"),
-        StepBody::Rank(_) => Ok("rank".into()),
-        StepBody::Select(_) => Ok("select".into()),
-        StepBody::Extract(_) => Ok("extract".into()),
-        StepBody::AcceptModelDerived(_) => Ok("accept_model_derived".into()),
-        StepBody::Corroborate(_) => Ok("corroborate".into()),
+        StepBody::Exact(_) => "exact",
+        StepBody::Semantic(s) => operation_name(s.operation),
+        StepBody::Generate(_) => "generate",
+        StepBody::Acquire(_) => "acquire",
+        StepBody::Widen(_) => "widen",
+        StepBody::Rank(_) => "rank",
+        StepBody::Select(_) => "select",
+        StepBody::Extract(_) => "extract",
+        StepBody::AcceptModelDerived(_) => "accept_model_derived",
+        StepBody::Corroborate(_) => "corroborate",
     }
 }
 
@@ -678,12 +695,6 @@ pub fn project(
         && ![schema::PLAN, schema::PLAN_V3].contains(&p.schema.as_str())
     {
         return Err(unknown(format!("plan {}", p.schema)));
-    }
-
-    // A plan that holds a step kind without rows is one loss, whatever its
-    // record recorded of that step (spec 080, R-1).
-    for s in input.plan.iter().flat_map(|p| &p.definition.steps) {
-        known_kind(&s.id, &s.body)?;
     }
 
     let a = input.anchor.unix_nanos;
@@ -812,6 +823,16 @@ pub fn project(
             });
         }
     }
+    let pages = rec.acquisitions.as_deref().unwrap_or(&[]);
+    for p in pages {
+        if !order.iter().any(|o| o.step == p.step) {
+            order.push(StepRow {
+                step: &p.step,
+                evidence: vec![],
+                requests: vec![],
+            });
+        }
+    }
     for row in order {
         let step_id = row.step;
         let generate = ctx.is_generate(step_id);
@@ -905,6 +926,18 @@ pub fn project(
                 }
             }
         }
+        // An acquisition step's window is its page requests' (spec 081, 3.3).
+        for att in pages
+            .iter()
+            .filter(|p| p.step == step_id)
+            .flat_map(|p| &p.attempts)
+        {
+            let (start, end) = attempt_window(a, att);
+            window = Some(match window {
+                None => (start, end),
+                Some((s, e)) => (s.min(start), e.max(end)),
+            });
+        }
         let s = &mut drafts[step_index];
         match window {
             Some((start, end)) => {
@@ -938,6 +971,26 @@ pub fn project(
         }
         if let Some(a) = ctx.acceptance(step_id) {
             acceptance_attributes(&mut s.b, a);
+        }
+        if let Some(e) = ctx.acquisition(step_id) {
+            let at = s.end;
+            acquisition_attributes(&mut s.b, e, at);
+        }
+        let step_start = s.start;
+        for page in pages.iter().filter(|p| p.step == step_id) {
+            let windows = page.attempts.iter().map(|att| attempt_window(a, att));
+            let mut d = Draft {
+                name: span::ACQUIRE,
+                span_id: ids.span_id(),
+                parent: Some(step_span),
+                kind: SpanKind::Internal,
+                start: windows.clone().map(|w| w.0).min().unwrap_or(step_start),
+                end: windows.map(|w| w.1).max().unwrap_or(step_start),
+                status: SpanStatus::Unset,
+                b: SpanBuilder::new(redactor, input.value_bound),
+            };
+            page_attributes(&mut d.b, page, a);
+            drafts.push(d);
         }
     }
 
@@ -1546,6 +1599,136 @@ fn selection_attributes(b: &mut SpanBuilder<'_>, s: &Selection) {
     b.put("rustev.selection.backfill", Enum, backfill.into());
 }
 
+/// An attempt's start and end, from the decision's anchor.
+fn attempt_window(anchor: u64, att: &AcquisitionAttempt) -> (u64, u64) {
+    let at = |ms| anchor.saturating_add(ms_to_nanos(ms));
+    let start = at(att.dispatched_ms);
+    (start, at(att.ended_ms).max(start))
+}
+
+fn acquisition_attributes(b: &mut SpanBuilder<'_>, e: &AcquisitionEvidence, at: u64) {
+    use FieldClass::*;
+    let outcome = match &e.outcome {
+        AcquisitionOutcome::Resolved => "resolved",
+        AcquisitionOutcome::Skipped { guard } => {
+            b.put(
+                "rustev.acquisition.guard",
+                PlanMetadata,
+                guard.as_str().into(),
+            );
+            "skipped"
+        }
+        // The step's own status names the reason.
+        AcquisitionOutcome::Unresolved(_) => "unresolved",
+    };
+    b.put("rustev.acquisition.outcome", Enum, outcome.into());
+    b.put(
+        "rustev.acquisition.stopped_by",
+        Enum,
+        name_of(&e.stopped_by).into(),
+    );
+    b.put("rustev.acquisition.truncated", Number, num(e.truncated));
+    b.put(
+        "rustev.acquisition.items",
+        Number,
+        num(e.items.len() as u64),
+    );
+    // An `acquire` step has one unnamed tier, which its span already states.
+    if e.kind != AcquisitionKind::Widen {
+        return;
+    }
+    for t in &e.tiers {
+        let outcome = match &t.outcome {
+            TierOutcome::Ok => "ok",
+            TierOutcome::Empty => "empty",
+            TierOutcome::Failed { .. } => "failed",
+            TierOutcome::Skipped => "skipped",
+            TierOutcome::NotNeeded => "not_needed",
+        };
+        b.event(
+            event::WIDEN_TIER,
+            at,
+            vec![
+                ("tier", PlanMetadata, t.name.as_str().into()),
+                ("outcome", Enum, outcome.into()),
+                ("source", PlanMetadata, t.source.as_str().into()),
+                ("operation", PlanMetadata, t.operation.as_str().into()),
+                ("relaxation", Number, num(t.relaxation)),
+                ("items_received", Number, num(t.items_received)),
+                ("unique_items_added", Number, num(t.unique_items_added)),
+                ("duplicates", Number, num(t.duplicates)),
+                ("pages", Number, num(t.pages.len() as u64)),
+            ],
+        );
+    }
+}
+
+/// One page request: its span's attributes, and an event per attempt.
+fn page_attributes(b: &mut SpanBuilder<'_>, p: &AcquisitionRecord, anchor: u64) {
+    use FieldClass::*;
+    b.put(
+        "rustev.acquisition.tier_index",
+        Number,
+        num(u64::from(p.tier)),
+    );
+    b.put("rustev.acquisition.page", Number, num(u64::from(p.page)));
+    let result = match &p.result {
+        AcquisitionResult::Page => "page",
+        AcquisitionResult::Failed(_) => "failed",
+        AcquisitionResult::NotSupplied => "not_supplied",
+    };
+    b.put("rustev.acquisition.result", Enum, result.into());
+    let cache = match p.cache {
+        AcquisitionCache::None => "none",
+        AcquisitionCache::Hit { age_ms } => {
+            b.put("rustev.acquisition.cache.age_ms", Number, num(age_ms));
+            "hit"
+        }
+        AcquisitionCache::Stored => "stored",
+    };
+    b.put("rustev.acquisition.cache", Enum, cache.into());
+    b.put(
+        "rustev.acquisition.attempts",
+        Number,
+        num(p.attempts.len() as u64),
+    );
+    if p.attempts.is_empty() {
+        b.put("rustev.timing", Enum, "not_recorded".into());
+    }
+    for att in &p.attempts {
+        let (charge, units) = match att.cost.charge {
+            Charge::Observed { units } => ("observed", Some(units)),
+            Charge::Estimated { units } => ("estimated", Some(units)),
+            Charge::Unknown => ("unknown", None),
+        };
+        let mut attrs = vec![
+            ("end", Enum, name_of(&att.end).into()),
+            ("remote_state", Enum, name_of(&att.remote).into()),
+            (
+                "cancellation",
+                Enum,
+                cancellation_name(&att.cancellation).into(),
+            ),
+            ("charge_kind", Enum, charge.into()),
+        ];
+        if let Some(n) = units {
+            attrs.push(("charge_units", Number, num(n)));
+        }
+        b.event(
+            event::ACQUISITION_ATTEMPT,
+            attempt_window(anchor, att).1,
+            attrs,
+        );
+    }
+}
+
+fn cancellation_name(c: &Cancellation) -> String {
+    match c {
+        Cancellation::NotRequested => "not_requested".into(),
+        Cancellation::Requested { answer } => name_of(answer),
+    }
+}
+
 /// A reason's variant name; a request failure's own reason is on the span
 /// (spec 081, 3.4).
 fn absence_name(r: &AbsenceReason) -> String {
@@ -1760,10 +1943,7 @@ fn attempt_attributes(
     b.put(
         "rustev.attempt.cancel",
         Enum,
-        match att.cancellation {
-            Cancellation::NotRequested => "not_requested".into(),
-            Cancellation::Requested { answer } => name_of(&answer).into(),
-        },
+        cancellation_name(&att.cancellation).into(),
     );
     b.put(
         "rustev.attempt.remote_state",
