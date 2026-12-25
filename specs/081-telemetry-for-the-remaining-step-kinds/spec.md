@@ -2,7 +2,7 @@
 id: "081-telemetry-for-the-remaining-step-kinds"
 title: "Telemetry for the remaining step kinds (amends 028 and 080)"
 status: approved
-implementation: in-progress
+implementation: complete
 created: "2026-12-23"
 summary: >
   Ratified by the owner on 2026-12-23 (A-102). After spec 080 a host with telemetry can prepare every `rustev.plan/3` plan, but
@@ -59,7 +59,7 @@ obligations:
 # 081: Telemetry for the remaining step kinds (amends 028 and 080)
 
 Approved: ratified by the owner on 2026-12-23 (A-102), accepting every
-recommendation the draft wrote; implementation is in progress (see the
+recommendation the draft wrote; implementation is complete (see the
 implementation record).
 The approved texts of 028 and 080 are not edited; this spec records what it
 changes in them, as 028 3.5.6 foresees ("each of those specs adds its rows to
@@ -322,7 +322,22 @@ entries, tests and golden:
 
 ## Verification
 
-Declared at completion with the implementation's test names.
+Declared for
+`spec-spine verify 081-telemetry-for-the-remaining-step-kinds`; 081 is in
+`make verify` and in CI's `runtime-evidence` acceptance group beside 028 and
+080. The Node test of 3.10 is in
+`integrations/rustev-node/test/generation.test.mjs` and runs in
+`make bindings` (CI's `bindings` job).
+
+```verify:cli
+# 3.9: the catalogue entries and their classes, and a policy naming each.
+cargo test -p rustev-contract --locked --test redaction
+# 3.1 to 3.8 and the rows of section 5: every kind's spans, events and
+# attributes, nothing 3.8 lists under any policy, and the kinds' goldens.
+cargo test -p rustev-otel --locked --test step_kinds
+# I-2: every earlier golden and test, 080's included.
+cargo test -p rustev-otel --locked --test generation --test golden --test projection --test sink --test redaction_property
+```
 
 ## Implementation record
 
@@ -429,8 +444,9 @@ failed tier, cache hit, skipped step and withheld page change the evidence of
 the first. 080's test of a counted loss now uses a judgment of a later
 version, since no step kind lacks rows.
 
-Closure (the declared acceptance and the move to `complete`) is a change of its
-own, which the owner signs.
+**Closure, 2026-12-25.** The acceptance is declared above, 081 is in
+`make verify` and in the `runtime-evidence` acceptance group, and the spec moves
+to `complete`. No code changes with it.
 
 ## Decisions at ratification
 
