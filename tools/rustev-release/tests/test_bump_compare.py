@@ -192,6 +192,13 @@ class Bump(unittest.TestCase):
         self.assertEqual(self.single, [(B, G + "a.json"), (C, G + "z.json")])
         self.each("mechanical", {G + n: (f'["{A}"]', f'["{B}"]') for n in ("a.json", "b.json")})
         self.assertEqual(self.single, [])
+        # In a conflict, one new digest for two old ones is in two files.
+        x, y = G + "a.json", G + "b.json"
+        _, errors, *_ = self.bump({x: f'["{A}"]', y: f'["{D}"]'}, {x: f'["{B}"]', y: f'["{B}"]'})
+        self.assertEqual((len(errors), self.single), (1, []))
+        # Two old ones replaced by it in the same file: still one file.
+        _, errors, *_ = self.bump({x: f'["{A}","{D}"]'}, {x: f'["{B}","{B}"]'})
+        self.assertEqual((len(errors), self.single), (1, [(B, x)]))
         # A path without an exact JSON string is in `errors` alone, as for `files`.
         odd = G.encode() + b"\xff.json"
         files, errors, _, _ = self.bump({odd: f'["{A}"]'}, {odd: f'["{B}"]'})

@@ -296,7 +296,11 @@ def compare(base, head, old, new):
     for path, (_, kind, oid) in sorted(t1.items()):
         if kind == "blob" and stale.search(data[oid]):
             notes.append(f"{shown(path)} still names rustev-core/{old}")
-    single = {q: min(files) for (_, q), files in changed.items() if len(files) == 1}
+    # By the new digest alone: in a conflict two pairs share one.
+    where = collections.defaultdict(set)
+    for (_, q), files in changed.items():
+        where[q] |= files
+    single = {q: min(files) for q, files in where.items() if len(files) == 1}
     return label, why, errors, notes, len({p for p, _ in changed}), single
 
 
