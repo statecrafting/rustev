@@ -133,15 +133,21 @@ pub fn added_by_080(name: &str) -> bool {
     .any(|p| name.starts_with(p))
 }
 
-/// Whether spec 081 added `name` to the catalogue, for the same reason.
+/// The names of spec 081, by increment: the policy of a golden keeps the names
+/// its own increment gave it, for the reason [`added_by_080`] states.
+pub const SCREENING_AND_CORROBORATION_081: &[&str] = &[
+    "rustev.corroboration.",
+    "rustev.screening.count.",
+    "rustev.screening.result.",
+];
+pub const EXTRACTION_081: &[&str] = &["rustev.acceptance.", "rustev.extraction."];
+
+/// Whether spec 081 added `name` to the catalogue.
 pub fn added_by_081(name: &str) -> bool {
-    [
-        "rustev.corroboration.",
-        "rustev.screening.count.",
-        "rustev.screening.result.",
-    ]
-    .iter()
-    .any(|p| name.starts_with(p))
+    [SCREENING_AND_CORROBORATION_081, EXTRACTION_081]
+        .concat()
+        .iter()
+        .any(|p| name.starts_with(p))
 }
 
 /// An all-`allow` test policy for spec 028's catalogue and the names `extra`

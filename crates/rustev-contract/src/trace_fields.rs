@@ -37,7 +37,9 @@ pub mod event {
     pub const TEXT_FIELD: &str = "rustev.text.field";
     /// One per screened value of a `screen` step (spec 081, 3.2).
     pub const SCREENING_RESULT: &str = "rustev.screening.result";
-    pub const ALL: [&str; 7] = [
+    /// One per declared field of an `extract` step (spec 081, 3.4).
+    pub const EXTRACTION_FIELD: &str = "rustev.extraction.field";
+    pub const ALL: [&str; 8] = [
         INPUT,
         NOTICE,
         TRANSITION,
@@ -45,6 +47,7 @@ pub mod event {
         POSITION,
         TEXT_FIELD,
         SCREENING_RESULT,
+        EXTRACTION_FIELD,
     ];
 }
 
@@ -121,6 +124,11 @@ pub const CATALOGUE: &[CatalogueField] = &[
     f("gen_ai.token.type", E),
     f("gen_ai.usage.input_tokens", N),
     f("gen_ai.usage.output_tokens", N),
+    f("rustev.acceptance.cause", E),
+    f("rustev.acceptance.field", PM),
+    f("rustev.acceptance.origin", E),
+    f("rustev.acceptance.outcome", E),
+    f("rustev.acceptance.validation", E),
     f("rustev.acquisition.attempt_id", ID),
     f("rustev.acquisition.cache", E),
     f("rustev.acquisition.cache.age_ms", N),
@@ -208,6 +216,17 @@ pub const CATALOGUE: &[CatalogueField] = &[
     f("rustev.excluded.candidate", ID),
     f("rustev.excluded.reasons", PM),
     f("rustev.execution.policy_id", PM),
+    f("rustev.extraction.count.absent", N),
+    f("rustev.extraction.count.extracted", N),
+    f("rustev.extraction.count.fallback", N),
+    f("rustev.extraction.fallback", E),
+    f("rustev.extraction.field.derivation", E),
+    f("rustev.extraction.field.field", PM),
+    f("rustev.extraction.field.origin", E),
+    f("rustev.extraction.field.reason", E),
+    f("rustev.extraction.field.rejected", N),
+    f("rustev.extraction.request_outcome", E),
+    f("rustev.extraction.request_reason", E),
     f("rustev.fallbacks.kind", E),
     f("rustev.generation.attempt", ID),
     f("rustev.generation.backend_id", PM),

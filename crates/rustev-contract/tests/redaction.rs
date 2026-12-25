@@ -790,18 +790,34 @@ fn catalogued(want: Vec<(String, FieldClass)>) {
     }
 }
 
-/// Spec 081, 3.9: the names of its `screen` and `corroborate` rows.
+/// Spec 081, 3.9.
 #[test]
 fn the_step_kind_fields_of_spec_081_are_in_the_catalogue() {
     use FieldClass::{Enum, Number, PlanMetadata};
     catalogued(
         [
+            ("rustev.acceptance.cause", Enum),
+            ("rustev.acceptance.field", PlanMetadata),
+            ("rustev.acceptance.origin", Enum),
+            ("rustev.acceptance.outcome", Enum),
+            ("rustev.acceptance.validation", Enum),
             ("rustev.corroboration.count.contradicts", Number),
             ("rustev.corroboration.count.no_evidence", Number),
             ("rustev.corroboration.count.supports", Number),
             ("rustev.corroboration.grade_after", Enum),
             ("rustev.corroboration.grade_before", Enum),
             ("rustev.corroboration.outcome", Enum),
+            ("rustev.extraction.count.absent", Number),
+            ("rustev.extraction.count.extracted", Number),
+            ("rustev.extraction.count.fallback", Number),
+            ("rustev.extraction.fallback", Enum),
+            ("rustev.extraction.field.derivation", Enum),
+            ("rustev.extraction.field.field", PlanMetadata),
+            ("rustev.extraction.field.origin", Enum),
+            ("rustev.extraction.field.reason", Enum),
+            ("rustev.extraction.field.rejected", Number),
+            ("rustev.extraction.request_outcome", Enum),
+            ("rustev.extraction.request_reason", Enum),
             ("rustev.screening.count.blocked", Number),
             ("rustev.screening.count.empty", Number),
             ("rustev.screening.count.pass", Number),
@@ -814,5 +830,10 @@ fn the_step_kind_fields_of_spec_081_are_in_the_catalogue() {
         .map(|(n, c)| (n.to_string(), c))
         .to_vec(),
     );
-    assert!(trace_fields::event::ALL.contains(&trace_fields::event::SCREENING_RESULT));
+    for e in [
+        trace_fields::event::SCREENING_RESULT,
+        trace_fields::event::EXTRACTION_FIELD,
+    ] {
+        assert!(trace_fields::event::ALL.contains(&e));
+    }
 }

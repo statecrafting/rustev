@@ -23,7 +23,7 @@ use rustev_contract::run::{
 use rustev_contract::snapshot::Snapshot;
 use rustev_contract::time::Timestamp;
 use rustev_contract::trace::{TraceEvent, TraceLine, TraceValue};
-use rustev_contract::{Document, schema, trace_fields};
+use rustev_contract::{Document, Identified, schema, trace_fields};
 use rustev_core::seams::{
     AdapterFailure, AttemptCall, AttemptReport, BoxFuture, CancelAck, CancelSignal,
     DecisionBackend, EvidenceSink, RemoteEnd,
@@ -33,7 +33,7 @@ use rustev_otel::jsonl::encode;
 use rustev_otel::metrics::name;
 use rustev_otel::{Bindings, Projected};
 use rustev_runtime::{Decided, DecisionRequest, ManualClock, Runtime, RuntimeConfig, SinkPolicy};
-use serde_json::json;
+use serde_json::{Value, json};
 
 const CANARY: &str = "CANARY-081";
 const CORE: &str = "../../crates/rustev-core/tests/golden";
@@ -70,10 +70,16 @@ fn plain(rec: &RunRecord, plan: Option<&Plan>) -> Projected {
 
 /// A policy that allows every field of the catalogue by name.
 fn everything() -> RedactionPolicy {
+    allowing(&["rustev."])
+}
+
+/// The same for what spec 081 added under `prefixes`, and all it did not add.
+fn allowing(prefixes: &[&str]) -> RedactionPolicy {
     let names: Vec<&str> = trace_fields::CATALOGUE
         .iter()
         .map(|e| e.name)
         .filter(|n| added_by_080(n) || added_by_081(n))
+        .filter(|n| !added_by_081(n) || prefixes.iter().any(|p| n.starts_with(p)))
         .collect();
     allow_all(&names)
 }
@@ -534,19 +540,293 @@ fn a_corroborate_step_states_its_outcome_grades_and_checks() {
     }
 }
 
+// `extract` (3.4) and `accept_model_derived` (3.5).
+
+const CONFORMANCE: &str = "../../tools/rustev-conformance";
+
+fn extraction_plan() -> Plan {
+    let path = format!("{CONFORMANCE}/fixtures/capture/capture-rules-first.plan.json");
+    Plan::parse(&read(&path)).unwrap()
+}
+
+/// The conformance suite's rules-first decision, `partial` or `skipped`.
+fn extracted(case: &str) -> RunRecord {
+    let path =
+        format!("{CONFORMANCE}/expected/runtime/runtime.rules-first-{case}/embedded.record.json");
+    let rec = RunRecord::parse(&read(&path)).unwrap();
+    assert_eq!(rec.plan_id, extraction_plan().id().unwrap());
+    rec
+}
+
+/// `rec` with its extraction and acceptance evidence changed; the changed
+/// record still has to parse.
+fn changed(rec: &RunRecord, change: impl Fn(&mut Value, &mut Value)) -> RunRecord {
+    let mut v: Value = serde_json::from_slice(&rec.record_canonical().unwrap()).unwrap();
+    let core = &mut v["core"]["recorded"];
+    let (mut e, mut a) = (core["extraction"][0].take(), core["acceptance"][0].take());
+    change(&mut e, &mut a);
+    core["extraction"][0] = e;
+    core["acceptance"][0] = a;
+    let rec: RunRecord = serde_json::from_value(v).unwrap();
+    RunRecord::parse(&rec.record_canonical().unwrap()).unwrap()
+}
+
+fn extraction<'a>(l: &'a TraceLine, k: &str) -> Option<&'a TraceValue> {
+    attr(l, &format!("rustev.extraction.{k}"))
+}
+
+fn origins(l: &TraceLine) -> [Option<&TraceValue>; 3] {
+    ["extracted", "fallback", "absent"].map(|o| extraction(l, &format!("count.{o}")))
+}
+
+/// Each field event as `field origin reason derivation rejected`.
+fn fields(l: &TraceLine) -> Vec<String> {
+    l.events
+        .iter()
+        .filter(|e| e.name == trace_fields::event::EXTRACTION_FIELD)
+        .map(|e| {
+            let v = |k: &str| match e.attributes.get(k).map(|a| &a.v) {
+                Some(TraceValue::Str(s)) => s.clone(),
+                Some(TraceValue::Int(n)) => n.to_string(),
+                None => "-".into(),
+                other => panic!("{other:?}"),
+            };
+            ["field", "origin", "reason", "derivation", "rejected"]
+                .map(v)
+                .join(" ")
+        })
+        .collect()
+}
+
+/// Section 5, row 6, and the counterpart whose request ran.
+#[test]
+fn an_extract_step_states_its_request_and_every_field() {
+    let plan = extraction_plan();
+    for plan in [Some(&plan), None] {
+        let p = plain(&extracted("partial"), plan);
+        let l = step(&p, "request_filters");
+        assert_eq!(attr(l, "rustev.step.kind"), Some(&s("extract")));
+        assert_eq!(extraction(l, "request_outcome"), Some(&s("succeeded")));
+        assert_eq!(extraction(l, "request_reason"), None);
+        assert_eq!(extraction(l, "fallback"), Some(&s("bound")));
+        assert_eq!(origins(l), [Some(&n(4)), Some(&n(1)), Some(&n(0))]);
+        assert_eq!(
+            fields(l),
+            [
+                "window extracted - model-derived 0",
+                "party_size extracted - model-derived 0",
+                "features extracted - model-derived 0",
+                "area_name fallback - exact-derived 0",
+                "insufficient extracted - model-derived 0",
+            ]
+        );
+        assert_eq!(attempts(&p, l).len(), 1);
+        assert_eq!(p.facts.attempts[0].step_kind, "extract");
+
+        let p = plain(&extracted("skipped"), plan);
+        let l = step(&p, "request_filters");
+        assert_eq!(attr(l, "rustev.step.kind"), Some(&s("extract")));
+        assert_eq!(extraction(l, "request_outcome"), Some(&s("skipped")));
+        assert_eq!(extraction(l, "request_reason"), Some(&s("rules_filled")));
+        assert_eq!(origins(l), [Some(&n(0)), Some(&n(2)), Some(&n(3))]);
+        assert_eq!(fields(l)[0], "window absent fallback_no_match - 0");
+        assert!(attempts(&p, l).is_empty());
+    }
+}
+
+/// Section 5, row 5, a failed request, and a step without a fallback.
+#[test]
+fn an_extract_request_that_gave_nothing_says_why_once() {
+    let plan = extraction_plan();
+    let absent = |e: &mut Value, reason: Value| {
+        e["fallback"] = json!("none");
+        for f in e["fields"].as_array_mut().unwrap() {
+            *f = json!({"name": f["name"], "origin": {"absent": {"reason": reason}},
+                "rejected": [], "items": [], "calibration": "none",
+                "distribution": {"absent": {"reason": "not_returned"}}});
+        }
+    };
+    let failed = json!({"request_failed": {"reason": "deadline_exceeded"}});
+    for (outcome, reason, want, field) in [
+        (
+            json!({"withheld": {"reason": "screen_blocked"}}),
+            json!("screen_blocked"),
+            ["withheld", "screen_blocked"],
+            "screen_blocked",
+        ),
+        (
+            json!({"withheld": {"reason": failed}}),
+            failed.clone(),
+            ["withheld", "request_failed"],
+            "request_failed",
+        ),
+        (
+            json!({"failed": {"reason": "deadline_exceeded"}}),
+            failed.clone(),
+            ["failed", "deadline_exceeded"],
+            "request_failed",
+        ),
+    ] {
+        let rec = changed(&extracted("skipped"), |e, _| {
+            e["request_outcome"] = outcome.clone();
+            absent(e, reason.clone());
+        });
+        let p = plain(&rec, Some(&plan));
+        let l = step(&p, "request_filters");
+        assert_eq!(extraction(l, "request_outcome"), Some(&s(want[0])));
+        assert_eq!(extraction(l, "request_reason"), Some(&s(want[1])));
+        assert_eq!(extraction(l, "fallback"), Some(&s("none")));
+        assert_eq!(origins(l), [Some(&n(0)), Some(&n(0)), Some(&n(5))]);
+        let all = fields(l);
+        assert_eq!(all.len(), 5);
+        for f in all {
+            assert!(f.ends_with(&format!(" absent {field} - 0")), "{f}");
+        }
+    }
+}
+
+#[test]
+fn an_accept_step_states_its_outcome_cause_validation_and_origin() {
+    let plan = extraction_plan();
+    let fault = json!({"fault": {"backend_unavailable": {"detail": CANARY}}});
+    let host = json!({"host_extracted": {}});
+    for (outcome, validation, origin, want) in [
+        (
+            json!("accepted"),
+            json!("passed"),
+            json!("extracted"),
+            ["accepted", "-", "passed", "extracted"],
+        ),
+        (
+            json!("passed_through"),
+            json!("not_applied"),
+            json!("supplied"),
+            ["passed_through", "-", "not_applied", "supplied"],
+        ),
+        (
+            json!({"dropped": {"cause": {"absence": "too_long"}}}),
+            json!("not_applied"),
+            Value::Null,
+            ["dropped", "absence", "not_applied", "-"],
+        ),
+        (
+            json!({"dropped": {"cause": "validation_failed"}}),
+            json!("failed"),
+            json!("fallback"),
+            ["dropped", "validation_failed", "failed", "fallback"],
+        ),
+        (
+            json!("unresolved"),
+            fault,
+            host,
+            ["unresolved", "-", "fault", "host_extracted"],
+        ),
+    ] {
+        let rec = changed(&extracted("partial"), |_, a| {
+            a["outcome"] = outcome.clone();
+            a["validation"] = validation.clone();
+            a.as_object_mut().unwrap().remove("origin");
+            if !origin.is_null() {
+                a["origin"] = origin.clone();
+            }
+        });
+        for plan in [Some(&plan), None] {
+            let p = plain(&rec, plan);
+            let l = step(&p, "window_ok");
+            let kind = s("accept_model_derived");
+            assert_eq!(attr(l, "rustev.step.kind"), Some(&kind));
+            let a = |k: &str| attr(l, &format!("rustev.acceptance.{k}"));
+            assert_eq!(a("field"), Some(&s("step:request_filters/window")));
+            for (k, want) in ["outcome", "cause", "validation", "origin"]
+                .iter()
+                .zip(want)
+            {
+                assert_eq!(a(k), (want != "-").then_some(&s(want)), "{k}");
+            }
+            assert!(!text(&p.lines).contains(CANARY));
+        }
+    }
+}
+
+/// Section 5, row 7 (I-1).
+#[test]
+fn no_retained_value_mass_digest_or_provider_text_is_exported() {
+    let digest = |c: char| format!("sha256:{}", c.to_string().repeat(64));
+    let rec = changed(&extracted("partial"), |e, a| {
+        e["fallback"]["identity"] = json!(digest('1'));
+        for f in e["fields"].as_array_mut().unwrap() {
+            f["value"] = json!(CANARY);
+            f["value_digest"] = json!(digest('2'));
+            f["subfield"] = json!(CANARY);
+            f["provider_reported"] = json!(CANARY);
+            f["distribution"] = json!({"masses": [0.123454321]});
+            f["items"] = json!([{"index": 0, "value": CANARY, "value_digest": digest('3'),
+                "calibration": "none", "distribution": {"masses": [0.123454321]}}]);
+            f["rejected"] =
+                json!([{"index": 1, "reason": "too_long", "value_digest": digest('4')}]);
+        }
+        a["value_read"] = json!({"value": CANARY, "value_digest": digest('5')});
+        a["origin"] = json!({"host_extracted": {"producer":
+            {"artifact_id": digest('6'), "template_digest": digest('7'), "produced_at_ms": 987654321}}});
+    });
+    for policy in [everything(), RedactionPolicy::default()] {
+        let p = show(&rec, Some(&extraction_plan()), policy);
+        assert!(fields(step(&p, "request_filters"))[0].ends_with(" 1"));
+        let out = format!("{}{:?}", text(&p.lines), p.facts);
+        for c in ['1', '2', '3', '4', '5', '6', '7'] {
+            assert!(!out.contains(&c.to_string().repeat(64)), "{c}");
+        }
+        for forbidden in [CANARY, "123454321", "987654321"] {
+            assert!(!out.contains(forbidden), "{forbidden}: {out}");
+        }
+    }
+}
+
+/// 3.1.4, and the operation name of 3.4.
+#[test]
+fn an_extract_step_without_evidence_keeps_its_attempt() {
+    let plan = extraction_plan();
+    let mut rec = extracted("partial");
+    let backend = rec.requests[0].attempts[0].backend_id.clone();
+    let mut bindings = Bindings::default();
+    bindings.providers.insert(backend, "synthetic".into());
+    for gone in [false, true] {
+        if gone {
+            rec.termination = Termination::Cancelled;
+            rec.core = CoreEvidence::NotProduced;
+        }
+        let policy = RedactionPolicy::default();
+        let p = project_golden(&rec, Some(&plan), &BTreeMap::new(), &bindings, policy);
+        let l = step(&p, "request_filters");
+        assert_eq!(attr(l, "rustev.step.kind"), Some(&s("extract")));
+        assert_eq!(extraction(l, "request_outcome").is_none(), gone);
+        assert_eq!(origins(l)[0].is_none(), gone);
+        let a = attempts(&p, l);
+        assert_eq!(a.len(), 1);
+        assert_eq!(attr(a[0], "gen_ai.operation.name"), Some(&s("extract")));
+    }
+}
+
 /// 3.10.
 #[tokio::test]
-async fn screening_and_corroboration_reproduce_their_golden_span_trees() {
+async fn the_step_kinds_reproduce_their_golden_span_trees() {
     let (screening, screening_plan) = screened_run().await;
     let corroboration = run_of(&format!("{LODGING}/evidence/corroborated.json"));
-    for (name, rec, plan) in [
-        ("screening", screening, screening_plan),
-        ("corroboration", corroboration, lodging_plan()),
+    let first = SCREENING_AND_CORROBORATION_081;
+    for (name, rec, plan, names) in [
+        ("screening", screening, screening_plan, first),
+        ("corroboration", corroboration, lodging_plan(), first),
+        (
+            "extraction",
+            extracted("partial"),
+            extraction_plan(),
+            EXTRACTION_081,
+        ),
     ] {
         let p = plain(&rec, Some(&plan));
         golden(&format!("{name}.trace.jsonl"), text(&p.lines).as_bytes());
         let params = instances(&rec, &BTreeMap::new());
-        let mut policy = everything();
+        let mut policy = allowing(names);
         policy.fields.extend(params.into_iter().map(|field| {
             rustev_contract::redaction::FieldOverride {
                 field,

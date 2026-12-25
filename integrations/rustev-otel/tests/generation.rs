@@ -613,23 +613,25 @@ fn screened_output_case() -> Case {
     case
 }
 
-/// The core's extraction plan with a backend that never answers.
-fn extract_case() -> Case {
+/// The core's ranking definition with a backend that never answers.
+fn rank_case() -> Case {
     let mut descriptor = generate_case().descriptor;
     descriptor.operations = serde_json::from_value(serde_json::json!([{
-        "operation": "extract", "max_options": 32,
-        "output": {"typed_record": {"structure": "json_schema", "max_output_bytes": 65536,
-            "max_options": 32, "option_logprobs": false}}
+        "operation": "rank", "max_options": 32, "output": "ranking"
     }]))
     .unwrap();
+    descriptor.ranking = serde_json::from_value(serde_json::json!({
+        "modes": ["listwise"], "max_candidates": 32,
+        "listwise_scores": "optional", "listwise_partial": "possible"
+    }))
+    .unwrap();
+    let golden = "../../crates/rustev-core/tests/golden/ranking.listwise.plan.json";
+    let definition = Plan::parse(&std::fs::read(here(golden)).unwrap())
+        .unwrap()
+        .definition;
+    let compiled = rustev_core::compile(&definition, std::slice::from_ref(&descriptor), &[]);
     Case {
-        plan: Plan::parse(
-            &std::fs::read(here(
-                "../../crates/rustev-core/tests/golden/extraction.plan.json",
-            ))
-            .unwrap(),
-        )
-        .unwrap(),
+        plan: compiled.unwrap().plan,
         descriptor,
         snapshot: generate_case().snapshot,
         answer: Err((AdapterFailure::Permanent, "scripted".into())),
@@ -798,7 +800,7 @@ async fn a_generate_step_without_requests_takes_its_span_id_from_the_source() {
 /// Section 5, rows 2 and 3 (R-1).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_step_kind_without_rows_is_one_counted_loss() {
-    let case = extract_case();
+    let case = rank_case();
     let alone = Primary::new(ALL);
     decide(&case, alone.clone()).await.unwrap();
 
