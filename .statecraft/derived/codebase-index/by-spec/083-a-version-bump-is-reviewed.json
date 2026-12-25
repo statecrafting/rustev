@@ -8,8 +8,43 @@
       "031-public-api-and-release-family",
       "058-one-tagged-run-releases-the-family"
     ],
-    "implementingPaths": [],
+    "implementingPaths": [
+      {
+        "path": "Makefile",
+        "source": "spec-edge"
+      },
+      {
+        "path": "tools/rustev-release/",
+        "source": "spec-edge"
+      }
+    ],
     "resolvedUnits": [
+      {
+        "locations": [
+          {
+            "file": "tools/rustev-release/"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "directory",
+          "path": "tools/rustev-release/"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "Makefile"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "Makefile"
+        }
+      },
       {
         "locations": [
           {
@@ -25,8 +60,8 @@
       }
     ],
     "specId": "083-a-version-bump-is-reviewed",
-    "specStatus": "draft"
+    "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "47758007b067dfbf744cf915c153cd6fdb02397bea9b8efc6d0b674da4fca857"
+  "shardHash": "9ed39059599a1cafeca7b0f656f4434de6144166c570cfc6184121a9ef7c803f"
 }

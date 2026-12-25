@@ -1,11 +1,11 @@
 ---
 id: "082-telemetry-for-actionable-outcomes"
 title: "Telemetry for actionable outcomes (amends 028)"
-status: draft
+status: approved
 implementation: pending
 created: "2026-12-22"
 summary: >
-  Draft. For a plan that declares `actionability` (spec 033), the
+  Ratified by the owner on 2026-12-25 (A-105). For a plan that declares `actionability` (spec 033), the
   OpenTelemetry projection refuses every decision that ends `unresolved` or
   `needs_input`, as one counted `projection_unknown` loss. It exports a
   `refused` decision, but without saying who can act and without a log
@@ -17,6 +17,16 @@ summary: >
   gains names.
 amends:
   - "028-opentelemetry-evidence-sink"
+extends:
+  # The projection, the sink, its goldens and tests (3.1 to 3.7).
+  - { spec: "028-opentelemetry-evidence-sink", unit: { kind: directory, path: "integrations/rustev-otel/" }, nature: amending }
+  # The names of 3.6.5 in the field catalogue. Purely additive.
+  - { spec: "002-decision-contract-and-pure-core", unit: { kind: directory, path: "crates/rustev-contract/" }, nature: additive }
+  # The Node test of 3.7.
+  - { spec: "027-node-and-wasm-bindings", unit: { kind: directory, path: "integrations/rustev-node/" }, nature: additive }
+  # Adds 082 to `make verify` and a CI acceptance group at completion.
+  - { spec: "001-boundaries-and-authority", unit: { kind: file, path: "Makefile" }, nature: additive }
+  - { spec: "001-boundaries-and-authority", unit: { kind: directory, path: "scripts/acceptance/" }, nature: additive }
 depends_on:
   - "028-opentelemetry-evidence-sink"
   - "033-provenance-rules-and-actionable-outcomes"
@@ -40,9 +50,10 @@ obligations:
 
 # 082: Telemetry for actionable outcomes (amends 028)
 
-Draft: a proposal, not a claim about code. Ratification is the owner's act.
+Approved: ratified by the owner on 2026-12-25 (A-105), accepting every
+recommendation the draft wrote; implementation is pending.
 The approved text of 028 is not edited; this spec records what it changes in
-it. Draft spec 081 covers the step kinds and leaves these outcomes to a
+it. Spec 081 covers the step kinds and leaves these outcomes to a
 separate spec (its question 4). The two are independent and may land in
 either order.
 
@@ -76,8 +87,7 @@ it into the tests of the new rows.
 
 ## 2. Territory
 
-Proposed `extends` edges, added at ratification (a merged draft that claims
-these directories would refuse every other change to them):
+The `extends` edges:
 
 - `integrations/rustev-otel/` (028, amending): the projection, the sink's
   sampling, metrics and logs, goldens and tests.
@@ -205,7 +215,7 @@ before 1.0 (021 3.2). Ratification opens no release cycle.
 
 ## 4. Out of scope
 
-The step kinds of draft spec 081; the actions that version 2 notices carry; a
+The step kinds of spec 081; the actions that version 2 notices carry; a
 change to `rustev.trace/1` or to the redaction policy document; any
 suggestion to a host about how to answer its caller (033 3.10).
 
@@ -241,6 +251,9 @@ its own pull request.
 Declared at completion with the implementation's test names.
 
 ## Decisions at ratification
+
+The owner ratified this spec on 2026-12-25 (A-105), accepting each
+recommendation below as written. No release cycle is opened.
 
 1. **Ratify, and when.** Recommended: ratify, and ship in the same release as
    the first increment of 081, or before it if 081 waits. The loss covers

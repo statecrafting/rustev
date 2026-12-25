@@ -1,11 +1,11 @@
 ---
 id: "083-a-version-bump-is-reviewed"
 title: "A version bump is reviewed (amends 058)"
-status: draft
+status: approved
 implementation: pending
 created: "2026-12-23"
 summary: >
-  Draft. A version bump changes about 400 files, because the compiler's
+  Ratified by the owner on 2026-12-25 (A-106). A version bump changes about 400 files, because the compiler's
   version is part of every plan, so the AI review skips it as oversized and
   the few files a person wrote go unread. This spec adds a read-only
   comparison tool that proves which files changed only at digests and at the
@@ -15,6 +15,11 @@ summary: >
   artifact changes.
 amends:
   - "058-one-tagged-run-releases-the-family"
+extends:
+  # The tool `bump-compare.py` and its tests (3.1, 3.2). Purely additive.
+  - { spec: "031-public-api-and-release-family", unit: { kind: directory, path: "tools/rustev-release/" }, nature: additive }
+  # The tool's tests join `make code`.
+  - { spec: "001-boundaries-and-authority", unit: { kind: file, path: "Makefile" }, nature: additive }
 depends_on:
   - "001-boundaries-and-authority"
   - "031-public-api-and-release-family"
@@ -42,7 +47,8 @@ obligations:
 
 # 083: A version bump is reviewed (amends 058)
 
-Draft: a proposal, not a claim about code. Ratification is the owner's act.
+Approved: ratified by the owner on 2026-12-25 (A-106), accepting every
+recommendation the draft wrote; implementation is pending.
 The approved text of 058 is not edited; this spec records what it adds to its
 3.8, step 1.
 
@@ -64,8 +70,7 @@ the tests compare the fixtures with the compiled version.
 
 ## 2. Territory
 
-Proposed `extends` edges, added at ratification (a merged draft that claims
-this directory would refuse every other change to it):
+The `extends` edges:
 
 - `tools/rustev-release/` (031, additive): the tool `bump-compare.py` and its
   tests.
@@ -204,6 +209,9 @@ implementation, which is a statecraft-cli change.
 Declared at completion with the implementation's test names.
 
 ## Decisions at ratification
+
+The owner ratified this spec on 2026-12-25 (A-106), accepting each
+recommendation below as written. No release cycle is opened.
 
 1. **Ratify the method of 3.3 for the next bump.** Recommended: yes. The
    alternative is the owner accepting an unreviewed bump each time.
