@@ -179,6 +179,21 @@ jobs:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           persist-credentials: false
+      # Installed fresh in every run instead of restored from a cache: built from
+      # crates.io at their pins, each from its own lockfile, before the cargo
+      # cache is restored.
+      - name: Install the pinned cargo-semver-checks (031 3.8)
+        run: |
+          cargo install --locked --root ~/semver-tools cargo-semver-checks --version 0.51.0
+          echo "$HOME/semver-tools/bin" >> "$GITHUB_PATH"
+      # Once @rustev/rustev-wasm has an npm baseline, semver.sh stages its
+      # declarations with wasm-bindgen (031 3.8), so the job needs the pins of
+      # 027 3.10.2, each under a root named by its version.
+      - name: Install the WebAssembly target and the pinned wasm-bindgen (027 3.10.2)
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo install --locked --root ~/wasm-tools/wasm-bindgen-0.2.129 wasm-bindgen-cli --version 0.2.129
+          echo "$HOME/wasm-tools/wasm-bindgen-0.2.129/bin" >> "$GITHUB_PATH"
       # Restored everywhere, saved only from main (as in verify.yml): saves
       # from pull requests and merge-queue branches, which nothing else can
       # read, evicted main's entries from the 10 GB repository limit.
@@ -193,28 +208,6 @@ jobs:
           key: semver-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
           restore-keys: |
             semver-${{ runner.os }}-
-      - name: Cache the pinned cargo-semver-checks
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/semver-tools
-          key: cargo-semver-checks-0.51.0-${{ runner.os }}
-      - name: Install the pinned cargo-semver-checks (031 3.8)
-        run: |
-          test -x ~/semver-tools/bin/cargo-semver-checks || cargo install --locked --root ~/semver-tools cargo-semver-checks --version 0.51.0
-          echo "$HOME/semver-tools/bin" >> "$GITHUB_PATH"
-      # Once @rustev/rustev-wasm has an npm baseline, semver.sh stages its
-      # declarations with wasm-bindgen (031 3.8), so the job needs the pins of
-      # 027 3.10.2, each under a root named by its version.
-      - name: Cache the pinned wasm-bindgen
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/wasm-tools/wasm-bindgen-0.2.129
-          key: wasm-bindgen-0.2.129-${{ runner.os }}
-      - name: Install the WebAssembly target and the pinned wasm-bindgen (027 3.10.2)
-        run: |
-          rustup target add wasm32-unknown-unknown
-          test -x ~/wasm-tools/wasm-bindgen-0.2.129/bin/wasm-bindgen || cargo install --locked --root ~/wasm-tools/wasm-bindgen-0.2.129 wasm-bindgen-cli --version 0.2.129
-          echo "$HOME/wasm-tools/wasm-bindgen-0.2.129/bin" >> "$GITHUB_PATH"
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 22

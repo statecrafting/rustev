@@ -50,30 +50,30 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 22
+      # Installed fresh in every run instead of restored from a cache: built from
+      # crates.io at their pins, each from its own lockfile, before the cargo
+      # cache is restored.
+      - name: Install the pinned WebAssembly tools (027 3.10.2)
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo install --locked --root ~/wasm-tools/wasm-bindgen-0.2.129 wasm-bindgen-cli --version 0.2.129
+          cargo install --locked --root ~/wasm-tools/wasm-opt-0.116.1 wasm-opt --version 0.116.1
+          echo "$HOME/wasm-tools/wasm-bindgen-0.2.129/bin" >> "$GITHUB_PATH"
+          echo "$HOME/wasm-tools/wasm-opt-0.116.1/bin" >> "$GITHUB_PATH"
       # Restored everywhere, saved only from main (as in verify.yml): saves
       # from pull requests and merge-queue branches, which nothing else can
       # read, evicted main's entries from the 10 GB repository limit.
-      - name: Restore cargo registry, git, target and the pinned WebAssembly tools
+      - name: Restore cargo registry, git and target
         id: cargo-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            ~/wasm-tools
             target
-          # The tool pins are in the key, and each tool lives under a root named
-          # by its version, so a restored older cache never supplies a stale tool.
-          key: bindings-wasm-${{ runner.os }}-wasm-bindgen-0.2.129-wasm-opt-0.116.1-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          key: bindings-wasm-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
           restore-keys: |
             bindings-wasm-${{ runner.os }}-
-      - name: Install the pinned WebAssembly tools (027 3.10.2)
-        run: |
-          rustup target add wasm32-unknown-unknown
-          test -x ~/wasm-tools/wasm-bindgen-0.2.129/bin/wasm-bindgen || cargo install --locked --root ~/wasm-tools/wasm-bindgen-0.2.129 wasm-bindgen-cli --version 0.2.129
-          test -x ~/wasm-tools/wasm-opt-0.116.1/bin/wasm-opt || cargo install --locked --root ~/wasm-tools/wasm-opt-0.116.1 wasm-opt --version 0.116.1
-          echo "$HOME/wasm-tools/wasm-bindgen-0.2.129/bin" >> "$GITHUB_PATH"
-          echo "$HOME/wasm-tools/wasm-opt-0.116.1/bin" >> "$GITHUB_PATH"
       - name: Install the JavaScript tooling and headless Chromium's system libraries
         working-directory: tools/rustev-conformance/js
         run: |
@@ -94,7 +94,6 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            ~/wasm-tools
             target
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
       - name: Upload the measurement document and corpus results (027 3.10.6, 3.11.3)
