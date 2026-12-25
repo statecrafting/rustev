@@ -943,6 +943,18 @@ harvest keeps them. This increment adds the `verify:cli` block, 063 to
 `VERIFIED_SPECS` and to the `runtime-evidence` acceptance group. With it every
 acceptance item is met, and 063's implementation is complete.
 
+**Test fix, 2026-12-25 (a garbage-collected Promise).** "shutdown with a
+pending callback reports it abandoned" failed in a merge-queue run
+(51807930688, `bindings / node 20`): `abandonedPending` was 0, not 1. The
+test's host returned a Promise that nothing referenced, so the engine could
+collect it. The binding's handlers go with it, and the call ends as settled
+with an error. Forcing collection reproduces it every time. The tests now keep
+their never-settling Promises reachable; no assertion and no binding code
+changed. A host sees the same: a Promise that it drops with no way to settle
+it may end its call early with an error, and is then counted in
+`lateResolutionsDiscarded` if the runtime had stopped waiting, where 3.4.5
+says it stays in `abandonedPending`. Whether to change that is open.
+
 ## Decisions at approval
 
 Decided in this text, with reasons: a separate `acquisitionSources` seam,

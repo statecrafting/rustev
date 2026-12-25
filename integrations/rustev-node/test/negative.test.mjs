@@ -17,6 +17,12 @@ const require = createRequire(import.meta.url);
 const rustev = require(pkg);
 const fx = (n) => readFileSync(join(root, 'tools/rustev-conformance/fixtures/runtime', n));
 
+// A Promise that never settles, kept reachable: once nothing can settle a
+// Promise the engine may collect it, and the binding then counts its call as
+// settled, not pending.
+const kept = [];
+const never = () => { const p = new Promise(() => {}); kept.push(p); return p; };
+
 const NOW = 1_790_164_800_000;
 const DESCRIPTORS = [
   'synthetic-linear-head.descriptor.json',
@@ -392,7 +398,7 @@ test('compile refusals and duplicate backends map to their classes and codes', a
 });
 
 test('shutdown drains, then cancels what is left with honest evidence', async () => {
-  const { e, p } = await engine({ infer: () => new Promise(() => {}) });
+  const { e, p } = await engine({ infer: never });
   const d = p.decide(request());
   await until(() => Object.values(e.gauges().backendInFlight).some((n) => n > 0));
   const s = await e.shutdown({ drainMs: 0 });
