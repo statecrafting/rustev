@@ -89,7 +89,7 @@
       }
     ],
     "sectionDigests": {
-      "081-telemetry-for-the-remaining-step-kinds-amends-028-and-080": "1b9d1f2e9a2917e7e86525992922f9bfefc0900b465720c451ffe7e851c888ff",
+      "081-telemetry-for-the-remaining-step-kinds-amends-028-and-080": "00f4a03851d75f116084b6cd3fcd2fdf2f5c5fdf96632444720ff0fc898e1617",
       "1-purpose": "e75da5442b1d014a84f1ff1318d7eb0948ff07b5a8d2f0af3f249ed7654389f6",
       "2-1-binding-principles": "76e8b49fecfafdd10e706b59f0c26fb62e6735c231a0f428c4db2ece249123eb",
       "2-territory": "b57a54049ddb29f6cd99093e7d0c9e584ca6bb1498a0d3d6fcd9d7bdf638dc17",
@@ -109,7 +109,7 @@
       "5-observable-negative-cases": "fc21052e2a72d1dd5d078c2f6af13ebe977d8cec8768e7fe84c3259ccdd6bd3b",
       "acceptance": "d39434947ab24ffe139dc5770e70cef3c8ee2d56d249bf1ae872af9cd23ebd73",
       "decisions-at-ratification": "0272102cc9e84e52c2562701640420cab56d9a8bd22fa2124c92413c2f6a9e2c",
-      "implementation-record": "3fd1b36e4697b8cfa16ceebd6e380051df23a1c377c479e78b64881518d5fa2e",
+      "implementation-record": "cbbe812e98532cfe31e1937b93a023377f8f605febf503f2ef66ef08fd994a61",
       "increments": "1f2d4ecfb453c375b4a4c183dddda805714366ba2be19d55476970191bece88b",
       "verification": "5789fb856e2c87887b4d44ca30b59eb8bf55742ce0dab6e3dfaf3556f0e5d712"
     },
@@ -143,6 +143,6 @@
     "summary": "Ratified by the owner on 2026-12-23 (A-102). After spec 080 a host with telemetry can prepare every `rustev.plan/3` plan, but the OpenTelemetry projection still refuses, as one counted `projection_unknown` loss per decision, any plan that holds an `acquire`, `widen`, `extract`, `accept_model_derived`, `rank`, `select` or `corroborate` step, and any plan that screens inputs (its lowered screening steps are not in the authored definition). Such a host gets no trace, and with `require_telemetry` its deliveries fail. This spec gives each of those kinds a step span built from the evidence the record already holds: states, outcomes, counts, origins and reasons, never a value, a value digest, a candidate id or a score. No document, schema or record byte changes; the field catalogue gains names. The judgment outcomes `needs_input` and `unresolved_action` stay refused.\n",
     "title": "Telemetry for the remaining step kinds (amends 028 and 080)"
   },
-  "shardHash": "5dc4fa5f801cd0d5db22804dd052902d98e5038d069f25542e96996682734437",
+  "shardHash": "fdbd570757ada4cd0c15cb1e39207982ef18c21181c8a6378d9214fa197b51ea",
   "specVersion": "1.11.0"
 }

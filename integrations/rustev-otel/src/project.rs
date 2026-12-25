@@ -15,6 +15,11 @@ use rustev_contract::definition::{Operation, ProvenanceClass, StepBody};
 use rustev_contract::evidence::{
     CheckResult, Corroboration, EvidenceRecord, InputStatus, StepEvidence, StepStatus,
 };
+use rustev_contract::extraction::AbsenceReason;
+use rustev_contract::extraction_results::{
+    AcceptanceEvidence, AcceptanceFailure, AcceptanceOutcome, AcceptanceValidation, AcceptedOrigin,
+    ExtractionEvidence, ExtractionOrigin, ExtractionRequestOutcome, FallbackIdentity,
+};
 use rustev_contract::generation::{output_screen_binding, output_screen_step};
 use rustev_contract::generation_result::{
     FieldOrigin, GenerationEvidence, GenerationSkipReason, GenerationState, TextSource,
@@ -359,11 +364,16 @@ impl<'a> Ctx<'a> {
             let corroborates = self
                 .evidence
                 .is_some_and(|e| rows(e, step).any(|s| s.corroboration.is_some()));
-            return Ok(if corroborates {
-                "corroborate".into()
+            let kind = if corroborates {
+                "corroborate"
+            } else if self.extraction(step).is_some() {
+                "extract"
+            } else if self.acceptance(step).is_some() {
+                "accept_model_derived"
             } else {
-                "unknown".into()
-            });
+                "unknown"
+            };
+            return Ok(kind.into());
         };
         match self.step_body(step) {
             Some(body) => known_kind(step, body),
@@ -437,10 +447,30 @@ impl<'a> Ctx<'a> {
             .find(|g| g.step == step)
     }
 
+    fn extraction(&self, step: &str) -> Option<&'a ExtractionEvidence> {
+        self.evidence?
+            .extraction
+            .as_ref()?
+            .iter()
+            .find(|e| e.step == step)
+    }
+
+    fn acceptance(&self, step: &str) -> Option<&'a AcceptanceEvidence> {
+        self.evidence?
+            .acceptance
+            .as_ref()?
+            .iter()
+            .find(|a| a.step == step)
+    }
+
     fn operation(&self, step: &str) -> Option<&'static str> {
+        if self.extraction(step).is_some() {
+            return Some(operation_name(Operation::Extract));
+        }
         match self.step_body(step)? {
             StepBody::Semantic(s) => Some(operation_name(s.operation)),
             StepBody::Generate(_) => Some(operation_name(Operation::Generate)),
+            StepBody::Extract(_) => Some(operation_name(Operation::Extract)),
             _ => None,
         }
     }
@@ -514,8 +544,8 @@ fn known_kind(step: &str, body: &StepBody) -> Result<String, ProjectionUnknown> 
         StepBody::Widen(_) => later("widen"),
         StepBody::Rank(_) => later("rank"),
         StepBody::Select(_) => later("select"),
-        StepBody::Extract(_) => later("extract"),
-        StepBody::AcceptModelDerived(_) => later("accept_model_derived"),
+        StepBody::Extract(_) => Ok("extract".into()),
+        StepBody::AcceptModelDerived(_) => Ok("accept_model_derived".into()),
         StepBody::Corroborate(_) => Ok("corroborate".into()),
     }
 }
@@ -856,6 +886,13 @@ pub fn project(
         }
         if let Some(c) = row.evidence.iter().find_map(|s| s.corroboration.as_ref()) {
             corroboration_attributes(&mut s.b, c);
+        }
+        if let Some(e) = ctx.extraction(step_id) {
+            let at = s.end;
+            extraction_attributes(&mut s.b, e, at);
+        }
+        if let Some(a) = ctx.acceptance(step_id) {
+            acceptance_attributes(&mut s.b, a);
         }
     }
 
@@ -1404,6 +1441,98 @@ fn screening_attributes<'a>(
 
 /// A `corroborate` step's evidence (spec 081, 3.7). The claim's and the
 /// reads' digests are never read here (I-1).
+/// A reason's variant name; a request failure's own reason is on the span
+/// (spec 081, 3.4).
+fn absence_name(r: &AbsenceReason) -> String {
+    match r {
+        AbsenceReason::RequestFailed { .. } => "request_failed".into(),
+        other => name_of(other),
+    }
+}
+
+fn extraction_attributes(b: &mut SpanBuilder<'_>, e: &ExtractionEvidence, at: u64) {
+    use FieldClass::*;
+    let (outcome, reason) = match &e.request_outcome {
+        ExtractionRequestOutcome::Succeeded => ("succeeded", None),
+        ExtractionRequestOutcome::Failed { reason } => ("failed", Some(name_of(reason))),
+        ExtractionRequestOutcome::Withheld { reason } => ("withheld", Some(absence_name(reason))),
+        ExtractionRequestOutcome::Skipped { reason } => ("skipped", Some(name_of(reason))),
+    };
+    b.put("rustev.extraction.request_outcome", Enum, outcome.into());
+    if let Some(reason) = reason {
+        b.put("rustev.extraction.request_reason", Enum, reason.into());
+    }
+    let fallback = match &e.fallback {
+        FallbackIdentity::None => "none",
+        FallbackIdentity::Identity(_) => "bound",
+    };
+    b.put("rustev.extraction.fallback", Enum, fallback.into());
+    let mut counts = BTreeMap::from([("extracted", 0), ("fallback", 0), ("absent", 0)]);
+    for f in &e.fields {
+        let (origin, reason) = match &f.origin {
+            ExtractionOrigin::Extracted => ("extracted", None),
+            ExtractionOrigin::Fallback => ("fallback", None),
+            ExtractionOrigin::Absent { reason } => ("absent", Some(absence_name(reason))),
+        };
+        *counts.entry(origin).or_insert(0) += 1;
+        let mut attrs = vec![
+            ("field", PlanMetadata, f.name.as_str().into()),
+            ("origin", Enum, origin.into()),
+            ("rejected", Number, num(f.rejected.len() as u64)),
+        ];
+        if let Some(reason) = reason {
+            attrs.push(("reason", Enum, reason.into()));
+        }
+        if let Some(d) = &f.derivation {
+            attrs.push(("derivation", Enum, name_of(d).into()));
+        }
+        b.event(event::EXTRACTION_FIELD, at, attrs);
+    }
+    for (origin, n) in counts {
+        b.put(&format!("rustev.extraction.count.{origin}"), Number, num(n));
+    }
+}
+
+fn acceptance_attributes(b: &mut SpanBuilder<'_>, a: &AcceptanceEvidence) {
+    use FieldClass::*;
+    b.put(
+        "rustev.acceptance.field",
+        PlanMetadata,
+        a.field.as_str().into(),
+    );
+    let outcome = match &a.outcome {
+        AcceptanceOutcome::Accepted => "accepted",
+        AcceptanceOutcome::PassedThrough => "passed_through",
+        AcceptanceOutcome::Dropped { cause } => {
+            let cause = match cause {
+                AcceptanceFailure::Absence(_) => "absence".into(),
+                other => name_of(other),
+            };
+            b.put("rustev.acceptance.cause", Enum, cause.into());
+            "dropped"
+        }
+        AcceptanceOutcome::Unresolved => "unresolved",
+    };
+    b.put("rustev.acceptance.outcome", Enum, outcome.into());
+    // A fault's detail and a host's producer are not exported.
+    let validation = match &a.validation {
+        AcceptanceValidation::NotApplied => "not_applied",
+        AcceptanceValidation::Passed => "passed",
+        AcceptanceValidation::Failed => "failed",
+        AcceptanceValidation::Fault(_) => "fault",
+    };
+    b.put("rustev.acceptance.validation", Enum, validation.into());
+    if let Some(origin) = &a.origin {
+        let origin = match origin {
+            AcceptedOrigin::Supplied => "supplied",
+            AcceptedOrigin::Extracted => "extracted",
+            AcceptedOrigin::Fallback => "fallback",
+            AcceptedOrigin::HostExtracted { .. } => "host_extracted",
+        };
+        b.put("rustev.acceptance.origin", Enum, origin.into());
+    }
+}
+
 fn corroboration_attributes(b: &mut SpanBuilder<'_>, c: &Corroboration) {
     use FieldClass::*;
     for (field, value) in [

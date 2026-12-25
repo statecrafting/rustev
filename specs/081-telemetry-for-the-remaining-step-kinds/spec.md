@@ -355,6 +355,24 @@ left a choice:
 `generation.test.mjs`. The goldens are `screening.*` and `corroboration.*`; the
 all-`allow` policy of the earlier goldens keeps the names it had, as 080 did.
 
+**Increment 2, 2026-12-25 (`extract`, `accept_model_derived`).** Both kinds have
+their rows of 3.4 and 3.5, with their catalogue names and the event
+`rustev.extraction.field`. The choices:
+
+- **`request_reason`** of a request withheld because an earlier request failed
+  is `request_failed`, as it is for a field.
+- **The operation name `extract`** comes from the plan or, without a registered
+  plan, from the record's extraction evidence.
+- **What 3.4 and 3.5 do not list stays out:** a failing record subfield, the
+  calibration, the backend id on the step span (it is on each attempt), and
+  the detail of a validation fault.
+
+The `extraction.*` golden is the conformance suite's
+`runtime.rules-first-partial` record, and the tests also read its `skipped`
+counterpart. The other cases of section 5 change the evidence of one of the
+two, and each changed record is parsed again before it is projected. 080's test
+of a step kind without rows now uses `rank`, since `extract` has rows.
+
 ## Decisions at ratification
 
 The owner ratified this spec on 2026-12-23 (A-102), accepting each
