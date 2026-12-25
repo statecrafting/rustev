@@ -85,24 +85,9 @@ jobs:
           df -h / /tmp | sed 's/^/before: /'
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL || true
           df -h / /tmp | sed 's/^/after: /'
-      # The managed preflight job, which gates this one, saves the pinned
-      # binary under this key on every ref; restoring it here avoids four
-      # jobs racing to save their own copy and a 2-minute install on a miss.
-      - name: Read the spec-spine pin
-        id: pin
-        run: sh scripts/statecraft/gate.sh pin >> "$GITHUB_OUTPUT"
-      - name: Restore the pinned spec-spine
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .bin/spec-spine
-          key: spec-spine-${{ steps.pin.outputs.version }}-${{ runner.os }}-${{ runner.arch }}
+      # Installed fresh: setup profile revision 49 saves no copy to restore.
       - name: Install the pinned spec-spine
-        run: |
-          if test -x .bin/spec-spine && .bin/spec-spine --version; then
-            :
-          else
-            make tools
-          fi
+        run: make tools
       # Restored everywhere, saved only from main: per-pull-request saves of
       # several gigabytes evicted main's entries (10 GB repository limit), so
       # pull requests restored nothing and paid one to four minutes to save.

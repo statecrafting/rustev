@@ -1,5 +1,5 @@
-# Rendered by Statecraft from profile github-actions-rust revision 44
-# (identity 208c1f5c6c580a80766d52b29805c134d8eef06352d08f81dc25372da78dd594). A managed file and a member of this
+# Rendered by Statecraft from profile github-actions-rust revision 49
+# (identity 041f78eff1cd5794d5bdc76c38729de217c49cee2599f75d19d9070392a6c7bb). A managed file and a member of this
 # repository's authority set: an edit here changes the gate that judges every
 # pull request, and `statecraft doctor` names it. The policy the aggregate gate
 # enforces is .statecraft/setup/github-actions-rust.json, read at the base.
@@ -62,8 +62,9 @@ jobs:
       authority_change: ${{ steps.authority.outputs.authority_change }}
       ratification: ${{ steps.authority.outputs.ratification }}
       completion: ${{ steps.authority.outputs.completion }}
+      waiver: ${{ steps.couple.outputs.waiver || steps.couple-group.outputs.waiver }}
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -114,8 +115,11 @@ jobs:
             echo "the base's policy predates revision 5: ci-gate reports an authority change and does not block it"
           else
             { jq -r '.files[].path, (.parameters.authored_content // empty), (.parameters.code.script // empty)' "${work}/policy.json"; echo "$policy"; } | sort -u > "${work}/set"
-            git diff --name-only "${BASE_SHA}...${HEAD_SHA}" | sort -u > "${work}/changed"
-            { comm -12 "${work}/set" "${work}/changed"; grep '^scripts/statecraft/' "${work}/changed" || true; grep '^\.github/workflows/' "${work}/changed" || true; } | sort -u > "${work}/touched"
+            # Revision 49: a move is a deletion and an addition, and a name outside
+            # ASCII is itself. A name git still quotes (a control character, a quote or
+            # a backslash) matches no pattern here, so it asks for the owner too.
+            git -c core.quotePath=false diff --no-renames --name-only "${BASE_SHA}...${HEAD_SHA}" | sort -u > "${work}/changed"
+            { comm -12 "${work}/set" "${work}/changed"; grep '^scripts/statecraft/' "${work}/changed" || true; grep '^\.github/workflows/' "${work}/changed" || true; grep '^"' "${work}/changed" || true; } | sort -u > "${work}/touched"
             if [ -s "${work}/touched" ]; then
               change=true
               echo "authority change: the owner exception is required for this run:"
@@ -134,13 +138,39 @@ jobs:
               awk 'NR == 1 && $0 != "---" { done = 1 } NR > 1 && $0 == "---" { done = 1 } !done && NR > 1 && /^status:/ { sub(/^status:[[:space:]]*/, ""); gsub(/["\047]/, ""); sub(/[[:space:]]+$/, ""); print; done = 1 }' "${work}/spec.md"
             fi
           }
+          # Revision 49: plain_spec <commit> <path>: the file is absent there, or a
+          # regular file whose front matter is in the one form this gate and spec-spine
+          # read alike: each line at the margin is `key: value` with a plain key said
+          # once, a list item, a comment or blank. YAML has other ways to say `status`,
+          # and a reader of lines cannot know them all, so any other form asks for the
+          # owner, as a ratification does.
+          plain_spec() {
+            local entry
+            entry="$(git ls-tree --full-tree "$1" -- ":(literal)$2")"
+            case "$entry" in "") return 0 ;; "100644 blob "* | "100755 blob "*) ;; *) return 1 ;; esac
+            git show "$1:$2" > "${work}/plain-spec.md"
+            awk 'NR == 1 { if ($0 != "---") bad = 1; next }
+              $0 == "---" { closed = 1; exit }
+              /\r/ { bad = 1 }
+              /^[a-z_]+:( |$)/ {
+                k = $0; sub(/:.*/, "", k); if (seen[k]++) bad = 1
+                if (k == "status" || k == "implementation") { v = $0; sub(/^[a-z_]+: */, "", v); sub(/ +$/, "", v); if (v !~ /^("[a-z-]+"|[a-z-]+|n\/a)$/) bad = 1 }
+                next
+              }
+              /^ / || /^- / || /^#/ || $0 == "" { next }
+              { bad = 1 }
+              END { exit (bad || !closed || !seen["status"]) ? 1 : 0 }' "${work}/plain-spec.md"
+          }
           ratification=false
-          git diff --name-only "${BASE_SHA}...${HEAD_SHA}" > "${work}/changed-all"
+          git -c core.quotePath=false diff --no-renames --name-only "${BASE_SHA}...${HEAD_SHA}" > "${work}/changed-all"
           while IFS= read -r path; do
             case "$path" in spec.md | */spec.md) ;; *) continue ;; esac
             if [ "$(status_at "$HEAD_SHA" "$path")" = approved ] && [ "$(status_at "$BASE_SHA" "$path")" != approved ]; then
               ratification=true
               echo "ratification: ${path} becomes approved; the owner exception is required for this run"
+            elif ! plain_spec "$HEAD_SHA" "$path"; then
+              ratification=true
+              echo "ratification: the front matter of ${path} is not in the plain form, so what it approves cannot be read; the owner exception is required for this run"
             fi
           done < "${work}/changed-all"
           echo "ratification=${ratification}" >> "$GITHUB_OUTPUT"
@@ -156,7 +186,7 @@ jobs:
               git show "$1:${declaration}" > "${work}/declaration.json"
               word="$(jq -r '.project.review.completion // "" | if type == "string" then . else "" end' "${work}/declaration.json" 2>/dev/null || true)"
             fi
-            if [ "$word" = delivery ]; then echo delivery; else echo owner; fi
+            case "$word" in delivery | review) echo "$word" ;; *) echo owner ;; esac
           }
           implementation_at() {
             if git cat-file -e "$1:$2" 2>/dev/null; then
@@ -204,7 +234,7 @@ jobs:
               shape_why="the derived directory the base declares in spec-spine.toml is not one the gate reads"
               return 1
             fi
-            git diff --no-renames --name-only "$parent" "$head" > "$work/shape-paths"
+            git -c core.quotePath=false diff --no-renames --name-only "$parent" "$head" > "$work/shape-paths"
             while IFS= read -r path; do
               case "$path" in
                 "$derived"/*) ;;
@@ -248,7 +278,7 @@ jobs:
                 shape_why="${spec} is not approved and pending or in-progress where the candidate forks from the base"
                 return 1 ;;
             esac
-            git diff --no-renames --name-only "$fork" "$parent" > "$work/shape-delivered"
+            git -c core.quotePath=false diff --no-renames --name-only "$fork" "$parent" > "$work/shape-delivered"
             while IFS= read -r path; do
               case "$path" in spec.md | */spec.md) ;; *) continue ;; esac
               if [ "$(status_at "$fork" "$path")" != "$(status_at "$parent" "$path")" ] \
@@ -270,7 +300,8 @@ jobs:
             shape_why=""
           }
           completion=false
-          if [ "$(completion_policy_at "$BASE_SHA")" = owner ]; then
+          base_policy="$(completion_policy_at "$BASE_SHA")"
+          if [ "$base_policy" = owner ]; then
             while IFS= read -r path; do
               case "$path" in spec.md | */spec.md) ;; *) continue ;; esac
               if [ "$(implementation_at "$HEAD_SHA" "$path")" = complete ] && [ "$(implementation_at "$BASE_SHA" "$path")" != complete ]; then
@@ -278,10 +309,17 @@ jobs:
                 echo "completion: ${path} becomes complete; the owner exception is required for this run"
               fi
             done < "${work}/changed-all"
-            if grep -qxF "$declaration" "${work}/changed-all" && [ "$(completion_policy_at "$HEAD_SHA")" = delivery ]; then
-              completion=true
-              echo "completion: ${declaration} sets the completion policy to delivery; the owner exception is required for this run"
-            fi
+          elif [ "$base_policy" = review ]; then
+            # Revision 47 (spec 166): under `review` a move to complete needs
+            # the owner exception unless the AI review of this run returns
+            # no-findings; the review-exception job reads that result itself.
+            while IFS= read -r path; do
+              case "$path" in spec.md | */spec.md) ;; *) continue ;; esac
+              if [ "$(implementation_at "$HEAD_SHA" "$path")" = complete ] && [ "$(implementation_at "$BASE_SHA" "$path")" != complete ]; then
+                completion=review
+                echo "completion: ${path} becomes complete under the policy review; the owner exception is required unless the AI review returns no-findings"
+              fi
+            done < "${work}/changed-all"
           else
             moved=false
             while IFS= read -r path; do
@@ -299,18 +337,38 @@ jobs:
               echo "completion: the policy at the base is delivery and the candidate is not land open's completion commit (${shape_why}); the owner exception is required for this run"
             fi
           fi
+          # Revision 47 (spec 166 section 3.5): a head that declares a policy
+          # neither `owner` nor the base's needs the owner exception whatever
+          # the review says.
+          if grep -qxF "$declaration" "${work}/changed-all"; then
+            head_policy="$(completion_policy_at "$HEAD_SHA")"
+            if [ "$head_policy" != owner ] && [ "$head_policy" != "$base_policy" ]; then
+              completion=true
+              echo "completion: ${declaration} changes the completion policy from ${base_policy} to ${head_policy}; the owner exception is required for this run"
+            fi
+          fi
           echo "completion=${completion}" >> "$GITHUB_OUTPUT"
       # Revision 4, rule 6: a cache, never a check. The key is the pin, so a
       # pin bump is a miss; the install step still verifies the version.
       - name: Read the spec-spine pin
         id: pin
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: sh "${STATECRAFT_GATE:?}" pin >> "$GITHUB_OUTPUT"
-      - name: Cache spec-spine
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .bin/spec-spine
-          key: spec-spine-${{ steps.pin.outputs.version }}-${{ runner.os }}-${{ runner.arch }}
+      # Revision 49: rustup runs what a toolchain file names as its tools, so
+      # the file is judged before anything reads it.
+      - name: The candidate's toolchain is a released one
+        run: |
+          if ! grep -q '^  toolchain)' "${STATECRAFT_GATE:?}"; then
+            echo "the base's gate.sh predates revision 49 (the adoption): the toolchain file is not judged"
+            exit 0
+          fi
+          sh "${STATECRAFT_GATE:?}" toolchain
+      # Revision 49: never cached. A job that runs the candidate's code can write
+      # the cache its next run reads.
       - name: Install the pinned spec-spine
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: sh "${STATECRAFT_INSTALL:?}"
       # Revision 4, rule 5: a stacked pull request is never judged against
       # the default branch, so it fails here (governance.require_default_base).
@@ -351,19 +409,10 @@ jobs:
           GROUP_HEAD_REF: ${{ github.event.merge_group.head_ref }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: sh "${STATECRAFT_GATE:?}" text
-      # Revision 4, rules 3 and 4: every commit in the change, a step of this
-      # job so it cannot be skipped into a green gate.
-      - name: Every commit in the change
-        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
-        run: sh "${STATECRAFT_GATE:?}" commits
       # A documented step-level inapplicability, not a job skip: coupling
       # compares a pull request's two frozen endpoints, and a push has none.
       - name: Coupling gate
+        id: couple
         if: github.event_name == 'pull_request'
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
@@ -373,6 +422,7 @@ jobs:
       # The queued candidate: the group's own endpoints, and the waiver of the
       # entry's pull request only when the group changes nothing else.
       - name: Coupling gate (merge queue)
+        id: couple-group
         if: github.event_name == 'merge_group'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -399,6 +449,18 @@ jobs:
             echo "guard-policy-files.sh: the base carries none; the candidate's copy runs (adoption)"
           fi
           sh "$guard" "$BASE_SHA" "$HEAD_SHA"
+      # Revision 49: last, because a declared code script runs each commit's own
+      # code here. Every other verdict of this job is already in.
+      # Revision 4, rules 3 and 4: every commit in the change, a step of this
+      # job so it cannot be skipped into a green gate.
+      - name: Every commit in the change
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+        run: sh "${STATECRAFT_GATE:?}" commits
 
   # Revision 18: the cheap checks that would fail an expensive job anyway,
   # run first: a pull request's base, the committed artifacts' freshness and,
@@ -416,7 +478,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # The whole history, so the base commit the gate is read at is present.
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -448,13 +510,23 @@ jobs:
           echo "STATECRAFT_INSTALL=${dir}/install-spec-spine.sh" >> "$GITHUB_ENV"
       - name: Read the spec-spine pin
         id: pin
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: sh "${STATECRAFT_GATE:?}" pin >> "$GITHUB_OUTPUT"
-      - name: Cache spec-spine
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .bin/spec-spine
-          key: spec-spine-${{ steps.pin.outputs.version }}-${{ runner.os }}-${{ runner.arch }}
+      # Revision 49: rustup runs what a toolchain file names as its tools, so
+      # the file is judged before anything reads it.
+      - name: The candidate's toolchain is a released one
+        run: |
+          if ! grep -q '^  toolchain)' "${STATECRAFT_GATE:?}"; then
+            echo "the base's gate.sh predates revision 49 (the adoption): the toolchain file is not judged"
+            exit 0
+          fi
+          sh "${STATECRAFT_GATE:?}" toolchain
+      # Revision 49: never cached. A job that runs the candidate's code can write
+      # the cache its next run reads.
       - name: Install the pinned spec-spine
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: sh "${STATECRAFT_INSTALL:?}"
       - name: Preflight
         env:
@@ -483,7 +555,7 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       # The whole history, so the base commit the gate is read at is present.
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -515,13 +587,23 @@ jobs:
           echo "STATECRAFT_INSTALL=${dir}/install-spec-spine.sh" >> "$GITHUB_ENV"
       - name: Read the spec-spine pin
         id: pin
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: sh "${STATECRAFT_GATE:?}" pin >> "$GITHUB_OUTPUT"
-      - name: Cache spec-spine
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .bin/spec-spine
-          key: spec-spine-${{ steps.pin.outputs.version }}-${{ runner.os }}-${{ runner.arch }}
+      # Revision 49: rustup runs what a toolchain file names as its tools, so
+      # the file is judged before anything reads it.
+      - name: The candidate's toolchain is a released one
+        run: |
+          if ! grep -q '^  toolchain)' "${STATECRAFT_GATE:?}"; then
+            echo "the base's gate.sh predates revision 49 (the adoption): the toolchain file is not judged"
+            exit 0
+          fi
+          sh "${STATECRAFT_GATE:?}" toolchain
+      # Revision 49: never cached. A job that runs the candidate's code can write
+      # the cache its next run reads.
       - name: Install the pinned spec-spine
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: sh "${STATECRAFT_INSTALL:?}"
       # The two inputs that invalidate a build; a source edit hits the cache
       # and recompiles only this workspace's crates. Revision 18: restored on
@@ -580,12 +662,37 @@ jobs:
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
       # A candidate's cargo configuration could redirect the registry or the
       # sources the checks below judge; they read the lockfile's packages.
+      - name: Read the gate at the base
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: |
+          dir="${RUNNER_TEMP}/statecraft"
+          mkdir -p "$dir"
+          case "$BASE_SHA" in 0000000000000000000000000000000000000000) BASE_SHA="" ;; esac
+          if [ -n "$BASE_SHA" ] && ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            echo "cannot read the base commit ${BASE_SHA}; the gate is never taken from the candidate in its place" >&2
+            exit 2
+          fi
+          if [ -z "$BASE_SHA" ] || ! git show "${BASE_SHA}:scripts/statecraft/gate.sh" > "${dir}/gate.sh" 2>/dev/null; then
+            cp scripts/statecraft/gate.sh "${dir}/gate.sh"
+            echo "gate.sh: the base carries none; the candidate's copy runs (adoption)"
+          fi
+          echo "STATECRAFT_GATE=${dir}/gate.sh" >> "$GITHUB_ENV"
+      # Revision 49: rustup runs what a toolchain file names as its tools, so
+      # the file is judged before anything reads it.
+      - name: The candidate's toolchain is a released one
+        run: |
+          if ! grep -q '^  toolchain)' "${STATECRAFT_GATE:?}"; then
+            echo "the base's gate.sh predates revision 49 (the adoption): the toolchain file is not judged"
+            exit 0
+          fi
+          sh "${STATECRAFT_GATE:?}" toolchain
       - name: Remove the candidate's cargo configuration
         run: rm -f .cargo/config.toml .cargo/config
       - name: Install the pinned supply-chain tools
@@ -698,7 +805,7 @@ jobs:
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -759,7 +866,20 @@ jobs:
           tar -xzf "$dir/zizmor.tar.gz" -C "$dir" zizmor
           echo "$dir" >> "$GITHUB_PATH"
       - name: zizmor
-        run: zizmor --offline --format plain .github/workflows
+        # Revision 49: configured at the base, never by the candidate; an ignore
+        # stays possible as a comment, which the diff shows.
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: |
+          case "$BASE_SHA" in 0000000000000000000000000000000000000000) BASE_SHA="" ;; esac
+          own="${RUNNER_TEMP}/statecraft-zizmor.yml"
+          for f in .github/zizmor.yml .github/zizmor.yaml zizmor.yml zizmor.yaml; do
+            if [ -n "$BASE_SHA" ] && git cat-file -e "${BASE_SHA}:${f}" 2>/dev/null; then
+              git show "${BASE_SHA}:${f}" > "$own"
+              exec zizmor --offline --config "$own" --format plain .github/workflows
+            fi
+          done
+          zizmor --offline --no-config --format plain .github/workflows
       - name: Every action pinned by digest
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
@@ -788,7 +908,7 @@ jobs:
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: ast-grep scan (sgconfig.yml)
@@ -867,7 +987,7 @@ jobs:
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -947,7 +1067,24 @@ jobs:
             range="${BASE_SHA}..${HEAD_SHA}"
           fi
           echo "scanning ${range}"
-          gitleaks git --no-banner --no-color --redact --verbose --log-opts="${range}" .
+          # Revision 49: the configuration, the ignore list and the attributes
+          # git reads are the base's. The candidate's own could leave any path
+          # unscanned; a change to them takes effect once it has merged.
+          own="${RUNNER_TEMP}/statecraft-gitleaks"
+          mkdir -p "$own"
+          : > "$own/.gitleaksignore"
+          printf '[extend]\nuseDefault = true\n' > "$own/config.toml"
+          if [ -n "$BASE_SHA" ]; then
+            # Git before 2.41 ignores the variable without a word.
+            if ! git version | awk '{ split($3, v, "."); new = v[1] + 0 > 2 || (v[1] + 0 == 2 && v[2] + 0 >= 41) } END { exit (new) ? 0 : 1 }'; then
+              echo "$(git version) cannot read attributes at the base; git 2.41 or newer is needed" >&2
+              exit 2
+            fi
+            export GIT_ATTR_SOURCE="$BASE_SHA"
+            if git cat-file -e "${BASE_SHA}:.gitleaks.toml" 2>/dev/null; then git show "${BASE_SHA}:.gitleaks.toml" > "$own/config.toml"; fi
+            if git cat-file -e "${BASE_SHA}:.gitleaksignore" 2>/dev/null; then git show "${BASE_SHA}:.gitleaksignore" > "$own/.gitleaksignore"; fi
+          fi
+          gitleaks git --config "$own/config.toml" --gitleaks-ignore-path "$own/.gitleaksignore" --no-banner --no-color --redact --verbose --log-opts="${range}" .
 
   ai-review:
     name: ai-review
@@ -980,8 +1117,12 @@ jobs:
     # (spec 068): findings that are all low and answered need none. Revision
     # 38 (spec 133): any pull request that moves a spec to complete under the
     # completion policy `owner`. Revision 39 (spec 134): and under `delivery`,
-    # unless it has the shape of land open's completion commit.
-    if: always() && github.event_name == 'pull_request' && (needs.governance.outputs.authority_change == 'true' || needs.governance.outputs.ratification == 'true' || needs.governance.outputs.completion == 'true' || (needs.ai-review.outputs.release_candidate == 'true' && startsWith(needs.ai-review.outputs.result, 'skipped:')) || (needs.ai-review.outputs.result == 'findings' && needs.ai-review.outputs.answered != 'true'))
+    # unless it has the shape of land open's completion commit. Revision 47
+    # (spec 166): and under `review`, unless the review returned no-findings.
+    # Revision 49: and one whose waiver covers more than dependency manifests
+    # and lock files; and one whose review was skipped as oversized or
+    # transient, which spec 173 lets the owner admit.
+    if: always() && github.event_name == 'pull_request' && (needs.governance.outputs.authority_change == 'true' || needs.governance.outputs.ratification == 'true' || needs.governance.outputs.waiver == 'true' || needs.governance.outputs.completion == 'true' || (needs.governance.outputs.completion == 'review' && needs.ai-review.outputs.result != 'no-findings') || (needs.ai-review.outputs.release_candidate == 'true' && startsWith(needs.ai-review.outputs.result, 'skipped:')) || needs.ai-review.outputs.result == 'skipped:oversized' || needs.ai-review.outputs.result == 'skipped:transient' || (needs.ai-review.outputs.result == 'findings' && needs.ai-review.outputs.answered != 'true'))
     runs-on: ubuntu-latest
     environment: statecraft-review-exception
     steps:
@@ -991,7 +1132,8 @@ jobs:
           AUTHORITY_CHANGE: ${{ needs.governance.outputs.authority_change }}
           RATIFICATION: ${{ needs.governance.outputs.ratification }}
           COMPLETION: ${{ needs.governance.outputs.completion }}
-        run: echo "owner exception approved for a pull request whose review was ${RESULT} (authority change ${AUTHORITY_CHANGE}, ratification ${RATIFICATION}, completion ${COMPLETION})"
+          WAIVER: ${{ needs.governance.outputs.waiver }}
+        run: echo "owner exception approved for a pull request whose review was ${RESULT} (authority change ${AUTHORITY_CHANGE}, ratification ${RATIFICATION}, completion ${COMPLETION}, waiver ${WAIVER})"
 
   bindings:
     name: bindings
@@ -1052,7 +1194,7 @@ jobs:
       actions: read
       pull-requests: read
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false

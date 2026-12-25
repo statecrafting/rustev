@@ -580,21 +580,8 @@ jobs:
           package-manager-cache: false
           node-version: 22
       # The changelog is generated from the governed corpus (031 3.10).
-      - name: Read the spec-spine pin
-        id: pin
-        run: sh scripts/statecraft/gate.sh pin >> "$GITHUB_OUTPUT"
-      - name: Restore the pinned spec-spine
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .bin/spec-spine
-          key: spec-spine-${{ steps.pin.outputs.version }}-${{ runner.os }}-${{ runner.arch }}
       - name: Install the pinned spec-spine
-        run: |
-          if test -x .bin/spec-spine && .bin/spec-spine --version; then
-            :
-          else
-            make tools
-          fi
+        run: make tools
       - name: The pinned audit and SBOM tools and the MSRV toolchain (021 3.6, 3.7; 031 3.9.1)
         run: |
           set -eu
