@@ -108,7 +108,7 @@
       }
     ],
     "id": "034-parameterized-definitions",
-    "implementation": "in-progress",
+    "implementation": "complete",
     "obligations": [
       {
         "anchor": "3-16-compatibility",
@@ -170,7 +170,7 @@
       }
     ],
     "sectionDigests": {
-      "034-parameterized-definitions-variants-and-tenant-profiles-amends-002-and-006": "37cb94598e9e7a978a377191ebca348ffdff6bded7dda4c92ec9e0757f864ac3",
+      "034-parameterized-definitions-variants-and-tenant-profiles-amends-002-and-006": "4dc322b5f05c53ac485736e7d455b8d2970fe0a893fc307734da2fc876cc3003",
       "1-purpose": "1c3a052dbd44ba981a61697cb87182d71dd6bb7eaca6c4362a742ec4646e758c",
       "2-1-binding-principles-of-76": "2725fc5219e46e9bd5aff780d154d73d4013331b6e54de815042b3342c0fa7c6",
       "2-territory": "98e384c797512d8ba38bf9dd4e4261c2612256bbfd819d13c1279d5d184cc092",
@@ -196,8 +196,8 @@
       "5-observable-negative-cases": "989f9393d2ebb460fba9dfed121bce550c1e6267d51e7e9d68ae1e406c78995f",
       "acceptance": "c43b86e8b2312d28bbaff2c36e31a17f73e5c8d96d0c67716b9d4a21bfcfef5e",
       "decisions-at-approval": "62d87ad3999a43fc2673a960637bd611882e7240fd634eefd5c15450c2705789",
-      "implementation-record": "b611d74d64852428cbf62640c90663b95d57ea7bb8bcba869fb6c73b82ec2d91",
-      "verification": "3c96f0711f22565161f0105faa8b076ebfc56725cdf69376abb29af81d45f1dc"
+      "implementation-record": "da892df6e3621ee82a5184e4f6be5c9e79afde57ebddf9b9dbf3e49f8e1a99f8",
+      "verification": "31d6972b2f75070e346a1df17c5273631aee17d51c05b99a9faee9fb48e7a55f"
     },
     "sectionHeadings": [
       "034: Parameterized definitions, variants and tenant profiles (amends 002 and 006)",
@@ -231,9 +231,9 @@
     ],
     "specPath": "specs/034-parameterized-definitions/spec.md",
     "status": "approved",
-    "summary": "An amendment of approved specs 002 and 006 (R-16), for #76 child B4. A definition may declare, as optional members this spec adds to the #76 track version `rustev.definition/2` (introduced by spec 032), typed, bounded parameters with lock levels (`fixed`, `bounded`, `free`), reference them from a closed set of literal positions, declare named variants and scope inputs, steps, handlers, rules and adjustments to them. A versioned profile document (`rustev.profile/1`) binds parameter values, may extend one other profile, and names its definition by a version range. Instantiation, a pure phase before compilation, resolves the range against the supplied definitions, resolves the overlay chain, checks every lock and bound, substitutes values and prunes the variant, yielding a definition without parameterization that the compiler compiles into a `rustev.plan/3` (the #76 track version, introduced by spec 032, to which this spec adds the optional member `instantiation`) whose `PlanId` binds the template, the variant, the profile chain and every resolved value. Adds `rustev plan diff` (`rustev.plan-diff/1`) and `rustev profile check`. A `rustev.definition/1` compiled without a profile still yields a byte-identical `rustev.plan/2` and `PlanId`. Approved (A-31). Amended 2026-12-25 with a published schema of the template (3.17), so implementation is in progress again (see the implementation record).\n",
+    "summary": "An amendment of approved specs 002 and 006 (R-16), for #76 child B4. A definition may declare, as optional members this spec adds to the #76 track version `rustev.definition/2` (introduced by spec 032), typed, bounded parameters with lock levels (`fixed`, `bounded`, `free`), reference them from a closed set of literal positions, declare named variants and scope inputs, steps, handlers, rules and adjustments to them. A versioned profile document (`rustev.profile/1`) binds parameter values, may extend one other profile, and names its definition by a version range. Instantiation, a pure phase before compilation, resolves the range against the supplied definitions, resolves the overlay chain, checks every lock and bound, substitutes values and prunes the variant, yielding a definition without parameterization that the compiler compiles into a `rustev.plan/3` (the #76 track version, introduced by spec 032, to which this spec adds the optional member `instantiation`) whose `PlanId` binds the template, the variant, the profile chain and every resolved value. Adds `rustev plan diff` (`rustev.plan-diff/1`) and `rustev profile check`. A `rustev.definition/1` compiled without a profile still yields a byte-identical `rustev.plan/2` and `PlanId`. Approved (A-31). Amended 2026-12-25 with a published schema of the template (3.17), implemented the same day (see the implementation record).\n",
     "title": "Parameterized definitions, variants and tenant profiles (amends 002 and 006)"
   },
-  "shardHash": "3c677daf4e763970d52866cf6acefd1e7bb33a20a219f2c10cfe147a6755992d",
+  "shardHash": "bf5fc6ac7f6a280ac2ba6c1779dabf2ac7501ea3917f00603378523045199306",
   "specVersion": "1.11.0"
 }
