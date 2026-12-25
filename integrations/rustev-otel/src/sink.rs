@@ -36,7 +36,8 @@ use crate::context::{ContextTable, JoinBuffer, Joined, TraceParent, parse_tracep
 use crate::ids::{IdSource, RandomIds, hex};
 use crate::metrics::{AttrSet, Instruments, MetricsSnapshot, name};
 use crate::project::{
-    Anchor, AnchorKind, Facts, Projected, ProjectionInput, RootIds, backfilled, project,
+    ADDRESSED_TO, Anchor, AnchorKind, Facts, Projected, ProjectionInput, RootIds, addressed_to,
+    backfilled, project,
 };
 
 /// The loss reasons of 3.8.4.
@@ -743,7 +744,8 @@ impl OtelSink {
             st.events_cut += projected.events_cut;
         }
         let backfilled = backfilled(record);
-        self.update_metrics(&projected.facts, backfilled);
+        let party = addressed_to(record);
+        self.update_metrics(&projected.facts, backfilled, party.as_deref());
 
         // Sampling (3.9.4).
         let sampled = self.sampled(&root, parent.as_ref(), &projected.facts, backfilled);
@@ -752,7 +754,7 @@ impl OtelSink {
             return Ok(format!("otel:sampled_out:{digest}"));
         }
         let logs = if s.config.logs {
-            logs_of(&projected)
+            logs_of(&projected, party.as_deref())
         } else {
             vec![]
         };
@@ -839,7 +841,8 @@ impl OtelSink {
         }
         sampling.always_sample_on.iter().any(|t| match t {
             AlwaysSampleOn::Unresolved => {
-                facts.outcome == "unresolved" || !facts.step_unresolved_reasons.is_empty()
+                matches!(facts.outcome.as_str(), "unresolved" | "needs_input")
+                    || !facts.step_unresolved_reasons.is_empty()
             }
             // 028 3.9.4: `escalate`, and spec 033's `refused`.
             AlwaysSampleOn::Refusal => matches!(facts.outcome.as_str(), "escalate" | "refused"),
@@ -848,34 +851,34 @@ impl OtelSink {
         })
     }
 
-    fn update_metrics(&self, f: &Facts, backfilled: bool) {
+    /// `party` is the one the outcome addresses, if it states one (spec 082).
+    fn update_metrics(&self, f: &Facts, backfilled: bool, party: Option<&str>) {
         let s = &self.shared;
         let p = s.redactor.policy();
         let mut m = lock(&s.metrics);
-        m.add(
-            name::DECISIONS,
-            AttrSet::new(p)
-                .with(
-                    "rustev.outcome",
-                    "rustev.outcome",
-                    FieldClass::Enum,
-                    &f.outcome,
-                )
-                .with(
-                    "rustev.termination",
-                    "rustev.termination",
-                    FieldClass::Enum,
-                    &f.termination,
-                )
-                .with(
-                    "rustev.plan.id",
-                    "rustev.plan.id",
-                    FieldClass::PlanMetadata,
-                    &f.plan_id,
-                )
-                .done(),
-            1,
-        );
+        let mut decision = AttrSet::new(p)
+            .with(
+                "rustev.outcome",
+                "rustev.outcome",
+                FieldClass::Enum,
+                &f.outcome,
+            )
+            .with(
+                "rustev.termination",
+                "rustev.termination",
+                FieldClass::Enum,
+                &f.termination,
+            )
+            .with(
+                "rustev.plan.id",
+                "rustev.plan.id",
+                FieldClass::PlanMetadata,
+                &f.plan_id,
+            );
+        if let Some(party) = party {
+            decision = decision.with("rustev.addressed_to", ADDRESSED_TO, FieldClass::Enum, party);
+        }
+        m.add(name::DECISIONS, decision.done(), 1);
         for (entry, verdict) in &f.screening {
             m.add(
                 name::SCREENING,
@@ -1153,7 +1156,7 @@ fn record(
 }
 
 /// The log records of a sampled decision (3.6.3).
-fn logs_of(p: &Projected) -> Vec<LogRecord> {
+fn logs_of(p: &Projected, party: Option<&str>) -> Vec<LogRecord> {
     let mut out = vec![];
     // The projection always writes the root first; a projection without
     // lines has nothing to log.
@@ -1168,6 +1171,11 @@ fn logs_of(p: &Projected) -> Vec<LogRecord> {
             f.outcome_unresolved_reason.as_deref().unwrap_or("unknown")
         )),
         ("escalate", _) => Some("decision escalated".to_string()),
+        ("refused", _) => Some(format!(
+            "decision refused: addressed to {}",
+            party.unwrap_or("unknown")
+        )),
+        ("needs_input", _) => Some("decision needs input".to_string()),
         _ => None,
     };
     let mk = |l: &TraceLine, body: String| LogRecord {

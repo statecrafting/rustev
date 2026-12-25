@@ -273,3 +273,27 @@ test('049 3.4.2: the native entry point also refuses invalid tracestate', async 
   assert.equal(e.gauges().sink.acknowledged, 0);
   e.shutdown();
 });
+
+test('a needs_input decision is delivered with required telemetry and no question text (082 3.7)', async (t) => {
+  const path = temp(t);
+  const input = (name) => read(`tools/rustev-conformance/fixtures/cli/actionable.run-needs/${name}`);
+  const document = JSON.parse(input('actionable.plan.json'));
+  const e = await rustev.Engine.create({ runtime, clock: 'manual',
+    telemetry: settings(path, { requireTelemetry: true }),
+    sink: { queueCapacity: 8, acceptsRun3: true, deliver: async () => 'ack' },
+    rulesBackends: [{ program: input('support.rules.json'), maxConcurrency: 4 }],
+  });
+  t.after(() => e.shutdown({ drainMs: 1000 }));
+  const p = await e.compile({ plan: document,
+    descriptors: [input('support.rules.json.descriptor.json')],
+    calibrations: [input('topic.calibration.json')] });
+  const r = await p.decide({ decisionId: 'needs', snapshot: input('needs.snapshot.json'),
+    evaluationTimeMs: 1_790_164_800_000 });
+  assert.equal(r.delivery.kind, 'acknowledged');
+  const [question] = r.judgment.outcome.needs_input.questions;
+  const exported = readFileSync(path, 'utf8');
+  const root = JSON.parse(exported.split('\n')[0]).attributes;
+  assert.equal(root['rustev.outcome'].v, 'needs_input');
+  assert.deepEqual(root['rustev.outcome.needs_input.questions'].v, [question.id]);
+  assert.ok(question.text.length > 0 && !exported.includes(question.text));
+});
