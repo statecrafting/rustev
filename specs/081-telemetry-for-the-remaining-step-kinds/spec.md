@@ -2,7 +2,7 @@
 id: "081-telemetry-for-the-remaining-step-kinds"
 title: "Telemetry for the remaining step kinds (amends 028 and 080)"
 status: approved
-implementation: pending
+implementation: in-progress
 created: "2026-12-23"
 summary: >
   Ratified by the owner on 2026-12-23 (A-102). After spec 080 a host with telemetry can prepare every `rustev.plan/3` plan, but
@@ -59,7 +59,8 @@ obligations:
 # 081: Telemetry for the remaining step kinds (amends 028 and 080)
 
 Approved: ratified by the owner on 2026-12-23 (A-102), accepting every
-recommendation the draft wrote; implementation is pending.
+recommendation the draft wrote; implementation is in progress (see the
+implementation record).
 The approved texts of 028 and 080 are not edited; this spec records what it
 changes in them, as 028 3.5.6 foresees ("each of those specs adds its rows to
 this table").
@@ -322,6 +323,37 @@ entries, tests and golden:
 ## Verification
 
 Declared at completion with the implementation's test names.
+
+## Implementation record
+
+**Increment 1, 2026-12-25 (`screen`, `corroborate`).** `rustev-otel`'s
+projection gives both kinds their rows of 3.2 and 3.7, and the catalogue gains
+the names those tables add, with the event `rustev.screening.result`. Of the
+events of 3.9 only this one is added so far. How the text was read where it
+left a choice:
+
+- **The kind.** A registered plan's `screening.steps` name a `screen` step, and
+  the helper of a list entry is `exact` only when the compiled plan holds it as
+  an exact step. An id that only looks like one of them is still unknown.
+  Without a registered plan the record's evidence of a screened input names the
+  step; the helper has no such evidence and stays `unknown`.
+- **One span for a list (3.1.2).** The evidence has one row per item. The span
+  states `rustev.step.status`, its value kind, derivation and unresolved reason
+  only where every row agrees; the counts by verdict say the rest. The
+  `rustev.unresolved` metric still counts each row.
+- **No item id (3.8.3).** An item's id is the row's instance and part of its
+  attempts' ids. So a `screen` span has no `rustev.step.instance`, and an
+  attempt of a list `screen` has no `rustev.attempt.id`, under any policy. A
+  screen of one input keeps 028's request attributes and its attempt id.
+- **No evidence, no counts.** A screen that a refusal withdrew before its
+  verdict has a span without `rustev.screening.*` attributes, not zeros.
+- **The corroboration golden** is the lodging package's evidence-quality
+  decision. Its acquisition decision holds an `acquire` step, so it stays a
+  counted loss until increment 4.
+
+`tests/step_kinds.rs` holds the tests, and the Node test of 3.10 is in
+`generation.test.mjs`. The goldens are `screening.*` and `corroboration.*`; the
+all-`allow` policy of the earlier goldens keeps the names it had, as 080 did.
 
 ## Decisions at ratification
 

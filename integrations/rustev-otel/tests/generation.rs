@@ -6,9 +6,9 @@ mod common;
 mod output_screening;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::Arc;
 
+use common::host::*;
 use common::*;
 use rustev_contract::descriptor::BackendDescriptor;
 use rustev_contract::evidence::EvidenceRecord;
@@ -34,10 +34,7 @@ use rustev_core::seams::{
 use rustev_core::{Compiled, compile_with_templates};
 use rustev_otel::jsonl::encode;
 use rustev_otel::sink::loss;
-use rustev_otel::{
-    Bindings, DecisionTelemetry, ExportError, OtelSink, Projected, SeededIds, SinkConfig, TeeSink,
-    TelemetryExporter,
-};
+use rustev_otel::{Bindings, Projected};
 use rustev_runtime::{
     DecideError, Decided, DecisionRequest, ManualClock, PrepareError, Runtime, RuntimeConfig,
     SinkPolicy,
@@ -525,47 +522,6 @@ fn text(lines: &[TraceLine]) -> String {
 
 // The sink through the runtime.
 
-#[derive(Default)]
-struct Trees(Mutex<Vec<DecisionTelemetry>>);
-
-impl TelemetryExporter for Trees {
-    fn export<'a>(
-        &'a self,
-        batch: &'a [DecisionTelemetry],
-    ) -> BoxFuture<'a, Result<(), ExportError>> {
-        self.0.lock().unwrap().extend(batch.iter().cloned());
-        Box::pin(async { Ok(()) })
-    }
-}
-
-/// A primary sink accepting `accepts` and keeping each record's bytes.
-struct Primary {
-    accepts: &'static [&'static str],
-    got: Mutex<Vec<Vec<u8>>>,
-}
-
-impl Primary {
-    fn new(accepts: &'static [&'static str]) -> Arc<Self> {
-        Arc::new(Primary {
-            accepts,
-            got: Mutex::new(vec![]),
-        })
-    }
-}
-
-impl EvidenceSink for Primary {
-    fn deliver<'a>(&'a self, record: &'a RunRecord) -> BoxFuture<'a, Result<String, String>> {
-        self.got
-            .lock()
-            .unwrap()
-            .push(record.record_canonical().unwrap());
-        Box::pin(async { Ok("primary".to_string()) })
-    }
-    fn accepts(&self, schema: &str) -> bool {
-        self.accepts.contains(&schema)
-    }
-}
-
 /// One scripted answer for every call.
 struct Backend {
     descriptor: BackendDescriptor,
@@ -725,46 +681,9 @@ async fn decide(case: &Case, sink: Arc<dyn EvidenceSink>) -> Result<Decided, Dec
     .await
 }
 
-fn telemetry(case: &Case) -> (Arc<OtelSink>, Arc<Trees>) {
-    let ex = Arc::new(Trees::default());
-    let otel = OtelSink::with_parts(
-        SinkConfig {
-            key: Some(test_key()),
-            ..SinkConfig::default()
-        },
-        ex.clone(),
-        Arc::new(rustev_otel::SystemClock::default()),
-        Box::new(SeededIds::new(b"080")),
-    )
-    .unwrap();
-    otel.register_plan(&case.plan);
-    (Arc::new(otel), ex)
-}
-
-fn tee(primary: Arc<Primary>, telemetry: Arc<OtelSink>, require_telemetry: bool) -> Arc<TeeSink> {
-    Arc::new(TeeSink {
-        primary,
-        telemetry,
-        require_telemetry,
-        telemetry_timeout_ms: 5_000,
-    })
-}
-
-async fn settle(s: &OtelSink) {
-    for _ in 0..1000 {
-        if s.stats().spans.in_flight == 0 {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-    panic!("telemetry still in flight: {:?}", s.stats());
-}
-
-const ALL: &[&str] = &[schema::RUN, schema::RUN_V2, schema::RUN_V3];
-
 #[tokio::test]
 async fn the_sink_accepts_the_versions_it_projects_and_the_tee_needs_both() {
-    let (otel, _) = telemetry(&generate_case());
+    let (otel, _) = telemetry(&generate_case().plan);
     for v in ALL {
         assert!(otel.accepts(v), "{v}");
         assert!(tee(Primary::new(ALL), otel.clone(), false).accepts(v));
@@ -778,7 +697,7 @@ async fn a_generation_plan_decides_with_telemetry_and_exports_no_text() {
     let case = generate_case();
     let alone = Primary::new(ALL);
     let a = decide(&case, alone.clone()).await.unwrap();
-    let (otel, ex) = telemetry(&case);
+    let (otel, ex) = telemetry(&case.plan);
     let primary = Primary::new(ALL);
     let b = decide(&case, tee(primary.clone(), otel.clone(), true))
         .await
@@ -812,7 +731,7 @@ async fn a_generation_plan_decides_with_telemetry_and_exports_no_text() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_generation_plan_that_screens_its_output_keeps_its_telemetry() {
     let case = screened_output_case();
-    let (otel, ex) = telemetry(&case);
+    let (otel, ex) = telemetry(&case.plan);
     let d = decide(&case, tee(Primary::new(ALL), otel.clone(), true))
         .await
         .unwrap();
@@ -860,7 +779,7 @@ async fn a_generate_step_without_requests_takes_its_span_id_from_the_source() {
     rec.requests.clear();
     let mut ids = vec![];
     for _ in 0..2 {
-        let (otel, ex) = telemetry(&case);
+        let (otel, ex) = telemetry(&case.plan);
         otel.deliver(&rec).await.unwrap();
         settle(&otel).await;
         let trees = ex.0.lock().unwrap();
@@ -883,7 +802,7 @@ async fn a_step_kind_without_rows_is_one_counted_loss() {
     let alone = Primary::new(ALL);
     decide(&case, alone.clone()).await.unwrap();
 
-    let (otel, ex) = telemetry(&case);
+    let (otel, ex) = telemetry(&case.plan);
     let primary = Primary::new(ALL);
     decide(&case, tee(primary.clone(), otel.clone(), false))
         .await
@@ -897,7 +816,7 @@ async fn a_step_kind_without_rows_is_one_counted_loss() {
     );
     assert!(ex.0.lock().unwrap().is_empty(), "never a guessed span");
 
-    let (otel, _) = telemetry(&case);
+    let (otel, _) = telemetry(&case.plan);
     let r = decide(&case, tee(Primary::new(ALL), otel.clone(), true)).await;
     assert!(matches!(r, Err(DecideError::EvidenceNotDelivered { .. })));
     assert_eq!(
@@ -910,7 +829,7 @@ async fn a_step_kind_without_rows_is_one_counted_loss() {
 #[tokio::test]
 async fn a_primary_of_version_1_still_refuses_a_plan_3() {
     let case = generate_case();
-    let (otel, _) = telemetry(&case);
+    let (otel, _) = telemetry(&case.plan);
     let (_, prepared) = runtime(&case, tee(Primary::new(&[schema::RUN]), otel, false));
     assert!(matches!(
         prepared,

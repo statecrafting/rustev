@@ -133,6 +133,17 @@ pub fn added_by_080(name: &str) -> bool {
     .any(|p| name.starts_with(p))
 }
 
+/// Whether spec 081 added `name` to the catalogue, for the same reason.
+pub fn added_by_081(name: &str) -> bool {
+    [
+        "rustev.corroboration.",
+        "rustev.screening.count.",
+        "rustev.screening.result.",
+    ]
+    .iter()
+    .any(|p| name.starts_with(p))
+}
+
 /// An all-`allow` test policy for spec 028's catalogue and the names `extra`
 /// adds: every class that may be granted class-wide is, and every other
 /// field is allowed by name (3.4.2 permits no class-wide grant of a deny
@@ -146,7 +157,12 @@ pub fn allow_all(extra: &[&str]) -> RedactionPolicy {
     }
     let mut names: Vec<String> = trace_fields::CATALOGUE
         .iter()
-        .filter(|e| !e.template && e.rule != ClassRule::Fixed && !added_by_080(e.name))
+        .filter(|e| {
+            !e.template
+                && e.rule != ClassRule::Fixed
+                && !added_by_080(e.name)
+                && !added_by_081(e.name)
+        })
         .map(|e| e.name.to_string())
         .collect();
     names.extend(extra.iter().map(|s| s.to_string()));
@@ -327,4 +343,103 @@ pub mod run {
             )
             .await
     }
+}
+
+/// A sink that keeps what it receives, beside a telemetry sink that keeps
+/// what it exports.
+pub mod host {
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    use rustev_contract::plan::Plan;
+    use rustev_contract::run::RunRecord;
+    use rustev_contract::{Document, schema};
+    use rustev_core::seams::{BoxFuture, EvidenceSink};
+    use rustev_otel::{
+        DecisionTelemetry, ExportError, OtelSink, SeededIds, SinkConfig, TeeSink, TelemetryExporter,
+    };
+
+    use super::test_key;
+
+    #[derive(Default)]
+    pub struct Trees(pub Mutex<Vec<DecisionTelemetry>>);
+
+    impl TelemetryExporter for Trees {
+        fn export<'a>(
+            &'a self,
+            batch: &'a [DecisionTelemetry],
+        ) -> BoxFuture<'a, Result<(), ExportError>> {
+            self.0.lock().unwrap().extend(batch.iter().cloned());
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    /// A primary sink accepting `accepts` and keeping each record's bytes.
+    pub struct Primary {
+        pub accepts: &'static [&'static str],
+        pub got: Mutex<Vec<Vec<u8>>>,
+    }
+
+    impl Primary {
+        pub fn new(accepts: &'static [&'static str]) -> Arc<Self> {
+            Arc::new(Primary {
+                accepts,
+                got: Mutex::new(vec![]),
+            })
+        }
+    }
+
+    impl EvidenceSink for Primary {
+        fn deliver<'a>(&'a self, record: &'a RunRecord) -> BoxFuture<'a, Result<String, String>> {
+            self.got
+                .lock()
+                .unwrap()
+                .push(record.record_canonical().unwrap());
+            Box::pin(async { Ok("primary".to_string()) })
+        }
+        fn accepts(&self, schema: &str) -> bool {
+            self.accepts.contains(&schema)
+        }
+    }
+
+    pub fn telemetry(plan: &Plan) -> (Arc<OtelSink>, Arc<Trees>) {
+        let ex = Arc::new(Trees::default());
+        let otel = OtelSink::with_parts(
+            SinkConfig {
+                key: Some(test_key()),
+                ..SinkConfig::default()
+            },
+            ex.clone(),
+            Arc::new(rustev_otel::SystemClock::default()),
+            Box::new(SeededIds::new(b"080")),
+        )
+        .unwrap();
+        otel.register_plan(plan);
+        (Arc::new(otel), ex)
+    }
+
+    pub fn tee(
+        primary: Arc<Primary>,
+        telemetry: Arc<OtelSink>,
+        require_telemetry: bool,
+    ) -> Arc<TeeSink> {
+        Arc::new(TeeSink {
+            primary,
+            telemetry,
+            require_telemetry,
+            telemetry_timeout_ms: 5_000,
+        })
+    }
+
+    pub async fn settle(s: &OtelSink) {
+        for _ in 0..1000 {
+            if s.stats().spans.in_flight == 0 {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!("telemetry still in flight: {:?}", s.stats());
+    }
+
+    pub const ALL: &[&str] = &[schema::RUN, schema::RUN_V2, schema::RUN_V3];
 }

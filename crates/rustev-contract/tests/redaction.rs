@@ -765,6 +765,13 @@ fn the_generation_fields_of_spec_080_are_in_the_catalogue() {
             Number,
         ));
     }
+    catalogued(want);
+    assert!(trace_fields::event::ALL.contains(&trace_fields::event::TEXT_FIELD));
+}
+
+/// Each name is a catalogue entry of its class, a policy may name it, and a
+/// reader shows it under the default policy when its class allows it.
+fn catalogued(want: Vec<(String, FieldClass)>) {
     for (name, class) in want {
         let e = trace_fields::lookup(&name).unwrap_or_else(|| panic!("{name}"));
         assert_eq!(e.rule, trace_fields::ClassRule::Class(class), "{name}");
@@ -781,5 +788,31 @@ fn the_generation_fields_of_spec_080_are_in_the_catalogue() {
             "{name}"
         );
     }
-    assert!(trace_fields::event::ALL.contains(&trace_fields::event::TEXT_FIELD));
+}
+
+/// Spec 081, 3.9: the names of its `screen` and `corroborate` rows.
+#[test]
+fn the_step_kind_fields_of_spec_081_are_in_the_catalogue() {
+    use FieldClass::{Enum, Number, PlanMetadata};
+    catalogued(
+        [
+            ("rustev.corroboration.count.contradicts", Number),
+            ("rustev.corroboration.count.no_evidence", Number),
+            ("rustev.corroboration.count.supports", Number),
+            ("rustev.corroboration.grade_after", Enum),
+            ("rustev.corroboration.grade_before", Enum),
+            ("rustev.corroboration.outcome", Enum),
+            ("rustev.screening.count.blocked", Number),
+            ("rustev.screening.count.empty", Number),
+            ("rustev.screening.count.pass", Number),
+            ("rustev.screening.count.unavailable", Number),
+            ("rustev.screening.entry", PlanMetadata),
+            ("rustev.screening.result.consequence", Enum),
+            ("rustev.screening.result.field", PlanMetadata),
+            ("rustev.screening.result.verdict", Enum),
+        ]
+        .map(|(n, c)| (n.to_string(), c))
+        .to_vec(),
+    );
+    assert!(trace_fields::event::ALL.contains(&trace_fields::event::SCREENING_RESULT));
 }

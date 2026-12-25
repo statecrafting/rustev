@@ -35,7 +35,17 @@ pub mod event {
     pub const POSITION: &str = "rustev.position";
     /// One per item and field of a generate step (spec 080, 3.2).
     pub const TEXT_FIELD: &str = "rustev.text.field";
-    pub const ALL: [&str; 6] = [INPUT, NOTICE, TRANSITION, EXCLUDED, POSITION, TEXT_FIELD];
+    /// One per screened value of a `screen` step (spec 081, 3.2).
+    pub const SCREENING_RESULT: &str = "rustev.screening.result";
+    pub const ALL: [&str; 7] = [
+        INPUT,
+        NOTICE,
+        TRANSITION,
+        EXCLUDED,
+        POSITION,
+        TEXT_FIELD,
+        SCREENING_RESULT,
+    ];
 }
 
 /// The fixed fields (3.4.4): always `allow`, never overridable.
@@ -158,6 +168,12 @@ pub const CATALOGUE: &[CatalogueField] = &[
     f("rustev.attempt.target", N),
     f("rustev.batch.id", ID),
     f("rustev.batch.member", N),
+    f("rustev.corroboration.count.contradicts", N),
+    f("rustev.corroboration.count.no_evidence", N),
+    f("rustev.corroboration.count.supports", N),
+    f("rustev.corroboration.grade_after", E),
+    f("rustev.corroboration.grade_before", E),
+    f("rustev.corroboration.outcome", E),
     f("rustev.cost.bound_violations", N),
     f("rustev.cost.estimated", N),
     f("rustev.cost.final", E),
@@ -290,11 +306,18 @@ pub const CATALOGUE: &[CatalogueField] = &[
     f("rustev.screening.cache", E),
     f("rustev.screening.categories", E),
     f("rustev.screening.consequence", E),
+    f("rustev.screening.count.blocked", N),
+    f("rustev.screening.count.empty", N),
+    f("rustev.screening.count.pass", N),
+    f("rustev.screening.count.unavailable", N),
     f("rustev.screening.descriptor", PM),
     f("rustev.screening.entry", PM),
     f("rustev.screening.field", PM),
     f("rustev.screening.item", ID),
     f("rustev.screening.items", ID),
+    f("rustev.screening.result.consequence", E),
+    f("rustev.screening.result.field", PM),
+    f("rustev.screening.result.verdict", E),
     f("rustev.screening.source_attempt", ID),
     f("rustev.screening.step", PM),
     f("rustev.screening.text_digest", CD),

@@ -12,7 +12,9 @@ use std::fmt;
 use std::sync::Arc;
 
 use rustev_contract::definition::{Operation, ProvenanceClass, StepBody};
-use rustev_contract::evidence::{EvidenceRecord, InputStatus, StepEvidence, StepStatus};
+use rustev_contract::evidence::{
+    CheckResult, Corroboration, EvidenceRecord, InputStatus, StepEvidence, StepStatus,
+};
 use rustev_contract::generation::{output_screen_binding, output_screen_step};
 use rustev_contract::generation_result::{
     FieldOrigin, GenerationEvidence, GenerationSkipReason, GenerationState, TextSource,
@@ -26,6 +28,7 @@ use rustev_contract::run::{
     RequestRecord, RequestResult, RunRecord, Transition,
 };
 use rustev_contract::schema;
+use rustev_contract::screening::{ScreenVerdict, ScreeningEvidence};
 use rustev_contract::trace::{
     Mark, SpanKind, SpanStatus, TRACE, TraceAttr, TraceEvent, TraceLine, TraceLineError,
     TraceResource, TraceScope, TraceValue,
@@ -266,6 +269,13 @@ impl<'r> SpanBuilder<'r> {
         }
     }
 
+    /// Leave `field` out as if it was never put: neither exported nor listed
+    /// as withheld.
+    fn remove(&mut self, field: &str) {
+        self.attributes.remove(field);
+        self.withheld.remove(withheld_name(field));
+    }
+
     /// A fixed field (3.4.4): always exported as written.
     fn put_fixed(&mut self, field: &str, value: TraceValue) {
         self.attributes.insert(
@@ -310,11 +320,12 @@ struct Draft<'r> {
     b: SpanBuilder<'r>,
 }
 
-/// One step span to build: its step evidence, when the record has any, and
-/// the requests its attempts come from.
+/// One step span to build: its step evidence rows (one, except for a list
+/// `screen`), when the record has any, and the requests its attempts come
+/// from.
 struct StepRow<'a> {
     step: &'a str,
-    evidence: Option<&'a StepEvidence>,
+    evidence: Vec<&'a StepEvidence>,
     requests: Vec<&'a RequestRecord>,
 }
 
@@ -336,11 +347,27 @@ impl<'a> Ctx<'a> {
     }
 
     fn step_kind(&self, step: &str) -> Result<String, ProjectionUnknown> {
-        if self.plan.is_none() {
-            return Ok("unknown".into());
+        if self.is_generate(step) {
+            return Ok("generate".into());
         }
+        if self.is_screen(step) {
+            return Ok("screen".into());
+        }
+        let Some(plan) = self.plan else {
+            // Only the record's own evidence can name the kind (spec 081,
+            // 3.1.5).
+            let corroborates = self
+                .evidence
+                .is_some_and(|e| rows(e, step).any(|s| s.corroboration.is_some()));
+            return Ok(if corroborates {
+                "corroborate".into()
+            } else {
+                "unknown".into()
+            });
+        };
         match self.step_body(step) {
             Some(body) => known_kind(step, body),
+            None if is_screen_items(plan, step) => Ok("exact".into()),
             None => Err(unknown(format!(
                 "step {step} is not in the registered plan"
             ))),
@@ -352,6 +379,37 @@ impl<'a> Ctx<'a> {
     fn is_generate(&self, step: &str) -> bool {
         self.generation(step).is_some()
             || matches!(self.step_body(step), Some(StepBody::Generate(_)))
+    }
+
+    /// Whether `step` is a lowered input screening step (spec 081, 3.2): the
+    /// registered plan names it, or, without one, the record's evidence of
+    /// a screened input does.
+    fn is_screen(&self, step: &str) -> bool {
+        match self.plan {
+            Some(p) => p
+                .screening
+                .iter()
+                .flat_map(|s| &s.steps)
+                .any(|s| s.step == step),
+            None => self.screening(step).any(|e| e.field.starts_with("input:")),
+        }
+    }
+
+    /// The screening evidence of `step`, one entry per screened value.
+    fn screening<'s>(
+        &self,
+        step: &'s str,
+    ) -> impl Iterator<Item = &'a ScreeningEvidence> + use<'a, 's> {
+        self.evidence
+            .and_then(|e| e.screening.as_deref())
+            .unwrap_or(&[])
+            .iter()
+            .filter(move |e| e.step == step)
+    }
+
+    /// Whether one span holds every request of `step`.
+    fn one_span(&self, step: &str) -> bool {
+        self.is_generate(step) || self.is_screen(step)
     }
 
     /// The step a request belongs to: the generate step whose text it
@@ -411,6 +469,39 @@ impl<'a> Ctx<'a> {
     }
 }
 
+/// The evidence rows of `step`, one per instance.
+fn rows<'a, 's>(
+    ev: &'a EvidenceRecord,
+    step: &'s str,
+) -> impl Iterator<Item = &'a StepEvidence> + use<'a, 's> {
+    ev.steps.iter().filter(move |s| s.step == step)
+}
+
+/// Whether `step` is the exact helper that lists a screening step's items
+/// (spec 035; spec 081, 3.2). It is in the compiled plan, not the definition.
+fn is_screen_items(plan: &Plan, step: &str) -> bool {
+    let Some(screen) = step.strip_suffix(":items") else {
+        return false;
+    };
+    plan.screening
+        .iter()
+        .flat_map(|s| &s.steps)
+        .any(|s| s.step == screen)
+        && plan
+            .steps
+            .iter()
+            .any(|s| s.id == step && matches!(s.detail, PlanStepDetail::Exact { .. }))
+}
+
+fn verdict_name(v: &ScreenVerdict) -> &'static str {
+    match v {
+        ScreenVerdict::Pass => "pass",
+        ScreenVerdict::Blocked => "blocked",
+        ScreenVerdict::Unavailable { .. } => "unavailable",
+        ScreenVerdict::Empty => "empty",
+    }
+}
+
 /// The kind name of a step, or the error for one this schema version has no
 /// rows for (3.5.6; spec 080, 3.3).
 fn known_kind(step: &str, body: &StepBody) -> Result<String, ProjectionUnknown> {
@@ -425,7 +516,7 @@ fn known_kind(step: &str, body: &StepBody) -> Result<String, ProjectionUnknown> 
         StepBody::Select(_) => later("select"),
         StepBody::Extract(_) => later("extract"),
         StepBody::AcceptModelDerived(_) => later("accept_model_derived"),
-        StepBody::Corroborate(_) => later("corroborate"),
+        StepBody::Corroborate(_) => Ok("corroborate".into()),
     }
 }
 
@@ -550,18 +641,9 @@ pub fn project(
     };
 
     if let Some(entries) = evidence.and_then(|e| e.screening.as_ref()) {
-        use rustev_contract::screening::ScreenVerdict;
         facts.screening = entries
             .iter()
-            .map(|e| {
-                let verdict = match e.verdict {
-                    ScreenVerdict::Pass => "pass",
-                    ScreenVerdict::Blocked => "blocked",
-                    ScreenVerdict::Unavailable { .. } => "unavailable",
-                    ScreenVerdict::Empty => "empty",
-                };
-                (e.entry.clone(), verdict.into())
-            })
+            .map(|e| (e.entry.clone(), verdict_name(&e.verdict).into()))
             .collect();
     }
     if evidence.is_some_and(|e| e.screening.is_some())
@@ -592,11 +674,33 @@ pub fn project(
     // Steps: one per evidence entry, then any request with no entry (a
     // decision whose evidence was not produced still ran its requests). A
     // generate step has no step evidence and one request per item, repair
-    // round and screened output: one span holds them all (spec 080, 3.2).
+    // round and screened output: one span holds them all (spec 080, 3.2). So
+    // does one span of a `screen` step, whose rows and requests are one per
+    // item for a list entry (spec 081, 3.1.2).
     let mut drafts: Vec<Draft<'_>> = vec![root];
     let mut used = vec![false; rec.requests.len()];
     let mut order: Vec<StepRow<'_>> = vec![];
+    let take = |used: &mut [bool], step: &str| -> Vec<&RequestRecord> {
+        let mut out = vec![];
+        for (i, r) in rec.requests.iter().enumerate() {
+            if !used[i] && ctx.owner(&r.step) == step {
+                used[i] = true;
+                out.push(r);
+            }
+        }
+        out
+    };
     for se in evidence.map(|e| e.steps.as_slice()).unwrap_or(&[]) {
+        if ctx.is_screen(&se.step) {
+            if !order.iter().any(|o| o.step == se.step) {
+                order.push(StepRow {
+                    step: &se.step,
+                    evidence: evidence.map_or(vec![], |e| rows(e, &se.step).collect()),
+                    requests: take(&mut used, &se.step),
+                });
+            }
+            continue;
+        }
         let req = rec
             .requests
             .iter()
@@ -607,36 +711,26 @@ pub fn project(
         }
         order.push(StepRow {
             step: &se.step,
-            evidence: Some(se),
+            evidence: vec![se],
             requests: req.map(|(_, r)| r).into_iter().collect(),
         });
     }
-    let mut take = |step: &str| -> Vec<&RequestRecord> {
-        let mut out = vec![];
-        for (i, r) in rec.requests.iter().enumerate() {
-            if !used[i] && ctx.owner(&r.step) == step {
-                used[i] = true;
-                out.push(r);
-            }
-        }
-        out
-    };
     let generation = evidence.and_then(|e| e.generation.as_deref());
     for g in generation.unwrap_or(&[]) {
         order.push(StepRow {
             step: &g.step,
-            evidence: None,
-            requests: take(&g.step),
+            evidence: vec![],
+            requests: take(&mut used, &g.step),
         });
     }
     for r in &rec.requests {
         let step = ctx.owner(&r.step);
-        if ctx.is_generate(step) {
-            let requests = take(step);
+        if ctx.one_span(step) {
+            let requests = take(&mut used, step);
             if !requests.is_empty() {
                 order.push(StepRow {
                     step,
-                    evidence: None,
+                    evidence: vec![],
                     requests,
                 });
             }
@@ -646,7 +740,7 @@ pub fn project(
         if !used[i] {
             order.push(StepRow {
                 step: &r.step,
-                evidence: None,
+                evidence: vec![],
                 requests: vec![r],
             });
         }
@@ -654,11 +748,11 @@ pub fn project(
     for row in order {
         let step_id = row.step;
         let generate = ctx.is_generate(step_id);
-        let kind = if generate {
-            "generate".to_string()
-        } else {
-            ctx.step_kind(step_id)?
-        };
+        let kind = ctx.step_kind(step_id)?;
+        // A list `screen`: one request per item, whose id is the instance.
+        let per_item = ctx.is_screen(step_id)
+            && (row.evidence.iter().any(|s| !s.instance.is_empty())
+                || row.requests.iter().any(|r| !r.instance.is_empty()));
         let step_span = ids.span_id();
         let step_index = drafts.len();
         let mut step = Draft {
@@ -671,11 +765,15 @@ pub fn project(
             status: SpanStatus::Unset,
             b: SpanBuilder::new(redactor, input.value_bound),
         };
-        // A generate step's requests have no one result to state on its span.
-        let req = row.requests.first().copied().filter(|_| !generate);
+        // Several requests have no one result to state on their span.
+        let req = row
+            .requests
+            .first()
+            .copied()
+            .filter(|_| !generate && !per_item);
         step_attributes(
             &mut step.b,
-            row.evidence,
+            &row.evidence,
             req,
             &kind,
             &ctx,
@@ -714,6 +812,11 @@ pub fn project(
                 };
                 let line = drafts.len();
                 let genai = attempt_attributes(&mut d, att, r, retry_index, operation, input);
+                if per_item {
+                    // The attempt id holds the item id, which is never
+                    // exported (spec 081, 3.8.3).
+                    d.b.remove("rustev.attempt.id");
+                }
                 facts.attempts.push(AttemptFacts {
                     line,
                     step_kind: kind.clone(),
@@ -746,6 +849,13 @@ pub fn project(
         if let Some(g) = ctx.generation(step_id) {
             let at = s.end;
             generation_attributes(&mut s.b, g, at);
+        }
+        if ctx.is_screen(step_id) {
+            let at = s.end;
+            screening_attributes(&mut s.b, ctx.screening(step_id), at);
+        }
+        if let Some(c) = row.evidence.iter().find_map(|s| s.corroboration.as_ref()) {
+            corroboration_attributes(&mut s.b, c);
         }
     }
 
@@ -1042,7 +1152,7 @@ fn root_attributes(
 
 fn step_attributes(
     b: &mut SpanBuilder<'_>,
-    se: Option<&StepEvidence>,
+    rows: &[&StepEvidence],
     req: Option<&RequestRecord>,
     kind: &str,
     ctx: &Ctx<'_>,
@@ -1051,8 +1161,12 @@ fn step_attributes(
 ) {
     use FieldClass::*;
     b.put("rustev.step.id", PlanMetadata, step_id.into());
-    let instance = se.map(|s| &s.instance).or(req.map(|r| &r.instance));
-    if let Some(inst) = instance.filter(|i| !i.is_empty()) {
+    // A screened item's id is never exported (spec 081, 3.8.3).
+    let instance = rows
+        .first()
+        .map(|s| &s.instance)
+        .or(req.map(|r| &r.instance));
+    if let Some(inst) = instance.filter(|i| !i.is_empty() && !ctx.is_screen(step_id)) {
         b.put("rustev.step.instance", Id, strs(inst));
     }
     b.put("rustev.step.kind", Enum, kind.into());
@@ -1081,21 +1195,37 @@ fn step_attributes(
             | PlanStepDetail::Select(_) => {}
         }
     }
-    if let Some(s) = se {
-        match &s.status {
-            StepStatus::Skipped { .. } => b.put("rustev.step.status", Enum, "skipped".into()),
-            StepStatus::Resolved { kind, derivation } => {
-                b.put("rustev.step.status", Enum, "resolved".into());
-                b.put("rustev.step.value_kind", Enum, kind.as_str().into());
-                b.put("rustev.step.derivation", Enum, name_of(derivation).into());
+    // Of several rows, only what they all state.
+    let mut stated: Option<BTreeMap<&str, String>> = None;
+    for s in rows {
+        let row = match &s.status {
+            StepStatus::Skipped { .. } => {
+                BTreeMap::from([("rustev.step.status", "skipped".to_string())])
             }
+            StepStatus::Resolved { kind, derivation } => BTreeMap::from([
+                ("rustev.step.status", "resolved".to_string()),
+                ("rustev.step.value_kind", kind.clone()),
+                ("rustev.step.derivation", name_of(derivation)),
+            ]),
             StepStatus::Unresolved(u) => {
-                b.put("rustev.step.status", Enum, "unresolved".into());
                 let k = u.kind().name();
-                b.put("rustev.step.unresolved_reason", Enum, k.into());
                 facts.step_unresolved_reasons.push(k.into());
+                BTreeMap::from([
+                    ("rustev.step.status", "unresolved".to_string()),
+                    ("rustev.step.unresolved_reason", k.to_string()),
+                ])
             }
-        }
+        };
+        stated = Some(match stated {
+            None => row,
+            Some(mut all) => {
+                all.retain(|k, v| row.get(k) == Some(v));
+                all
+            }
+        });
+    }
+    for (field, value) in stated.unwrap_or_default() {
+        b.put(field, Enum, value.into());
     }
     if let Some(r) = req {
         match &r.result {
@@ -1224,6 +1354,78 @@ fn generation_attributes(b: &mut SpanBuilder<'_>, g: &GenerationEvidence, at: u6
                 ("kind", Enum, name_of(&n.kind).into()),
                 ("step", PlanMetadata, n.step.as_str().into()),
             ],
+        );
+    }
+}
+
+/// A `screen` step's evidence (spec 081, 3.2): counts by verdict, then one
+/// event per screened value. The text digest, item id and categories are
+/// never read here (I-1).
+fn screening_attributes<'a>(
+    b: &mut SpanBuilder<'_>,
+    entries: impl Iterator<Item = &'a ScreeningEvidence>,
+    at: u64,
+) {
+    use FieldClass::*;
+    let mut counts = BTreeMap::from([
+        ("pass", 0),
+        ("blocked", 0),
+        ("unavailable", 0),
+        ("empty", 0),
+    ]);
+    let mut entry = None;
+    for e in entries {
+        let verdict = verdict_name(&e.verdict);
+        *counts.entry(verdict).or_insert(0) += 1;
+        entry = Some(&e.entry);
+        b.event(
+            event::SCREENING_RESULT,
+            at,
+            vec![
+                ("field", PlanMetadata, e.field.as_str().into()),
+                ("verdict", Enum, verdict.into()),
+                ("consequence", Enum, name_of(&e.consequence).into()),
+            ],
+        );
+    }
+    // No evidence of this step, no counts: never zeros.
+    let Some(entry) = entry else {
+        return;
+    };
+    b.put(
+        "rustev.screening.entry",
+        PlanMetadata,
+        entry.as_str().into(),
+    );
+    for (verdict, n) in counts {
+        b.put(&format!("rustev.screening.count.{verdict}"), Number, num(n));
+    }
+}
+
+/// A `corroborate` step's evidence (spec 081, 3.7). The claim's and the
+/// reads' digests are never read here (I-1).
+fn corroboration_attributes(b: &mut SpanBuilder<'_>, c: &Corroboration) {
+    use FieldClass::*;
+    for (field, value) in [
+        ("rustev.corroboration.outcome", name_of(&c.outcome)),
+        (
+            "rustev.corroboration.grade_before",
+            name_of(&c.grade_before),
+        ),
+        ("rustev.corroboration.grade_after", name_of(&c.grade_after)),
+    ] {
+        b.put(field, Enum, value.into());
+    }
+    for (name, result) in [
+        ("supports", CheckResult::Supports),
+        ("contradicts", CheckResult::Contradicts),
+        ("no_evidence", CheckResult::NoEvidence),
+    ] {
+        let n = c.checks.iter().filter(|x| x.result == result).count();
+        b.put(
+            &format!("rustev.corroboration.count.{name}"),
+            Number,
+            num(n as u64),
         );
     }
 }
