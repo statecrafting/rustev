@@ -277,7 +277,7 @@ authoritative. Reconciled on 2026-10-16 (RUSTEV-004) and on 2026-12-23.
 
 - Type: release feature.
 - State: done. Spec `021` is implementation-complete and releases are
-  published, the latest `v0.9.0`; spec `031` owns the public API and the
+  published, the latest `v0.9.1`; spec `031` owns the public API and the
   release family. Every release stays the owner's act.
 - Task: define crate boundaries and publishability, version policy, registry
   contents, feature policy, dependency and license audit, reproducible package

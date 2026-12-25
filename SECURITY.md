@@ -24,4 +24,11 @@ request routing or responses is in scope here.
 
 ## Supported versions
 
-Nothing is released yet, so reports are judged against the current `main`.
+Reports are judged against the latest release and the current `main`. A fix
+ships in a new release.
+
+## Published advisories
+
+| Advisory | Severity | Affected | Fixed in |
+|---|---|---|---|
+| [GHSA-q4hc-7w8p-g6v9](https://github.com/statecrafting/rustev/security/advisories/GHSA-q4hc-7w8p-g6v9): text screening did not cover rank steps, acquired text, extraction vocabularies and map keys | Moderate (5.3) | 0.1.0 to 0.9.0 | 0.9.1 |
