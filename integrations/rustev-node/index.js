@@ -215,6 +215,24 @@ function aborts() {
   };
 }
 
+/** An asynchronous host callback (spec 063 3.4) whose Promise stays
+ * reachable until it settles. A host may drop its own Promise with no way
+ * left to settle it; the engine would then collect it with the native
+ * layer's settlement handler, which reads as a settlement, where 3.4.5 has
+ * the call end at its deadline and stay in `abandonedPending`. Holding the
+ * Promise given to the native layer, not the host's, covers every value the
+ * host can return, a thenable included. */
+function held(fn) {
+  const pending = new Set();
+  return (call) => {
+    const answer = fn(call);
+    pending.add(answer);
+    const release = () => pending.delete(answer);
+    answer.then(release, release);
+    return answer;
+  };
+}
+
 function backendSeam(b) {
   const calls = aborts();
   return {
@@ -270,7 +288,7 @@ function sourceSeam(s) {
     descriptor: bytes(s.descriptor),
     maxConcurrency: s.maxConcurrency,
     queueCapacity: s.queueCapacity,
-    acquire: async (call) => {
+    acquire: held(async (call) => {
       const signal = calls.start(call.attemptId);
       try {
         const answer = await s.acquire({
@@ -301,7 +319,7 @@ function sourceSeam(s) {
       } finally {
         calls.end(call.attemptId);
       }
-    },
+    }),
     abort: (attemptId) => calls.abort(attemptId),
   };
 }
@@ -312,14 +330,14 @@ function sourceSeam(s) {
  * `StoreFailure` under the plan's `on_store_failure`, never a hit. */
 function storeSeam(st) {
   const calls = aborts();
-  const method = (fn) => async (call) => {
+  const method = (fn) => held(async (call) => {
     const signal = calls.start(call.callId);
     try {
       return await fn(call, { remainingMs: call.remainingMs ?? undefined, signal });
     } finally {
       calls.end(call.callId);
     }
-  };
+  });
   const bytesOrNull = (b) => {
     if (b == null) return undefined;
     if (!(b instanceof Uint8Array)) throw new TypeError('get resolved bytes that are not a Uint8Array or null');
