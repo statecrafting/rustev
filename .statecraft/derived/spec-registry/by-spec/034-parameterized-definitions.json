@@ -108,7 +108,7 @@
       }
     ],
     "id": "034-parameterized-definitions",
-    "implementation": "complete",
+    "implementation": "in-progress",
     "obligations": [
       {
         "anchor": "3-16-compatibility",
@@ -170,7 +170,7 @@
       }
     ],
     "sectionDigests": {
-      "034-parameterized-definitions-variants-and-tenant-profiles-amends-002-and-006": "5e4026b85029e151ca77559adbd984a3e8c704451627e4201e14a28e6e368495",
+      "034-parameterized-definitions-variants-and-tenant-profiles-amends-002-and-006": "37cb94598e9e7a978a377191ebca348ffdff6bded7dda4c92ec9e0757f864ac3",
       "1-purpose": "1c3a052dbd44ba981a61697cb87182d71dd6bb7eaca6c4362a742ec4646e758c",
       "2-1-binding-principles-of-76": "2725fc5219e46e9bd5aff780d154d73d4013331b6e54de815042b3342c0fa7c6",
       "2-territory": "98e384c797512d8ba38bf9dd4e4261c2612256bbfd819d13c1279d5d184cc092",
@@ -182,6 +182,7 @@
       "3-14-cli-surface-amends-spec-006": "eac42a216a6070f3588e029aa4b62c57248e66154f8eb2741b933b43d217586c",
       "3-15-library-surface": "8d54f59633f1fff3f4166e2f5d2b7548e1f4263480ad8e5096e229182f968832",
       "3-16-compatibility": "7c2acc99198806ef12b57c5d35c3add92cba72bffd940046c889cd860ebd5c47",
+      "3-17-the-template-schema": "0329cbaea5dd7b4595a5358191f4420af8e38eef4b74b86ccb6640380ae67af6",
       "3-2-parameter-declarations": "d7feac1ceb9b32889366f4209cfe343861b95bf671e223f6a61770b03aad566c",
       "3-3-parameter-references": "0e7e7c7856fb97500e42c174a52c5abd92ded1d4c41583dea190d8af2799fa3c",
       "3-4-variants-and-optional-items": "f8cb5aa13d9e5e621d883f914e3c70cbc259c720b51cd17e8ea6c118e9af32cb",
@@ -190,12 +191,12 @@
       "3-7-overlay-resolution": "c6d49b52bcc7e8d91f53272e765e59c007df437149d9e2870921d82f0badcf0a",
       "3-8-instantiation": "f16577e35f5cca8be25f6dd54a05e9b1ded01b8ae0b612fdc7448e029b9e080c",
       "3-9-instantiation-refusals": "e21c4ee55e0556796c77f688100d0bd0fdb55b0b6b8c1f50af61349761b51602",
-      "3-behavior": "02a6524a4a04a820c68654edd2c5a8ca531981c602363002d53413d6afdfd504",
+      "3-behavior": "132a1541db3525eb36b8e903dca2730a8efc45abdab63b2ee42057218d16fc2f",
       "4-out-of-scope": "9313a789633ecb148640e5fa4fcacdb5816197f4dc3975c96f2807b76f7198d5",
       "5-observable-negative-cases": "989f9393d2ebb460fba9dfed121bce550c1e6267d51e7e9d68ae1e406c78995f",
       "acceptance": "c43b86e8b2312d28bbaff2c36e31a17f73e5c8d96d0c67716b9d4a21bfcfef5e",
       "decisions-at-approval": "62d87ad3999a43fc2673a960637bd611882e7240fd634eefd5c15450c2705789",
-      "implementation-record": "c7621314895b40d65e005563aaff39cf3543b23ca1f0b50d9b6fe45e88d88e0b",
+      "implementation-record": "b611d74d64852428cbf62640c90663b95d57ea7bb8bcba869fb6c73b82ec2d91",
       "verification": "3c96f0711f22565161f0105faa8b076ebfc56725cdf69376abb29af81d45f1dc"
     },
     "sectionHeadings": [
@@ -220,6 +221,7 @@
       "3.14 CLI surface (amends spec 006)",
       "3.15 Library surface",
       "3.16 Compatibility",
+      "3.17 The template schema",
       "4. Out of scope",
       "5. Observable negative cases",
       "Acceptance",
@@ -229,9 +231,9 @@
     ],
     "specPath": "specs/034-parameterized-definitions/spec.md",
     "status": "approved",
-    "summary": "An amendment of approved specs 002 and 006 (R-16), for #76 child B4. A definition may declare, as optional members this spec adds to the #76 track version `rustev.definition/2` (introduced by spec 032), typed, bounded parameters with lock levels (`fixed`, `bounded`, `free`), reference them from a closed set of literal positions, declare named variants and scope inputs, steps, handlers, rules and adjustments to them. A versioned profile document (`rustev.profile/1`) binds parameter values, may extend one other profile, and names its definition by a version range. Instantiation, a pure phase before compilation, resolves the range against the supplied definitions, resolves the overlay chain, checks every lock and bound, substitutes values and prunes the variant, yielding a definition without parameterization that the compiler compiles into a `rustev.plan/3` (the #76 track version, introduced by spec 032, to which this spec adds the optional member `instantiation`) whose `PlanId` binds the template, the variant, the profile chain and every resolved value. Adds `rustev plan diff` (`rustev.plan-diff/1`) and `rustev profile check`. A `rustev.definition/1` compiled without a profile still yields a byte-identical `rustev.plan/2` and `PlanId`. Approved (A-31); implementation is complete (see the implementation record).\n",
+    "summary": "An amendment of approved specs 002 and 006 (R-16), for #76 child B4. A definition may declare, as optional members this spec adds to the #76 track version `rustev.definition/2` (introduced by spec 032), typed, bounded parameters with lock levels (`fixed`, `bounded`, `free`), reference them from a closed set of literal positions, declare named variants and scope inputs, steps, handlers, rules and adjustments to them. A versioned profile document (`rustev.profile/1`) binds parameter values, may extend one other profile, and names its definition by a version range. Instantiation, a pure phase before compilation, resolves the range against the supplied definitions, resolves the overlay chain, checks every lock and bound, substitutes values and prunes the variant, yielding a definition without parameterization that the compiler compiles into a `rustev.plan/3` (the #76 track version, introduced by spec 032, to which this spec adds the optional member `instantiation`) whose `PlanId` binds the template, the variant, the profile chain and every resolved value. Adds `rustev plan diff` (`rustev.plan-diff/1`) and `rustev profile check`. A `rustev.definition/1` compiled without a profile still yields a byte-identical `rustev.plan/2` and `PlanId`. Approved (A-31). Amended 2026-12-25 with a published schema of the template (3.17), so implementation is in progress again (see the implementation record).\n",
     "title": "Parameterized definitions, variants and tenant profiles (amends 002 and 006)"
   },
-  "shardHash": "1aba8424a419c21943b450bdf0d6ed1aff2aef5795b7d5f9e59a5d8fec019833",
+  "shardHash": "3c677daf4e763970d52866cf6acefd1e7bb33a20a219f2c10cfe147a6755992d",
   "specVersion": "1.11.0"
 }
