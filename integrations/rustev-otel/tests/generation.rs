@@ -613,31 +613,6 @@ fn screened_output_case() -> Case {
     case
 }
 
-/// The core's ranking definition with a backend that never answers.
-fn rank_case() -> Case {
-    let mut descriptor = generate_case().descriptor;
-    descriptor.operations = serde_json::from_value(serde_json::json!([{
-        "operation": "rank", "max_options": 32, "output": "ranking"
-    }]))
-    .unwrap();
-    descriptor.ranking = serde_json::from_value(serde_json::json!({
-        "modes": ["listwise"], "max_candidates": 32,
-        "listwise_scores": "optional", "listwise_partial": "possible"
-    }))
-    .unwrap();
-    let golden = "../../crates/rustev-core/tests/golden/ranking.listwise.plan.json";
-    let definition = Plan::parse(&std::fs::read(here(golden)).unwrap())
-        .unwrap()
-        .definition;
-    let compiled = rustev_core::compile(&definition, std::slice::from_ref(&descriptor), &[]);
-    Case {
-        plan: compiled.unwrap().plan,
-        descriptor,
-        snapshot: generate_case().snapshot,
-        answer: Err((AdapterFailure::Permanent, "scripted".into())),
-    }
-}
-
 fn runtime(
     case: &Case,
     sink: Arc<dyn EvidenceSink>,
@@ -797,34 +772,39 @@ async fn a_generate_step_without_requests_takes_its_span_id_from_the_source() {
     assert_eq!(ids[0], ids[1]);
 }
 
-/// Section 5, rows 2 and 3 (R-1).
+/// Section 5, rows 2 and 3 (R-1), with the conformance suite's decision of a
+/// plan that holds a `widen` step.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_step_kind_without_rows_is_one_counted_loss() {
-    let case = rank_case();
-    let alone = Primary::new(ALL);
-    decide(&case, alone.clone()).await.unwrap();
-
-    let (otel, ex) = telemetry(&case.plan);
-    let primary = Primary::new(ALL);
-    decide(&case, tee(primary.clone(), otel.clone(), false))
-        .await
-        .unwrap();
-    settle(&otel).await;
-    assert_eq!(*alone.got.lock().unwrap(), *primary.got.lock().unwrap());
-    let lost = otel.stats().decisions_lost;
-    assert_eq!(
-        lost.into_iter().collect::<Vec<_>>(),
-        [(loss::PROJECTION_UNKNOWN, 1)]
-    );
-    assert!(ex.0.lock().unwrap().is_empty(), "never a guessed span");
-
-    let (otel, _) = telemetry(&case.plan);
-    let r = decide(&case, tee(Primary::new(ALL), otel.clone(), true)).await;
-    assert!(matches!(r, Err(DecideError::EvidenceNotDelivered { .. })));
-    assert_eq!(
-        otel.stats().decisions_lost.get(loss::PROJECTION_UNKNOWN),
-        Some(&1)
-    );
+    let suite = "../../tools/rustev-conformance";
+    let read = |path: &str| {
+        let bytes = std::fs::read(here(&format!("{suite}/{path}"))).unwrap();
+        bytes.trim_ascii_end().to_vec()
+    };
+    let plan = Plan::parse(&read("fixtures/acquire/acquire-widen.plan.json")).unwrap();
+    let rec = RunRecord::parse(&read(
+        "expected/runtime/runtime.acquire-widen/widen.record.json",
+    ))
+    .unwrap();
+    for required in [false, true] {
+        let (otel, ex) = telemetry(&plan);
+        let primary = Primary::new(ALL);
+        let delivered = tee(primary.clone(), otel.clone(), required)
+            .deliver(&rec)
+            .await;
+        settle(&otel).await;
+        assert_eq!(delivered.is_err(), required);
+        assert_eq!(
+            *primary.got.lock().unwrap(),
+            [rec.record_canonical().unwrap()]
+        );
+        let lost = otel.stats().decisions_lost;
+        assert_eq!(
+            lost.into_iter().collect::<Vec<_>>(),
+            [(loss::PROJECTION_UNKNOWN, 1)]
+        );
+        assert!(ex.0.lock().unwrap().is_empty(), "never a guessed span");
+    }
 }
 
 /// Section 5, row 4: the primary's own refusal is kept.

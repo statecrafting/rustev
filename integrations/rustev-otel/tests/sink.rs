@@ -716,6 +716,18 @@ async fn sampling_modes_and_triggers_with_metrics_for_sampled_out_decisions() {
         class: FailureClass::Overloaded,
         to: 1,
     });
+    // A backfilled selection (spec 081, 3.6), under the same trigger.
+    let mut backfill = rec.clone();
+    if let CoreEvidence::Recorded(e) = &mut backfill.core {
+        e.schema = rustev_contract::schema::EVIDENCE_V2.into();
+        e.steps[4].selection = serde_json::from_value(serde_json::json!({
+            "k": 1, "shortfall": 0, "model": {"ranked": {"entries": 0, "partial": true}},
+            "backfill": {"used": {"taken": 1, "skipped_selected": 0, "skipped_outside_pool": 0}},
+            "entries": [{"position": 1, "id": "a", "origin": "backfill", "source_position": 1,
+                "derivation": "exact-derived", "lineage": {"inputs": [], "steps": []}}]
+        }))
+        .unwrap();
+    }
     if let CoreEvidence::Recorded(e) = &mut step_unresolved.core {
         e.steps[4].status =
             rustev_contract::evidence::StepStatus::Unresolved(Unresolved::BackendUnavailable {
@@ -728,6 +740,7 @@ async fn sampling_modes_and_triggers_with_metrics_for_sampled_out_decisions() {
         (AlwaysSampleOn::Refusal, escalate),
         (AlwaysSampleOn::Refusal, refused),
         (AlwaysSampleOn::Fallback, fallback),
+        (AlwaysSampleOn::Fallback, backfill),
         (AlwaysSampleOn::Cancelled, cancelled),
     ] {
         let (_, _, st, n) = run(never(&[trigger]), r.clone(), None).await;
