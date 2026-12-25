@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rendered by Statecraft from profile github-actions-rust revision 44.
+# Rendered by Statecraft from profile github-actions-rust revision 49.
 # The AI review: subject, invocation, classification and the evidence record.
 #
 # Contributor content is data. The diff and the context reach the reviewer on
@@ -444,6 +444,15 @@ while IFS=$'\t' read -r prefix _; do
 done < "$TMPD/exclude-prefixes"
 set +f
 range=(--no-renames "${BASE_SHA}...${HEAD_SHA}")
+# Revision 49: git reads attributes at the base. The candidate's own could mark
+# a source file binary, and the reviewer would be shown no line of it.
+# Git before 2.41 ignores the variable without a word, so it is refused.
+if ! git version | awk '{ split($3, v, "."); new = v[1] + 0 > 2 || (v[1] + 0 == 2 && v[2] + 0 >= 41) } END { exit (new) ? 0 : 1 }'; then
+  echo "::error::ai-review: $(git version) cannot read attributes at the base; git 2.41 or newer is needed" >&2
+  note "AI review BLOCKS: git 2.41 or newer is needed to read attributes at the base"
+  exit 2
+fi
+export GIT_ATTR_SOURCE="$BASE_SHA"
 git diff "${range[@]}" "${pathspec[@]}" > "$TMPD/pr-diff.txt"
 git diff --name-only "${range[@]}" "${pathspec[@]}" | sort -u > "$TMPD/changed-paths"
 git diff --numstat -z "${range[@]}" "${pathspec[@]}" > "$TMPD/numstat"
@@ -827,8 +836,16 @@ while [ "$g" -le "$calls" ]; do
 done
 context_json="$(context_base | context_budget | jq -c --slurpfile calls "$TMPD/call-tokens" '. + {calls: $calls}')"
 
-npm install -g "@anthropic-ai/claude-code@${CLAUDE_CLI_VERSION}" > "$TMPD/npm.log" 2>&1 \
-  || refuse "the reviewer CLI ${CLAUDE_CLI_VERSION} could not be installed"
+# Revision 49: into a folder of this run's own. A runner that outlives the job
+# keeps its global folder, so an install cancelled halfway broke every later
+# one, and the reviewer found there could be anyone's.
+reviewer_cli="$(mktemp -d "$TMPD/reviewer-cli.XXXXXX")"
+if ! npm install -g --prefix "$reviewer_cli" "@anthropic-ai/claude-code@${CLAUDE_CLI_VERSION}" > "$TMPD/npm.log" 2>&1; then
+  echo "the end of npm's log:" >&2
+  tail -n 20 "$TMPD/npm.log" | sed 's/^/npm: /' >&2
+  refuse "the reviewer CLI ${CLAUDE_CLI_VERSION} could not be installed"
+fi
+[ -x "$reviewer_cli/bin/claude" ] || refuse "npm installed no reviewer CLI ${CLAUDE_CLI_VERSION}"
 
 
 
@@ -849,7 +866,7 @@ while [ "$g" -le "$calls" ]; do
     rc=0
     stalled=false
     # exec makes the PID we supervise the reviewer itself.
-    ( cd "$review_cwd" && HOME="$review_home" exec claude -p "$PROMPT" --output-format stream-json --verbose --include-partial-messages ) \
+    ( cd "$review_cwd" && HOME="$review_home" exec "$reviewer_cli/bin/claude" -p "$PROMPT" --output-format stream-json --verbose --include-partial-messages ) \
       < "$TMPD/review-input.txt" > "$events" 2> "$TMPD/review.err" &
     reviewer_pid=$!
     last_size=0
@@ -891,8 +908,8 @@ while [ "$g" -le "$calls" ]; do
     REFUSAL_RE="${REFUSAL_RE}|oauth[^a-z]*(token)?[^a-z]*(invalid|expired|revoked|missing)"
     REFUSAL_RE="${REFUSAL_RE}|(invalid|expired|revoked|missing)[^a-z]*oauth[^a-z]*(token)?"
     REFUSAL_RE="${REFUSAL_RE}|credit balance is too low|payment required|insufficient credit"
-    TRANSIENT_RE="api error:[[:space:]]*(429|500|502|503|504|529)"
-    TRANSIENT_RE="${TRANSIENT_RE}|[\"']type[\"'][[:space:]]*:[[:space:]]*[\"'](overloaded_error|rate_limit_error|api_error)[\"']"
+    TRANSIENT_RE="api error:[[:space:]]*(500|502|503|504|529)"
+    TRANSIENT_RE="${TRANSIENT_RE}|[\"']type[\"'][[:space:]]*:[[:space:]]*[\"'](overloaded_error|api_error)[\"']"
     NET_ERRNO_RE="(ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ECONNREFUSED)"
     NET_CONTEXT_RE="fetch failed|socket hang up|request to|api\.anthropic\.com"
     # A refusal outranks a transient signal. Revision 36 (spec 113): each
@@ -902,6 +919,22 @@ while [ "$g" -le "$calls" ]; do
     net="$(grep -iE "$NET_ERRNO_RE" <<< "$err" || true)"
     if grep -qiE "$REFUSAL_RE" <<< "$err"; then
       refuse "the provider refused the review (exit ${rc})" 2
+    fi
+    # Revision 49: a spent account limit blocks and is never a skip. It
+    # outlasts a re-run, and as a skip it would leave every pull request
+    # unread until the limit resets.
+    limit="$(jq -Rrs '[split("\n")[] | fromjson? | objects] as $e
+      | ([$e[] | select(.type == "rate_limit_event") | .rate_limit_info | objects
+          | select(.status == "rejected")] | last) as $l
+      | if $l != null or any($e[]; .api_error_status? == 429 or .error? == "rate_limit")
+        then ($l.resetsAt? | if type == "number" then floor | todate else "at a time it did not state" end)
+        else empty end' "$events" 2> /dev/null || true)"
+    LIMIT_RE="api error:[[:space:]]*429|[\"']type[\"'][[:space:]]*:[[:space:]]*[\"']rate_limit_error[\"']|hit your [a-z ]*limit"
+    if [ -z "$limit" ] && grep -qiE "$LIMIT_RE" <<< "$err"; then
+      limit="at a time it did not state"
+    fi
+    if [ -n "$limit" ]; then
+      refuse "the reviewer's account limit is reached, resets ${limit}; not a review" 2
     fi
     if grep -qiE "$TRANSIENT_RE" <<< "$err" \
       || grep -qiE "$NET_CONTEXT_RE" <<< "$net"; then
