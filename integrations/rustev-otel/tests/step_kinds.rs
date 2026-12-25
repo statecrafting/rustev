@@ -8,13 +8,13 @@ use std::sync::Arc;
 
 use common::host::*;
 use common::*;
-use rustev_contract::definition::{Definition, Determinism, Operation};
+use rustev_contract::definition::{Definition, Determinism, Operation, StepBody};
 use rustev_contract::descriptor::{
     BackendDescriptor, InputExcess, InputLimit, OperationSupport, OutputKind, ScreenProfile,
     ScreenScope,
 };
 use rustev_contract::evidence::EvidenceRecord;
-use rustev_contract::output::{RawOutput, ScreenUnits};
+use rustev_contract::output::{RankingScores, RawOutput, ScreenUnits};
 use rustev_contract::plan::Plan;
 use rustev_contract::redaction::{Action, RedactionPolicy};
 use rustev_contract::run::{
@@ -208,6 +208,21 @@ async fn screened(request: &str, sink: Arc<dyn EvidenceSink>) -> Decided {
             {"id": "b", "description": format!("FAIL {CANARY}")},
         ])),
     ]});
+    decide(
+        Arc::new(Screener(screener())),
+        screening_plan(),
+        snapshot,
+        sink,
+    )
+    .await
+}
+
+async fn decide(
+    backend: Arc<dyn DecisionBackend>,
+    plan: Compiled,
+    snapshot: Value,
+    sink: Arc<dyn EvidenceSink>,
+) -> Decided {
     let rt = Runtime::builder(
         Arc::new(ManualClock::new()),
         sink,
@@ -218,10 +233,10 @@ async fn screened(request: &str, sink: Arc<dyn EvidenceSink>) -> Decided {
             sink: SinkPolicy::FailDecision { timeout_ms: 10_000 },
         },
     )
-    .backend(Arc::new(Screener(screener())), 1)
+    .backend(backend, 1)
     .build()
     .unwrap();
-    let prepared = rt.prepare(screening_plan()).unwrap();
+    let prepared = rt.prepare(plan).unwrap();
     rt.decide(
         &prepared,
         DecisionRequest {
@@ -807,6 +822,272 @@ fn an_extract_step_without_evidence_keeps_its_attempt() {
     }
 }
 
+// `rank` and `select` (3.6).
+
+/// Answers each request with `answer` of its projection.
+struct Ranker(BackendDescriptor, fn(&Value) -> Option<RawOutput>);
+
+impl DecisionBackend for Ranker {
+    fn descriptor(&self) -> &BackendDescriptor {
+        &self.0
+    }
+    fn cost_model(&self) -> CostModel {
+        CostModel::Bounded
+    }
+    fn cost_bound(&self, _: &[u8]) -> CostBound {
+        CostBound::Bounded { max_units: 1 }
+    }
+    fn infer<'a>(&'a self, call: AttemptCall<'a>) -> BoxFuture<'a, AttemptReport> {
+        let answer = (self.1)(&serde_json::from_slice(call.projection).unwrap());
+        Box::pin(async move {
+            AttemptReport {
+                result: answer.ok_or((AdapterFailure::Permanent, format!("{CANARY}-failure"))),
+                charge: Charge::Observed { units: 1 },
+                cancel: CancelAck::NotRequested,
+                remote: RemoteEnd::Finished,
+            }
+        })
+    }
+}
+
+fn ranker() -> BackendDescriptor {
+    let mut d = screener();
+    d.backend_id = "ranker".into();
+    d.ranking = serde_json::from_value(json!({
+        "modes": ["listwise", "pointwise", "pairwise"], "max_candidates": 32,
+        "listwise_scores": "optional", "listwise_partial": "possible"
+    }))
+    .unwrap();
+    d
+}
+
+/// The core's ranking definition in `mode`: a filter, the model ranking of
+/// its pool, and a selection of 3 with a backfill.
+fn ranking_plan(mode: Value) -> Compiled {
+    let path = format!("{CORE}/ranking.listwise.plan.json");
+    let mut d = Plan::parse(&read(&path)).unwrap().definition;
+    let StepBody::Rank(r) = &mut d.steps[1].body else {
+        panic!("a rank step");
+    };
+    r.mode = serde_json::from_value(mode).unwrap();
+    compile(&d, &[ranker()], &[]).unwrap()
+}
+
+/// Candidate ids that no other exported value holds.
+const IDS: [&str; 3] = ["zqc-a", "zqc-b", "zqc-c"];
+
+async fn ranked(
+    mode: Value,
+    ids: &[&str],
+    answer: fn(&Value) -> Option<RawOutput>,
+    sink: Arc<dyn EvidenceSink>,
+) -> (RunRecord, Plan) {
+    let items: Vec<Value> = ids.iter().map(|id| json!({"id": id})).collect();
+    let snapshot = json!({"schema": "rustev.snapshot/1", "entries": [
+        {"field": "items", "value": items, "provenance": "system-of-record",
+            "as_of_ms": 1_790_164_800_000_i64, "source": "synthetic"}
+    ]});
+    let plan = ranking_plan(mode);
+    let backend = Arc::new(Ranker(ranker(), answer));
+    let d = decide(backend, plan.clone(), snapshot, sink).await;
+    ((*d.record).clone(), plan.plan)
+}
+
+/// The backend ranks only the second candidate.
+fn second_only(_: &Value) -> Option<RawOutput> {
+    Some(RawOutput::Ranking {
+        ids: vec![IDS[1].into()],
+        scores: RankingScores::None,
+    })
+}
+
+fn listwise() -> Value {
+    json!({"listwise": {"scores": "optional"}})
+}
+
+/// `rustev.<prefix>.<key>` for each of `keys`, `-` where absent.
+fn stated(l: &TraceLine, prefix: &str, keys: &[&str]) -> Vec<String> {
+    keys.iter()
+        .map(|k| match attr(l, &format!("rustev.{prefix}.{k}")) {
+            None => "-".into(),
+            Some(TraceValue::Str(s)) => s.clone(),
+            Some(TraceValue::Int(n)) => n.to_string(),
+            Some(TraceValue::Bool(b)) => b.to_string(),
+            Some(other) => panic!("{k}: {other:?}"),
+        })
+        .collect()
+}
+
+const RANKING: &[&str] = &[
+    "mode",
+    "count.pool",
+    "count.ranked",
+    "count.unranked",
+    "count.dropped",
+    "partial",
+    "score_disagreements",
+    "comparisons",
+    "inconsistent_pairs",
+    "cyclic_triples",
+];
+const SELECTION: &[&str] = &[
+    "k",
+    "shortfall",
+    "count.model",
+    "count.backfill",
+    "model",
+    "backfill",
+];
+
+/// Section 5, row 8, 3.1.2, and I-1 for every mode.
+#[tokio::test]
+async fn a_rank_step_states_its_mode_and_counts_in_one_span() {
+    let pairwise = |s: &str| json!({"pairwise": {"schedule": s, "max_comparisons": 64}});
+    let scores = |p: &Value| {
+        let id = p["candidates"][0].as_str().unwrap();
+        Some(RawOutput::Scores([(id.to_string(), 0.123454321)].into()))
+    };
+    let first = |_: &Value| Some(RawOutput::Label("first".into()));
+    type Answer = fn(&Value) -> Option<RawOutput>;
+    let cases: [(Value, Answer, usize, [&str; 10]); 4] = [
+        (
+            listwise(),
+            second_only,
+            1,
+            ["listwise", "3", "1", "2", "0", "true", "0", "-", "-", "-"],
+        ),
+        (
+            json!("pointwise"),
+            scores,
+            3,
+            ["pointwise", "3", "3", "0", "0", "false", "0", "-", "-", "-"],
+        ),
+        (
+            pairwise("round_robin@1"),
+            first,
+            3,
+            ["pairwise", "3", "3", "0", "0", "false", "0", "3", "0", "0"],
+        ),
+        (
+            pairwise("merge_sort@1"),
+            first,
+            3,
+            ["pairwise", "3", "3", "0", "0", "false", "0", "3", "0", "-"],
+        ),
+    ];
+    for (mode, answer, requests, want) in cases {
+        let (rec, plan) = ranked(mode.clone(), &IDS, answer, Primary::new(ALL)).await;
+        assert_eq!(rec.requests.len(), requests, "{mode}");
+        for plan in [Some(&plan), None] {
+            let p = plain(&rec, plan);
+            let l = step(&p, "ranked");
+            assert_eq!(attr(l, "rustev.step.kind"), Some(&s("rank")));
+            assert_eq!(stated(l, "ranking", RANKING), want, "{mode}");
+            // One request is the step's; of several, none is.
+            assert_eq!(attr(l, "rustev.step.result").is_some(), requests == 1);
+            let a = attempts(&p, l);
+            assert_eq!(a.len(), requests);
+            assert!(p.facts.attempts.iter().all(|a| a.step_kind == "rank"));
+            for a in a {
+                let id = attr(a, "rustev.attempt.id");
+                assert_eq!(id.is_none(), mode == json!("pointwise"), "{mode}");
+            }
+            let chosen = step(&p, "chosen");
+            assert_eq!(attr(chosen, "rustev.step.kind"), Some(&s("select")));
+
+            let everything = show(&rec, plan, everything());
+            for p in [p, everything] {
+                let out = format!("{}{:?}", text(&p.lines), p.facts);
+                assert!(!out.contains("zqc-"), "{mode}: {out}");
+                assert!(!out.contains("123454321"), "{mode}: {out}");
+            }
+        }
+    }
+}
+
+/// Section 5, row 9, and each source of a selection.
+#[tokio::test]
+async fn a_select_step_states_its_origins_and_shortfall() {
+    for (ids, answer, want) in [
+        (
+            &IDS[..],
+            second_only as fn(&Value) -> Option<RawOutput>,
+            ["3", "0", "1", "2", "ranked", "used"],
+        ),
+        (
+            &IDS[..2],
+            second_only,
+            ["3", "1", "1", "1", "ranked", "used"],
+        ),
+        (&IDS[..], |_| None, ["3", "0", "0", "3", "failed", "used"]),
+        (
+            &IDS[..],
+            |_| {
+                Some(RawOutput::Ranking {
+                    ids: IDS.map(String::from).into(),
+                    scores: RankingScores::None,
+                })
+            },
+            ["3", "0", "3", "0", "ranked", "not_needed"],
+        ),
+    ] {
+        let (rec, plan) = ranked(listwise(), ids, answer, Primary::new(ALL)).await;
+        let p = plain(&rec, Some(&plan));
+        let l = step(&p, "chosen");
+        assert_eq!(stated(l, "selection", SELECTION), want);
+        let out = format!("{}{:?}", text(&p.lines), p.facts);
+        assert!(!out.contains("zqc-") && !out.contains(CANARY), "{out}");
+        // A failed ranking has no counts rather than zeros.
+        if want[4] == "failed" {
+            let l = step(&p, "ranked");
+            assert_eq!(attr(l, "rustev.step.status"), Some(&s("unresolved")));
+            assert_eq!(attr(l, "rustev.step.result"), Some(&s("failed")));
+            assert_eq!(stated(l, "ranking", RANKING), ["-"; 10]);
+        }
+    }
+}
+
+/// 3.6: one `backfill` a decision, however many entries it took.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_backfilled_decision_adds_one_to_the_fallbacks_counter() {
+    let all = |_: &Value| {
+        Some(RawOutput::Ranking {
+            ids: IDS.map(String::from).into(),
+            scores: RankingScores::None,
+        })
+    };
+    for (answer, want) in [
+        (second_only as fn(&Value) -> Option<RawOutput>, 1),
+        (all, 0),
+    ] {
+        let (otel, ex) = telemetry(&ranking_plan(listwise()).plan);
+        let sink = tee(Primary::new(ALL), otel.clone(), true);
+        ranked(listwise(), &IDS, answer, sink).await;
+        settle(&otel).await;
+        assert!(otel.stats().decisions_lost.is_empty());
+        assert_eq!(ex.0.lock().unwrap().len(), 1);
+        let m = otel.metrics();
+        assert_eq!(m.counter_total(name::FALLBACKS), want);
+        assert_eq!(format!("{m:?}").contains("\"backfill\""), want == 1);
+    }
+}
+
+/// 3.1.4: the requests of a decision without evidence keep one span.
+#[tokio::test]
+async fn a_rank_step_without_evidence_keeps_its_attempts() {
+    let first = |_: &Value| Some(RawOutput::Label("first".into()));
+    let mode = json!({"pairwise": {"schedule": "round_robin@1", "max_comparisons": 64}});
+    let (mut rec, plan) = ranked(mode, &IDS, first, Primary::new(ALL)).await;
+    rec.termination = Termination::Cancelled;
+    rec.core = CoreEvidence::NotProduced;
+    let p = plain(&rec, Some(&plan));
+    let l = step(&p, "ranked");
+    assert_eq!(attr(l, "rustev.step.kind"), Some(&s("rank")));
+    assert_eq!(attempts(&p, l).len(), 3);
+    assert!(attr(l, "rustev.step.instance").is_none());
+    assert_eq!(stated(l, "ranking", RANKING), ["-"; 10]);
+}
+
 /// 3.10.
 #[tokio::test]
 async fn the_step_kinds_reproduce_their_golden_span_trees() {
@@ -816,6 +1097,12 @@ async fn the_step_kinds_reproduce_their_golden_span_trees() {
     for (name, rec, plan, names) in [
         ("screening", screening, screening_plan, first),
         ("corroboration", corroboration, lodging_plan(), first),
+        (
+            "ranking",
+            run_of(&format!("{CORE}/ranking.listwise.evidence.json")),
+            Plan::parse(&read(&format!("{CORE}/ranking.listwise.plan.json"))).unwrap(),
+            RANKING_081,
+        ),
         (
             "extraction",
             extracted("partial"),

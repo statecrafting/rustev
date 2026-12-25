@@ -35,7 +35,9 @@ use crate::config::{
 use crate::context::{ContextTable, JoinBuffer, Joined, TraceParent, parse_traceparent};
 use crate::ids::{IdSource, RandomIds, hex};
 use crate::metrics::{AttrSet, Instruments, MetricsSnapshot, name};
-use crate::project::{Anchor, AnchorKind, Facts, Projected, ProjectionInput, RootIds, project};
+use crate::project::{
+    Anchor, AnchorKind, Facts, Projected, ProjectionInput, RootIds, backfilled, project,
+};
 
 /// The loss reasons of 3.8.4.
 pub mod loss {
@@ -740,10 +742,11 @@ impl OtelSink {
             st.attributes_cut += projected.attributes_cut;
             st.events_cut += projected.events_cut;
         }
-        self.update_metrics(&projected.facts);
+        let backfilled = backfilled(record);
+        self.update_metrics(&projected.facts, backfilled);
 
         // Sampling (3.9.4).
-        let sampled = self.sampled(&root, parent.as_ref(), &projected.facts);
+        let sampled = self.sampled(&root, parent.as_ref(), &projected.facts, backfilled);
         if !sampled {
             lock(&s.stats).sampled_out += 1;
             return Ok(format!("otel:sampled_out:{digest}"));
@@ -815,7 +818,13 @@ impl OtelSink {
         }
     }
 
-    fn sampled(&self, root: &RootIds, parent: Option<&TraceParent>, facts: &Facts) -> bool {
+    fn sampled(
+        &self,
+        root: &RootIds,
+        parent: Option<&TraceParent>,
+        facts: &Facts,
+        backfilled: bool,
+    ) -> bool {
         let sampling = &self.shared.config.sampling;
         let base = match (parent, sampling.parent) {
             (Some(p), ParentSampling::Honor) => p.sampled,
@@ -834,12 +843,12 @@ impl OtelSink {
             }
             // 028 3.9.4: `escalate`, and spec 033's `refused`.
             AlwaysSampleOn::Refusal => matches!(facts.outcome.as_str(), "escalate" | "refused"),
-            AlwaysSampleOn::Fallback => facts.fallbacks > 0,
+            AlwaysSampleOn::Fallback => facts.fallbacks > 0 || backfilled,
             AlwaysSampleOn::Cancelled => facts.termination == "cancelled",
         })
     }
 
-    fn update_metrics(&self, f: &Facts) {
+    fn update_metrics(&self, f: &Facts, backfilled: bool) {
         let s = &self.shared;
         let p = s.redactor.policy();
         let mut m = lock(&s.metrics);
@@ -956,19 +965,19 @@ impl OtelSink {
                 1,
             );
         }
-        if f.fallbacks > 0 {
-            m.add(
-                name::FALLBACKS,
-                AttrSet::new(p)
-                    .with(
-                        "kind",
-                        "rustev.fallbacks.kind",
-                        FieldClass::Enum,
-                        "runtime_fallback",
-                    )
-                    .done(),
-                f.fallbacks,
-            );
+        for (kind, n) in [
+            ("runtime_fallback", f.fallbacks),
+            ("backfill", u64::from(backfilled)),
+        ] {
+            if n > 0 {
+                m.add(
+                    name::FALLBACKS,
+                    AttrSet::new(p)
+                        .with("kind", "rustev.fallbacks.kind", FieldClass::Enum, kind)
+                        .done(),
+                    n,
+                );
+            }
         }
         record(
             &mut m,

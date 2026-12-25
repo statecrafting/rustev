@@ -26,6 +26,10 @@ use rustev_contract::generation_result::{
 };
 use rustev_contract::judgment::{OutValue, Outcome, Unresolved};
 use rustev_contract::plan::{Plan, PlanStepDetail};
+use rustev_contract::ranking::RankMode;
+use rustev_contract::ranking_result::{
+    CycleCount, RankingEvidence, Selection, SelectionBackfill, SelectionModel, SelectionOrigin,
+};
 use rustev_contract::redaction::{Applied, FieldClass, Redactor, lineage_class, truncate_value};
 use rustev_contract::remote::{Disclosure, ExchangeRecord, MemberOutcome};
 use rustev_contract::run::{
@@ -361,11 +365,14 @@ impl<'a> Ctx<'a> {
         let Some(plan) = self.plan else {
             // Only the record's own evidence can name the kind (spec 081,
             // 3.1.5).
-            let corroborates = self
-                .evidence
-                .is_some_and(|e| rows(e, step).any(|s| s.corroboration.is_some()));
-            let kind = if corroborates {
+            let has =
+                |f: fn(&StepEvidence) -> bool| self.evidence.is_some_and(|e| rows(e, step).any(f));
+            let kind = if has(|s| s.corroboration.is_some()) {
                 "corroborate"
+            } else if has(|s| s.ranking.is_some()) {
+                "rank"
+            } else if has(|s| s.selection.is_some()) {
+                "select"
             } else if self.extraction(step).is_some() {
                 "extract"
             } else if self.acceptance(step).is_some() {
@@ -417,9 +424,18 @@ impl<'a> Ctx<'a> {
             .filter(move |e| e.step == step)
     }
 
+    /// Whether `step` is a model ranking: the registered plan or the
+    /// record's own evidence says so.
+    fn is_rank(&self, step: &str) -> bool {
+        matches!(self.step_body(step), Some(StepBody::Rank(_)))
+            || self
+                .evidence
+                .is_some_and(|e| rows(e, step).any(|s| s.ranking.is_some()))
+    }
+
     /// Whether one span holds every request of `step`.
     fn one_span(&self, step: &str) -> bool {
-        self.is_generate(step) || self.is_screen(step)
+        self.is_generate(step) || self.is_screen(step) || self.is_rank(step)
     }
 
     /// The step a request belongs to: the generate step whose text it
@@ -471,6 +487,7 @@ impl<'a> Ctx<'a> {
             StepBody::Semantic(s) => Some(operation_name(s.operation)),
             StepBody::Generate(_) => Some(operation_name(Operation::Generate)),
             StepBody::Extract(_) => Some(operation_name(Operation::Extract)),
+            StepBody::Rank(_) => Some(operation_name(Operation::Rank)),
             _ => None,
         }
     }
@@ -523,6 +540,25 @@ fn is_screen_items(plan: &Plan, step: &str) -> bool {
             .any(|s| s.id == step && matches!(s.detail, PlanStepDetail::Exact { .. }))
 }
 
+/// What a request of a model ranking presents, by the planner's instance
+/// name (spec 039, 3.5): `perm/<order>`, `cand/<candidate id>` or
+/// `pair/<comparison>/<order>`.
+fn rank_request(r: &RequestRecord) -> Option<&str> {
+    r.instance.first()?.split('/').next()
+}
+
+/// Whether a selection of this decision took an entry from its backfill.
+pub(crate) fn backfilled(rec: &RunRecord) -> bool {
+    let CoreEvidence::Recorded(ev) = &rec.core else {
+        return false;
+    };
+    ev.steps
+        .iter()
+        .filter_map(|s| s.selection.as_ref())
+        .flat_map(|s| &s.entries)
+        .any(|e| e.origin == SelectionOrigin::Backfill)
+}
+
 fn verdict_name(v: &ScreenVerdict) -> &'static str {
     match v {
         ScreenVerdict::Pass => "pass",
@@ -542,8 +578,8 @@ fn known_kind(step: &str, body: &StepBody) -> Result<String, ProjectionUnknown> 
         StepBody::Generate(_) => Ok("generate".into()),
         StepBody::Acquire(_) => later("acquire"),
         StepBody::Widen(_) => later("widen"),
-        StepBody::Rank(_) => later("rank"),
-        StepBody::Select(_) => later("select"),
+        StepBody::Rank(_) => Ok("rank".into()),
+        StepBody::Select(_) => Ok("select".into()),
         StepBody::Extract(_) => Ok("extract".into()),
         StepBody::AcceptModelDerived(_) => Ok("accept_model_derived".into()),
         StepBody::Corroborate(_) => Ok("corroborate".into()),
@@ -706,7 +742,8 @@ pub fn project(
     // generate step has no step evidence and one request per item, repair
     // round and screened output: one span holds them all (spec 080, 3.2). So
     // does one span of a `screen` step, whose rows and requests are one per
-    // item for a list entry (spec 081, 3.1.2).
+    // item for a list entry, and of a model `rank`, whose requests are one
+    // per candidate, order or comparison (spec 081, 3.1.2).
     let mut drafts: Vec<Draft<'_>> = vec![root];
     let mut used = vec![false; rec.requests.len()];
     let mut order: Vec<StepRow<'_>> = vec![];
@@ -721,7 +758,7 @@ pub fn project(
         out
     };
     for se in evidence.map(|e| e.steps.as_slice()).unwrap_or(&[]) {
-        if ctx.is_screen(&se.step) {
+        if ctx.is_screen(&se.step) || ctx.is_rank(&se.step) {
             if !order.iter().any(|o| o.step == se.step) {
                 order.push(StepRow {
                     step: &se.step,
@@ -783,6 +820,12 @@ pub fn project(
         let per_item = ctx.is_screen(step_id)
             && (row.evidence.iter().any(|s| !s.instance.is_empty())
                 || row.requests.iter().any(|r| !r.instance.is_empty()));
+        // A ranking's one request is the step's only when its mode is
+        // listwise: the others have as many as the pool gives.
+        let rank = ctx.is_rank(step_id);
+        let many = generate
+            || per_item
+            || rank && !matches!(&row.requests[..], [r] if rank_request(r) == Some("perm"));
         let step_span = ids.span_id();
         let step_index = drafts.len();
         let mut step = Draft {
@@ -796,11 +839,7 @@ pub fn project(
             b: SpanBuilder::new(redactor, input.value_bound),
         };
         // Several requests have no one result to state on their span.
-        let req = row
-            .requests
-            .first()
-            .copied()
-            .filter(|_| !generate && !per_item);
+        let req = row.requests.first().copied().filter(|_| !many);
         step_attributes(
             &mut step.b,
             &row.evidence,
@@ -842,9 +881,9 @@ pub fn project(
                 };
                 let line = drafts.len();
                 let genai = attempt_attributes(&mut d, att, r, retry_index, operation, input);
-                if per_item {
-                    // The attempt id holds the item id, which is never
-                    // exported (spec 081, 3.8.3).
+                if per_item || rank && rank_request(r) == Some("cand") {
+                    // The attempt id holds the item or candidate id, which
+                    // is never exported (spec 081, 3.8.3).
                     d.b.remove("rustev.attempt.id");
                 }
                 facts.attempts.push(AttemptFacts {
@@ -886,6 +925,12 @@ pub fn project(
         }
         if let Some(c) = row.evidence.iter().find_map(|s| s.corroboration.as_ref()) {
             corroboration_attributes(&mut s.b, c);
+        }
+        if let Some(e) = row.evidence.iter().find_map(|s| s.ranking.as_ref()) {
+            ranking_attributes(&mut s.b, e);
+        }
+        if let Some(e) = row.evidence.iter().find_map(|s| s.selection.as_ref()) {
+            selection_attributes(&mut s.b, e);
         }
         if let Some(e) = ctx.extraction(step_id) {
             let at = s.end;
@@ -1198,12 +1243,15 @@ fn step_attributes(
 ) {
     use FieldClass::*;
     b.put("rustev.step.id", PlanMetadata, step_id.into());
-    // A screened item's id is never exported (spec 081, 3.8.3).
+    // A screened item's or a candidate's id is never exported (spec 081,
+    // 3.8.3).
     let instance = rows
         .first()
         .map(|s| &s.instance)
         .or(req.map(|r| &r.instance));
-    if let Some(inst) = instance.filter(|i| !i.is_empty() && !ctx.is_screen(step_id)) {
+    if let Some(inst) =
+        instance.filter(|i| !i.is_empty() && !ctx.is_screen(step_id) && !ctx.is_rank(step_id))
+    {
         b.put("rustev.step.instance", Id, strs(inst));
     }
     b.put("rustev.step.kind", Enum, kind.into());
@@ -1439,8 +1487,65 @@ fn screening_attributes<'a>(
     }
 }
 
-/// A `corroborate` step's evidence (spec 081, 3.7). The claim's and the
-/// reads' digests are never read here (I-1).
+/// A `rank` step's evidence (spec 081, 3.6): its mode and counts. No
+/// candidate's id, position, score or win is read here (3.8).
+fn ranking_attributes(b: &mut SpanBuilder<'_>, e: &RankingEvidence) {
+    use FieldClass::*;
+    // An unresolved ranking has no counts, never zeros.
+    let Some(r) = &e.ranking else {
+        return;
+    };
+    let mode = match &r.mode {
+        RankMode::Listwise { .. } => "listwise",
+        RankMode::Pointwise => "pointwise",
+        RankMode::Pairwise { .. } => "pairwise",
+    };
+    b.put("rustev.ranking.mode", Enum, mode.into());
+    b.put("rustev.ranking.partial", Enum, r.partial.into());
+    let mut counts = vec![
+        ("count.pool", r.pool.len() as u64),
+        ("count.ranked", r.entries.len() as u64),
+        ("count.unranked", r.unranked.len() as u64),
+        ("count.dropped", r.dropped.len() as u64),
+        ("score_disagreements", r.score_disagreements),
+    ];
+    if let Some(p) = &r.pairwise {
+        counts.push(("comparisons", p.issued));
+        counts.push(("inconsistent_pairs", p.inconsistent_pairs));
+        if let CycleCount::Count(n) = p.cyclic_triples {
+            counts.push(("cyclic_triples", n));
+        }
+    }
+    for (name, n) in counts {
+        b.put(&format!("rustev.ranking.{name}"), Number, num(n));
+    }
+}
+
+fn selection_attributes(b: &mut SpanBuilder<'_>, s: &Selection) {
+    use FieldClass::*;
+    let of = |o| s.entries.iter().filter(|e| e.origin == o).count() as u64;
+    for (name, n) in [
+        ("k", s.k),
+        ("shortfall", s.shortfall),
+        ("count.model", of(SelectionOrigin::Model)),
+        ("count.backfill", of(SelectionOrigin::Backfill)),
+    ] {
+        b.put(&format!("rustev.selection.{name}"), Number, num(n));
+    }
+    let model = match &s.model {
+        SelectionModel::Ranked { .. } => "ranked",
+        SelectionModel::Failed { .. } => "failed",
+    };
+    let backfill = match &s.backfill {
+        SelectionBackfill::None => "none",
+        SelectionBackfill::NotNeeded => "not_needed",
+        SelectionBackfill::Used { .. } => "used",
+        SelectionBackfill::Unresolved { .. } => "unresolved",
+    };
+    b.put("rustev.selection.model", Enum, model.into());
+    b.put("rustev.selection.backfill", Enum, backfill.into());
+}
+
 /// A reason's variant name; a request failure's own reason is on the span
 /// (spec 081, 3.4).
 fn absence_name(r: &AbsenceReason) -> String {
@@ -1533,6 +1638,8 @@ fn acceptance_attributes(b: &mut SpanBuilder<'_>, a: &AcceptanceEvidence) {
     }
 }
 
+/// A `corroborate` step's evidence (spec 081, 3.7). The claim's and the
+/// reads' digests are never read here (I-1).
 fn corroboration_attributes(b: &mut SpanBuilder<'_>, c: &Corroboration) {
     use FieldClass::*;
     for (field, value) in [

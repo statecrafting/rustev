@@ -373,6 +373,34 @@ counterpart. The other cases of section 5 change the evidence of one of the
 two, and each changed record is parsed again before it is projected. 080's test
 of a step kind without rows now uses `rank`, since `extract` has rows.
 
+**Increment 3, 2026-12-25 (`rank`, `select`).** Both kinds have their rows of
+3.6, with their catalogue names, and the `rustev.fallbacks` counter its
+`backfill` kind. The choices:
+
+- **One span for a ranking (3.1.2).** It holds every request. It states 028's
+  request attributes only when the ranking is listwise with one request; a
+  pointwise or pairwise ranking has as many requests as its pool gives, so its
+  span states none, also when that is one.
+- **No candidate id (3.8.3).** A pointwise request's instance, and so its
+  attempts' ids, hold the candidate's id: those attempts have no
+  `rustev.attempt.id`, under any policy. Listwise and pairwise instances hold
+  only an order or a schedule index, and keep it. No ranking span has a
+  `rustev.step.instance`.
+- **An unresolved ranking** has no `rustev.ranking.*` attribute, since the
+  evidence holds no ranking then; its span has the status and reason.
+- **`rustev.ranking.partial`** is a boolean of class `enum`, as 3.6 states and
+  as 028 classes its own booleans (`rustev.timing.deadline_expired`).
+- **Sampling.** 028 3.9.4 puts a backfill under the `fallback` trigger of
+  `always_sample_on` when it lands, so a backfilled decision now is.
+- **A proposal's parameter** that is a whole selection stays under 028's
+  lineage rule: dropped by default, exported when the host names that
+  parameter. 3.8 is about what the step evidence holds.
+
+The `ranking.*` golden is the core's committed evidence of a listwise ranking
+with a backfilled selection, which holds no requests; the tests of requests run
+a scripted ranker. 080's test of a step kind without rows now reads the
+conformance suite's widening decision.
+
 ## Decisions at ratification
 
 The owner ratified this spec on 2026-12-23 (A-102), accepting each
