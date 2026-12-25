@@ -80,8 +80,15 @@ ROOT = Path(__file__).resolve().parents[2]
 # already build in that group, seconds once built.
 # 080 joins runtime-evidence beside 028, the spec it amends: the rustev-otel
 # and rustev-contract tests 028 already builds in that group.
+# 2026-12-25: evaluation (004 alone) ran 24 to 33 minutes on four
+# merge-queue runs and reached the 45-minute limit on a fifth (run
+# 51795106075), cancelled in its seeds. The seeds are about 85% of its
+# commands (1,212 of 1,448 seconds in run 51748646397), so they split in
+# two: `004:1/2` and `004:2/2` each run every command of 004 and one half
+# of its seeds. validate() requires every part exactly once.
 GROUPS = {
-    "evaluation": "004".split(),
+    "evaluation": "004:1/2".split(),
+    "evaluation-2": "004:2/2".split(),
     "cli-backends": "006 014 041 073".split(),
     "cli-repeat": "001 005 011".split(),
     "selection": "029 072 074".split(),
@@ -95,8 +102,38 @@ GROUPS = {
 }
 
 
+# Tells crates/rustev-eval/mutation/seeds.py which part of its seeds to run.
+SHARD_ENV = "RUSTEV_SEED_SHARD"
+# The specs whose acceptance reads it. Any other would run whole in each part.
+SHARDED = {"004"}
+
+
+def split_entry(entry):
+    """`<spec>` or `<spec>:<part>/<parts>`: the spec and its part, or None."""
+    spec, sep, part = entry.partition(":")
+    return spec, part if sep else None
+
+
+def whole_specs(assigned):
+    """`assigned` with every split spec counted once; a spec whose parts are
+    not exactly 1 to n of one n is refused."""
+    whole, parts = [], collections.defaultdict(list)
+    for entry in assigned:
+        spec, part = split_entry(entry)
+        if part is None:
+            whole.append(spec)
+        else:
+            parts[spec].append(part)
+    for spec, found in parts.items():
+        n = len(found)
+        if spec not in SHARDED or n < 2 or sorted(found) != sorted(f"{i}/{n}" for i in range(1, n + 1)):
+            raise ValueError(f"acceptance {spec} must run every part exactly once: {found}")
+        whole.append(spec)
+    return whole
+
+
 def validate(expected, groups):
-    assigned = [spec for group in groups.values() for spec in group]
+    assigned = whole_specs(entry for group in groups.values() for entry in group)
     if not expected or len(set(expected)) != len(expected):
         raise ValueError("authoritative spec list is empty or contains duplicates")
     if not groups or any(not group for group in groups.values()):
@@ -147,16 +184,21 @@ def ensure_disk(floor=FLOOR):
 def run_group(specs):
     rows = ["| Spec | Seconds | Result |", "|---|---:|---|"]
     try:
-        for spec in specs:
+        for entry in specs:
+            spec, part = split_entry(entry)
+            # Never inherited: a group without a part runs every seed.
+            env = {k: v for k, v in os.environ.items() if k != SHARD_ENV}
+            if part:
+                env[SHARD_ENV] = part
             ensure_disk()
             start = time.monotonic()
-            print(f"::group::Acceptance {spec}", flush=True)
+            print(f"::group::Acceptance {entry}", flush=True)
             result = subprocess.run(
-                ["make", "verify", f"VERIFIED_SPECS={spec}"], cwd=ROOT
+                ["make", "verify", f"VERIFIED_SPECS={spec}"], cwd=ROOT, env=env
             )
             elapsed = time.monotonic() - start
-            print(f"::endgroup::\nacceptance {spec}: {elapsed:.1f}s, exit {result.returncode}", flush=True)
-            rows.append(f"| {spec} | {elapsed:.1f} | {'passed' if result.returncode == 0 else 'failed'} |")
+            print(f"::endgroup::\nacceptance {entry}: {elapsed:.1f}s, exit {result.returncode}", flush=True)
+            rows.append(f"| {entry} | {elapsed:.1f} | {'passed' if result.returncode == 0 else 'failed'} |")
             if result.returncode:
                 return 1
         return 0

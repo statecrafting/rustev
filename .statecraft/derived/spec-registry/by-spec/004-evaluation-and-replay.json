@@ -70,7 +70,7 @@
     "id": "004-evaluation-and-replay",
     "implementation": "complete",
     "sectionDigests": {
-      "004-evaluation-and-replay": "c2729afa9acb3aa100869287af7776ec8a72180ce9523b302b60f9d835909557",
+      "004-evaluation-and-replay": "3c6505786523acc7c88b59981384839a46198893e192f490e16a461093cd6af2",
       "1-purpose": "178329d16b30401fc67c5b1119f034124706ffbdd940efb5d0ce8c603c690ef9",
       "2-territory": "b78a594ab2b0c36224832d3dc67d8ca53b1dd8cf6c0ce7b36b73bdd3892f17e9",
       "3-1-storage-scope-and-retention": "c7e5104ce7b5d1062adeba542dfb5d4b582a900958627e0f2508b77eda8a908c",
@@ -83,7 +83,7 @@
       "4-out-of-scope": "26fc6dd2fc8b3ee70111fdbf4b57d0cf0700b56c24fdb87c22a5831f62e09876",
       "5-amendments-and-compatibility": "d0db5a94fcad29deafc8d1bae4e3ce5c73c85b83abb74407cefe0329849ea269",
       "6-delivery-sequence-and-acceptance": "58f45eb05689e25e0d5978c64f831c978b72071e2329282af53d23d7feb90b62",
-      "implementation-record": "0070523f9d81c07e0b48d5d9058aa256b9d92a669876cd31b827f70317c427f4",
+      "implementation-record": "3c49d035790ca5f903ec57a14fa5508f4776b6169a24701ab671fdfd37fa1343",
       "toolchain-compatibility-record-2026-12-01": "0a4ce7e454132df1c5db2bd427226104e0c4ceca0ee34b0a17d3287f5e70221f",
       "tooling-compatibility-record-2026-10-02": "782db2d81b0bcecade69b0728875cf711ec26936e3ce4b202c5bfa7950aceb0c",
       "verification": "a2b41375291eb0dec7c87cc3524cf3ec9c218b34bc49a98a2281d4e0ea163ce5"
@@ -112,6 +112,6 @@
     "summary": "Increment 2: offline reproduction from bounded, host-retained replay bundles; configurable tenant-only or principal-scoped equivalence for candidate comparison; explicit availability, coverage and abstention; named dataset splits and temperature fitting. Amends 002 with replay and request documents and typed loading diagnostics, and 003 with opt-in bounded capture of supplied values. Live re-execution is deferred. Synthetic fixtures establish mechanics only, never empirical quality.\n",
     "title": "Evaluation and replay"
   },
-  "shardHash": "3b7536339758147d3c96152ed82c2c018c85f0c0478129732f88b2ec1380af40",
+  "shardHash": "478ff459b90fbf7362377bbb2677c762e690fda9b3024029e8bdff1dc6233fbf",
   "specVersion": "1.11.0"
 }

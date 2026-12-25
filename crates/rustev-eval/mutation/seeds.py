@@ -44,6 +44,10 @@ REQUIRED = [
 # `"spec 029"` still run and require every one. A spec whose acceptance
 # starts filtering its own seeds joins this list.
 OWN_RUNS = ("spec 023", "live-comparison", "spec 029", "spec 040", "spec 035", "spec 036", "spec 037", "spec 041", "spec 061", "spec 064", "spec 065", "spec 066", "spec 074")
+# CI splits the unfiltered run over parallel jobs: `<part>/<parts>`, set by
+# scripts/acceptance/verify.py, which requires every part to run. A filtered
+# run ignores it, and without it every seed runs.
+SHARD_ENV = "RUSTEV_SEED_SHARD"
 # Generous: a new test binary can wait on the OS before it starts.
 TEST_TIMEOUT_S = 1800
 
@@ -1119,6 +1123,22 @@ def tree_bytes(path):
     return total
 
 
+def control_seeds():
+    """The unfiltered run's seeds: spec 004's negative control."""
+    return [x for x in SEEDS if not any(o in x[0] or o in x[1] for o in OWN_RUNS)]
+
+
+def shard(seeds, part):
+    """Every n-th seed for `part`, `<i>/<n>`; all of them for None. A part
+    that is malformed or holds no seed is refused, never run as nothing."""
+    if part is None:
+        return seeds
+    i, _, n = part.partition("/")
+    if not (i.isdecimal() and n.isdecimal() and 1 <= int(i) <= int(n) <= len(seeds)):
+        raise ValueError(f"{SHARD_ENV}: no part {part!r} of {len(seeds)} seeds")
+    return seeds[int(i) - 1::int(n)]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check-anchors", action="store_true",
@@ -1128,7 +1148,15 @@ def main():
     if args.filters:
         chosen = [x for x in SEEDS if any(a in x[1] or a in x[0] for a in args.filters)]
     else:
-        chosen = [x for x in SEEDS if not any(o in x[0] or o in x[1] for o in OWN_RUNS)]
+        chosen = control_seeds()
+    # Judged over the whole control, before it is split.
+    missing = [c for c in REQUIRED if not args.filters and not any(x[0] == c for x in chosen)]
+    if not args.filters:
+        part = os.environ.get(SHARD_ENV)
+        whole = len(chosen)
+        chosen = shard(chosen, part)
+        if part is not None:
+            print(f"seeds: part {part}, {len(chosen)} of {whole} seeds", flush=True)
     if not chosen:
         print("seeds: no seed matches the filter")
         sys.exit(1)
@@ -1235,8 +1263,6 @@ def main():
         # runner's disk budget.
         print(f"seeds: work directory {tree_bytes(work) / 2**30:.1f} GiB at the end", flush=True)
         shutil.rmtree(work, ignore_errors=True)
-    full = not args.filters
-    missing = [c for c in REQUIRED if full and not any(x[0] == c for x in chosen)]
     print(f"seeds: {len(chosen) - len(failures)}/{len(chosen)} detected ({n} worker(s))")
     for c in missing:
         print(f"  no seed covers the required category {c!r}")
