@@ -4,6 +4,7 @@
       "028-opentelemetry-evidence-sink"
     ],
     "created": "2026-12-22",
+    "declaresAcceptance": true,
     "dependsOn": [
       "028-opentelemetry-evidence-sink",
       "033-provenance-rules-and-actionable-outcomes",
@@ -52,7 +53,7 @@
       }
     ],
     "id": "082-telemetry-for-actionable-outcomes",
-    "implementation": "in-progress",
+    "implementation": "complete",
     "obligations": [
       {
         "anchor": "3-5-what-is-never-exported",
@@ -83,7 +84,7 @@
       }
     ],
     "sectionDigests": {
-      "082-telemetry-for-actionable-outcomes-amends-028": "3c0d47df35700b4acb30e0a19caa344024b4506b5c83b461e98f97cda4815e7d",
+      "082-telemetry-for-actionable-outcomes-amends-028": "20aa4519d9a29f597d53bcf6058662d618facca1124741e6e77c4db3c926d7f1",
       "1-purpose": "ec9159e16c7399bb1aa548af065b0669c6fce1b3358adc5233c8a46a3a837074",
       "2-1-binding-principles": "12b00eae51235ce4ad5c83d894fc32eb9469721fc9d6513d19fe6e2facbd637a",
       "2-territory": "335a631d5a8a787dac7545836f032b33b20340301e596f77d8b1019b32981afe",
@@ -100,9 +101,9 @@
       "5-observable-negative-cases": "58f77c6fd6774342c86b37fd027e2018a15d5ce97d5b95e8a9df0af9107bc693",
       "acceptance": "341756a91a1cb115647c81630587bc173e1accd5e985d50ef010c3b71eb55b01",
       "decisions-at-ratification": "c32be0a7fb81e2dc515a99f41661b7adf7652369df14d25184279ea831b1be98",
-      "implementation-record": "a8de38b07a9bbfd1ac09daec0aa9d854cf80f7c2f48c09586da043c0d88b3cab",
+      "implementation-record": "bc48fe406358f80e2606939e2da4403a84f9ccaef929922e9d981b8d1e19825e",
       "increments": "bd37038eca667bdd7b1eb0eaf766107f5326263e1f58e3ed23adfd95a7c9fc70",
-      "verification": "f6e6c82a2de6713f37529377341ad426bab400161979a6a38b3b1b2bd436a2c4"
+      "verification": "6e20cdfa6937775b1408cb62dc86a53a96e721b026ed60c1adeb25d8017c02b9"
     },
     "sectionHeadings": [
       "082: Telemetry for actionable outcomes (amends 028)",
@@ -131,6 +132,6 @@
     "summary": "Ratified by the owner on 2026-12-25 (A-105). For a plan that declares `actionability` (spec 033), the OpenTelemetry projection refuses every decision that ends `unresolved` or `needs_input`, as one counted `projection_unknown` loss. It exports a `refused` decision, but without saying who can act and without a log record. This spec gives the three outcomes their root span attributes: the variant, the party addressed, the remediation code, the causes' kinds, the refusing checks and the declared question ids. Remediation parameters, question texts, override reasons and the continuation digest are never exported. No document, schema or record byte changes; the field catalogue gains names.\n",
     "title": "Telemetry for actionable outcomes (amends 028)"
   },
-  "shardHash": "4b3804357e888bfceeae45e9c004ab1b28fffe288a0be09b8d6e55249a9149a1",
+  "shardHash": "ae93b6e827f2249bfae8adac52f3fbe47dc3427e77d417d4cc949e973cb4ec87",
   "specVersion": "1.11.0"
 }

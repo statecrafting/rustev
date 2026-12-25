@@ -2,7 +2,7 @@
 id: "082-telemetry-for-actionable-outcomes"
 title: "Telemetry for actionable outcomes (amends 028)"
 status: approved
-implementation: in-progress
+implementation: complete
 created: "2026-12-22"
 summary: >
   Ratified by the owner on 2026-12-25 (A-105). For a plan that declares `actionability` (spec 033), the
@@ -51,7 +51,7 @@ obligations:
 # 082: Telemetry for actionable outcomes (amends 028)
 
 Approved: ratified by the owner on 2026-12-25 (A-105), accepting every
-recommendation the draft wrote; implementation is in progress (see the
+recommendation the draft wrote; implementation is complete (see the
 implementation record).
 The approved text of 028 is not edited; this spec records what it changes in
 it. Spec 081 covers the step kinds and leaves these outcomes to a
@@ -249,7 +249,22 @@ its own pull request.
 
 ## Verification
 
-Declared at completion with the implementation's test names.
+Declared for `spec-spine verify 082-telemetry-for-actionable-outcomes`; 082 is
+in `make verify` and in CI's `runtime-evidence` acceptance group beside 028, 080
+and 081. The Node test of 3.7 is in
+`integrations/rustev-node/test/telemetry.test.mjs` and runs in `make bindings`
+(CI's `bindings` job).
+
+```verify:cli
+# 3.6.5: the catalogue entries and their classes.
+cargo test -p rustev-contract --locked --test redaction
+# 3.1 to 3.6 and the other rows of section 5: the three outcomes' attributes,
+# refusal events, metrics, sampling, logs and goldens, nothing 3.5 lists under
+# any policy, and a policy that names a field 3.5 keeps out is refused.
+cargo test -p rustev-otel --locked --test actionable
+# I-2: every earlier golden and test, those of 080 and 081 included.
+cargo test -p rustev-otel --locked --test generation --test step_kinds --test golden --test projection --test sink --test redaction_property
+```
 
 ## Implementation record
 
@@ -274,6 +289,10 @@ a new one does not compile until it has rows (R-1). The choices:
 `tests/actionable.rs` has the rows of section 5, and replaces the test
 `an_actionable_outcome_is_refused_or_exported_by_name_only`. The Node test of
 3.7 is in `telemetry.test.mjs`.
+
+**Closure, 2026-12-25.** The acceptance is declared above, 082 is in
+`make verify` and in the `runtime-evidence` acceptance group, and the spec moves
+to `complete`. No code changes with it.
 
 ## Decisions at ratification
 
