@@ -1088,6 +1088,272 @@ async fn a_rank_step_without_evidence_keeps_its_attempts() {
     assert_eq!(stated(l, "ranking", RANKING), ["-"; 10]);
 }
 
+// `acquire` and `widen` (3.3).
+
+fn acquisition_plan(name: &str) -> Plan {
+    let path = format!("{CONFORMANCE}/fixtures/acquire/acquire-{name}.plan.json");
+    Plan::parse(&read(&path)).unwrap()
+}
+
+/// The conformance suite's `runtime.acquire-<case>/<record>` decision.
+fn acquired(record: &str) -> RunRecord {
+    let path = format!("{CONFORMANCE}/expected/runtime/runtime.acquire-{record}.record.json");
+    RunRecord::parse(&read(&path)).unwrap()
+}
+
+/// `rec` with its page records and its first acquisition evidence changed.
+fn reacquired(rec: &RunRecord, change: impl Fn(&mut Value, &mut Value)) -> RunRecord {
+    let mut v: Value = serde_json::from_slice(&rec.record_canonical().unwrap()).unwrap();
+    let mut pages = v["acquisitions"].take();
+    change(&mut pages, &mut v["core"]["recorded"]["acquisitions"][0]);
+    v["acquisitions"] = pages;
+    let rec: RunRecord = serde_json::from_value(v).unwrap();
+    RunRecord::parse(&rec.record_canonical().unwrap()).unwrap()
+}
+
+/// The page request spans of `step`.
+fn pages<'a>(p: &'a Projected, step: &TraceLine) -> Vec<&'a TraceLine> {
+    p.lines
+        .iter()
+        .filter(|l| l.name == "rustev.acquire" && l.parent_span_id.as_ref() == Some(&step.span_id))
+        .collect()
+}
+
+/// The events `name` of a span, each as `keys` joined by a space.
+fn events(l: &TraceLine, name: &str, keys: &[&str]) -> Vec<String> {
+    l.events
+        .iter()
+        .filter(|e| e.name == name)
+        .map(|e| {
+            assert!(e.attributes.keys().all(|k| keys.contains(&k.as_str())));
+            keys.iter()
+                .map(|k| match e.attributes.get(*k).map(|a| &a.v) {
+                    None => "-".into(),
+                    Some(TraceValue::Str(s)) => s.clone(),
+                    Some(TraceValue::Int(n)) => n.to_string(),
+                    Some(other) => panic!("{k}: {other:?}"),
+                })
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect()
+}
+
+fn tiers(l: &TraceLine) -> Vec<String> {
+    events(
+        l,
+        trace_fields::event::WIDEN_TIER,
+        &[
+            "tier",
+            "outcome",
+            "source",
+            "operation",
+            "relaxation",
+            "items_received",
+            "unique_items_added",
+            "duplicates",
+            "pages",
+        ],
+    )
+}
+
+fn page_attempts(l: &TraceLine) -> Vec<String> {
+    events(
+        l,
+        trace_fields::event::ACQUISITION_ATTEMPT,
+        &[
+            "end",
+            "remote_state",
+            "cancellation",
+            "charge_kind",
+            "charge_units",
+        ],
+    )
+}
+
+const STEP: &[&str] = &["outcome", "stopped_by", "guard", "truncated", "items"];
+const PAGE: &[&str] = &[
+    "tier_index",
+    "page",
+    "result",
+    "cache",
+    "cache.age_ms",
+    "attempts",
+];
+
+#[test]
+fn a_widen_step_states_its_tiers_and_one_span_per_page_request() {
+    let plan = acquisition_plan("widen");
+    for plan in [Some(&plan), None] {
+        let p = plain(&acquired("widen/widen"), plan);
+        let l = step(&p, "pool");
+        assert_eq!(attr(l, "rustev.step.kind"), Some(&s("widen")));
+        assert_eq!(
+            stated(l, "acquisition", STEP),
+            ["resolved", "stop_condition", "-", "0", "3"]
+        );
+        assert_eq!(
+            tiers(l),
+            [
+                "specific ok catalog search 0 2 2 0 1",
+                "broad ok other search 1 2 1 1 1",
+            ]
+        );
+        let found = pages(&p, l);
+        assert_eq!(found.len(), 2);
+        for (i, page) in found.into_iter().enumerate() {
+            assert_eq!(
+                stated(page, "acquisition", PAGE),
+                [&i.to_string(), "0", "page", "none", "-", "1"]
+            );
+            assert_eq!(
+                page_attempts(page),
+                ["page finished not_requested observed 1"]
+            );
+        }
+        // A page request is not a model attempt.
+        assert!(p.facts.attempts.is_empty());
+    }
+}
+
+#[test]
+fn an_acquire_step_states_its_pages_and_retries() {
+    let plan = acquisition_plan("retry");
+    for plan in [Some(&plan), None] {
+        let p = plain(&acquired("page/transient"), plan);
+        let l = step(&p, "lookup");
+        assert_eq!(attr(l, "rustev.step.kind"), Some(&s("acquire")));
+        assert_eq!(
+            stated(l, "acquisition", STEP),
+            ["resolved", "exhausted", "-", "0", "2"]
+        );
+        assert!(tiers(l).is_empty());
+        let found = pages(&p, l);
+        assert_eq!(
+            stated(found[0], "acquisition", PAGE),
+            ["0", "0", "page", "none", "-", "2"]
+        );
+        assert_eq!(
+            stated(found[1], "acquisition", PAGE),
+            ["0", "1", "page", "none", "-", "1"]
+        );
+        let ends: Vec<_> = page_attempts(found[0])
+            .iter()
+            .map(|a| a.split(' ').next().unwrap().to_string())
+            .collect();
+        assert_eq!(ends, ["transient", "page"]);
+    }
+}
+
+/// A page request that ran out of time has its own window; one that was
+/// never sent has none.
+#[test]
+fn a_page_request_spans_its_attempts() {
+    let p = plain(
+        &acquired("window/expiry"),
+        Some(&acquisition_plan("window")),
+    );
+    let ms = |n: u64| ANCHOR_NANOS + n * 1_000_000;
+    let l = step(&p, "lookup");
+    let page = pages(&p, l)[0];
+    for l in [l, page] {
+        assert_eq!((l.start_unix_nanos, l.end_unix_nanos), (ms(0), ms(20)));
+        assert_eq!(attr(l, "rustev.timing"), None);
+    }
+    assert_eq!(attr(page, "rustev.acquisition.result"), Some(&s("failed")));
+    assert_eq!(page.events[0].time_unix_nanos, ms(20));
+    let l = step(&p, "other");
+    let page = pages(&p, l)[0];
+    assert_eq!(page.start_unix_nanos, l.start_unix_nanos);
+    assert_eq!(page.end_unix_nanos, l.start_unix_nanos);
+    assert_eq!(attr(page, "rustev.timing"), Some(&s("not_recorded")));
+    assert_eq!(
+        attr(l, "rustev.step.unresolved_reason"),
+        Some(&s("deadline_exceeded"))
+    );
+}
+
+/// Section 5, rows 3 and 4, a skipped step and a page a capture withheld.
+#[test]
+fn failed_tiers_cached_pages_and_skipped_steps() {
+    let plan = acquisition_plan("widen");
+    let rec = reacquired(&acquired("widen/widen"), |pages, e| {
+        let detail = json!({"backend_unavailable": {"detail": CANARY}});
+        pages[0]["result"] = json!({"failed": detail});
+        e["tiers"][0]["outcome"] = json!({"failed": {"reason": detail}});
+        pages[1]["attempts"] = json!([]);
+        pages[1]["cache"] = json!({"hit": {"age_ms": 7}});
+        e["truncated"] = json!(4);
+    });
+    let p = show(&rec, Some(&plan), everything());
+    let l = step(&p, "pool");
+    assert!(tiers(l)[0].starts_with("specific failed "));
+    assert_eq!(attr(l, "rustev.acquisition.truncated"), Some(&n(4)));
+    let found = pages(&p, l);
+    assert_eq!(
+        stated(found[1], "acquisition", PAGE),
+        ["1", "0", "page", "hit", "7", "0"]
+    );
+    assert!(found[1].events.is_empty());
+    assert_eq!(found[1].start_unix_nanos, l.start_unix_nanos);
+    assert!(!text(&p.lines).contains(CANARY));
+
+    let rec = reacquired(&acquired("widen/widen"), |pages, e| {
+        pages[0]["result"] = json!("not_supplied");
+        e["outcome"] = json!({"skipped": {"guard": "input:wanted"}});
+    });
+    let p = plain(&rec, Some(&plan));
+    let l = step(&p, "pool");
+    assert_eq!(
+        stated(l, "acquisition", &["outcome", "guard"]),
+        ["skipped", "input:wanted"]
+    );
+    assert_eq!(
+        attr(pages(&p, l)[0], "rustev.acquisition.result"),
+        Some(&s("not_supplied"))
+    );
+}
+
+/// I-1: no digest of an item, a page or a request, under any policy.
+#[test]
+fn no_digest_of_an_acquisition_is_exported() {
+    let rec = acquired("widen/widen");
+    let v: Value = serde_json::from_slice(&rec.record_canonical().unwrap()).unwrap();
+    let mut digests = vec![];
+    for part in [&v["acquisitions"], &v["core"]["recorded"]["acquisitions"]] {
+        let part = part.to_string();
+        digests.extend(part.split("sha256:").skip(1).map(|d| d[..64].to_string()));
+    }
+    digests.sort();
+    digests.dedup();
+    assert_eq!(digests.len(), 7);
+    for plan in [Some(&acquisition_plan("widen")), None] {
+        let out = text(&show(&rec, plan, everything()).lines);
+        for d in &digests {
+            assert!(!out.contains(d), "{d}");
+        }
+    }
+}
+
+/// 3.1.4.
+#[test]
+fn an_acquisition_without_evidence_keeps_its_page_requests() {
+    let plan = acquisition_plan("widen");
+    let mut rec = acquired("widen/widen");
+    rec.termination = Termination::Cancelled;
+    rec.core = CoreEvidence::NotProduced;
+    let p = plain(&rec, Some(&plan));
+    let l = step(&p, "pool");
+    assert_eq!(attr(l, "rustev.step.kind"), Some(&s("widen")));
+    assert_eq!(stated(l, "acquisition", STEP), ["-"; 5]);
+    assert!(tiers(l).is_empty());
+    assert_eq!(pages(&p, l).len(), 2);
+    let p = plain(&rec, None);
+    let l = step(&p, "pool");
+    assert_eq!(attr(l, "rustev.step.kind"), Some(&s("unknown")));
+    assert_eq!(pages(&p, l).len(), 2);
+}
+
 /// 3.10.
 #[tokio::test]
 async fn the_step_kinds_reproduce_their_golden_span_trees() {
@@ -1102,6 +1368,12 @@ async fn the_step_kinds_reproduce_their_golden_span_trees() {
             run_of(&format!("{CORE}/ranking.listwise.evidence.json")),
             Plan::parse(&read(&format!("{CORE}/ranking.listwise.plan.json"))).unwrap(),
             RANKING_081,
+        ),
+        (
+            "acquisition",
+            acquired("widen/widen"),
+            acquisition_plan("widen"),
+            ACQUISITION_081,
         ),
         (
             "extraction",
