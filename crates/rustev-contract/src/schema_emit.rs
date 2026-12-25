@@ -4,7 +4,10 @@
 //! sorted keys, byte-identical across runs and targets. The schemas are
 //! descriptive; the bounded parser stays the only authority on validity.
 
+use serde_json::{Value, json};
+
 use crate::bounded::ParseLimits;
+use crate::parameter::{Enabled, MAX_PARAMETERS, MAX_VARIANTS, NAME_PATTERN, ParameterDecl};
 use crate::{Document, schema};
 
 /// A tagged content digest, `sha256:` and 64 lowercase hex digits.
@@ -224,6 +227,154 @@ fn extract_rules_v1(v: &mut serde_json::Value) {
     prune_defs(v);
 }
 
+/// The members spec 034 adds to a template (3.1.1), which `Definition` does
+/// not carry because core removes them before it parses the rest (3.8.4).
+/// Only their schemas are used; core reads each member with the type here.
+#[derive(schemars::JsonSchema)]
+#[allow(dead_code)]
+struct TemplateMembers {
+    /// The parameters a profile may bind (spec 034, 3.2); names are unique.
+    #[schemars(length(max = MAX_PARAMETERS))]
+    parameters: Vec<ParameterDecl>,
+    /// The declared variant names (spec 034, 3.4.1).
+    #[schemars(length(max = MAX_VARIANTS), inner(regex(pattern = NAME_PATTERN)), extend("uniqueItems" = true))]
+    variants: Vec<String>,
+    /// The declared variants this item exists in; omitted, every variant
+    /// (spec 034, 3.4.1).
+    #[schemars(length(min = 1), inner(regex(pattern = NAME_PATTERN)))]
+    only_in: Vec<String>,
+    /// Whether this item is kept, or the `bool` parameter that decides it
+    /// (spec 034, 3.4.3).
+    enabled: Enabled,
+}
+
+const TEMPLATE_DESCRIPTION: &str = "A definition template (spec 034): a \
+`rustev.definition/2` document that may declare parameters and variants, scope its items to \
+variants, and hold a parameter reference wherever a parameter's value may stand. The definition \
+schema without `template` in its name describes a document with none of these. Any JSON is \
+admitted in an exact step's arguments.";
+
+/// Turns the definition schema into the template schema (spec 034, 3.17):
+/// the members of [`TemplateMembers`], and a reference beside the literal at
+/// each site of 3.3.2. The template parameters and vocabularies of an
+/// `extract` step are sites the definition's own types already admit. A site
+/// the derived schema no longer has is a defect in this function, so it
+/// panics, and the test of the committed bytes fails.
+fn template_members(v: &mut Value) {
+    let reference = json!({ "$ref": "#/$defs/ParamRef" });
+    let mut members = schemars::generate::SchemaSettings::draft2020_12()
+        .into_generator()
+        .into_root_schema_for::<TemplateMembers>()
+        .to_value();
+    let defs = v["$defs"].as_object_mut().expect("definitions");
+    for (name, def) in members["$defs"].as_object().expect("definitions") {
+        let held = defs.entry(name).or_insert_with(|| def.clone());
+        assert_eq!(held, def, "two types are named {name}");
+    }
+    let mut member = |name: &str| members["properties"][name].take();
+
+    // Expressions and predicates hold references only under a policy
+    // condition, so those get their own copies; `under` and `member_ref`
+    // are not sites and keep the plain expression.
+    let mut expr = defs["Expr"].clone();
+    retarget(&mut expr, "Expr", "ParameterizedExpr");
+    let forms = expr["oneOf"].as_array_mut().expect("expression forms");
+    forms.push(reference.clone());
+    let mut predicate = defs["Predicate"].clone();
+    for form in predicate["oneOf"].as_array_mut().expect("predicate forms") {
+        let tagged = |tag| form["properties"].get(tag).is_some();
+        if !tagged("under") && !tagged("member_ref") {
+            retarget(form, "Expr", "ParameterizedExpr");
+        }
+        retarget(form, "Predicate", "ParameterizedPredicate");
+    }
+    let mut backend = defs["BackendReq"].clone();
+    for site in ["min_determinism", "artifact"] {
+        admit(&mut backend["properties"][site], &reference);
+    }
+    retarget(&mut defs["Cond"], "Predicate", "ParameterizedPredicate");
+    retarget(
+        &mut defs["SemanticDecl"],
+        "BackendReq",
+        "ParameterizedBackendReq",
+    );
+    admit(form(&mut predicate, "member", "set"), &reference);
+    for (condition, site) in [
+        ("mass_at_least", "threshold"),
+        ("top_mass_below", "threshold"),
+        ("expectation_at_least", "value"),
+    ] {
+        admit(form(&mut defs["Cond"], condition, site), &reference);
+    }
+    for (ty, site) in [
+        ("ParamDecl", "value"),
+        ("Adjustment", "scale"),
+        ("LimitsDecl", "max_semantic_requests"),
+        ("LimitsDecl", "max_projection_bytes"),
+        ("LimitsDecl", "deadline_ms"),
+        ("LimitsDecl", "distribution_tolerance"),
+    ] {
+        admit(&mut defs[ty]["properties"][site], &reference);
+    }
+    let (only_in, enabled) = (member("only_in"), member("enabled"));
+    for ty in ["InputDecl", "StepDecl", "Handler", "Rule", "Adjustment"] {
+        defs[ty]["properties"]["only_in"] = only_in.clone();
+        if ty != "InputDecl" {
+            defs[ty]["properties"]["enabled"] = enabled.clone();
+        }
+    }
+    defs.insert("ParameterizedExpr".into(), expr);
+    defs.insert("ParameterizedPredicate".into(), predicate);
+    defs.insert("ParameterizedBackendReq".into(), backend);
+    for name in ["parameters", "variants"] {
+        v["properties"][name] = member(name);
+    }
+    v["description"] = TEMPLATE_DESCRIPTION.into();
+}
+
+/// Points every reference to the type `from` inside `v` at the type `to`.
+fn retarget(v: &mut Value, from: &str, to: &str) {
+    match v {
+        Value::Object(m) => {
+            for (key, x) in m {
+                if key == "$ref" && *x == format!("#/$defs/{from}") {
+                    *x = format!("#/$defs/{to}").into();
+                } else {
+                    retarget(x, from, to);
+                }
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(|x| retarget(x, from, to)),
+        _ => {}
+    }
+}
+
+/// The schema of `member` in the tagged form `tag` of an enum's schema.
+fn form<'a>(v: &'a mut Value, tag: &str, member: &str) -> &'a mut Value {
+    v["oneOf"]
+        .as_array_mut()
+        .and_then(|forms| {
+            forms
+                .iter_mut()
+                .find_map(|f| f.get_mut("properties")?.get_mut(tag))
+                .and_then(|f| f["properties"].get_mut(member))
+        })
+        .unwrap_or_else(|| panic!("no form {tag} with {member}"))
+}
+
+/// Admits `reference` beside what the schema `v` admits.
+fn admit(v: &mut Value, reference: &Value) {
+    let mut literal = v.take();
+    let described = literal
+        .as_object_mut()
+        .expect("a site has an object schema")
+        .remove("description");
+    *v = json!({ "anyOf": [literal, reference] });
+    if let Some(d) = described {
+        v["description"] = d;
+    }
+}
+
 /// Keep spec 038 members out of version 1 result schemas.
 fn extraction_v1(v: &mut serde_json::Value, evidence_properties: &str) {
     if let Some(props) = v
@@ -330,6 +481,7 @@ pub fn document_schemas() -> Vec<EmittedSchema> {
         emit::<crate::plan_diff::PlanDiff>(schema::PLAN_DIFF, None),
         emit::<Definition>(schema::DEFINITION, None),
         emit::<Definition>(schema::DEFINITION_V2, None),
+        emit_adjusted::<Definition>(schema::DEFINITION_V2, Some("template"), template_members),
         emit_adjusted::<Plan>(schema::PLAN, None, plan_members(schema::PLAN)),
         emit_adjusted::<Plan>(schema::PLAN_V3, None, plan_members(schema::PLAN_V3)),
         emit::<Snapshot>(schema::SNAPSHOT, None),

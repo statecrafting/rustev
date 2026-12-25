@@ -15,6 +15,9 @@ pub const MAX_ENUM_OPTIONS: usize = 256;
 pub const MIN_RECORD_FIELDS: usize = 1;
 pub const MAX_RECORD_FIELDS: usize = 64;
 
+/// [`is_parameter_name`] as the emitted schemas state it.
+pub(crate) const NAME_PATTERN: &str = "^[a-z][a-z0-9_]{0,63}$";
+
 /// The ASCII name grammar of spec 034, 3.1.3.
 pub fn is_parameter_name(s: &str) -> bool {
     (1..=64).contains(&s.len())
@@ -30,6 +33,7 @@ pub fn is_variant_name(s: &str) -> bool {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ParameterDecl {
+    #[schemars(regex(pattern = NAME_PATTERN))]
     pub name: String,
     #[serde(rename = "type")]
     pub ty: ParamType,
@@ -48,20 +52,25 @@ pub enum ParamType {
     Timestamp,
     DurationMs,
     Text {
+        #[schemars(range(min = MIN_TEXT_BYTES, max = MAX_TEXT_BYTES))]
         max_bytes: usize,
     },
     Enum {
+        #[schemars(length(min = MIN_ENUM_OPTIONS, max = MAX_ENUM_OPTIONS), extend("uniqueItems" = true))]
         options: Vec<String>,
     },
     List {
         item: Box<ParamType>,
+        #[schemars(range(min = MIN_ITEMS, max = MAX_ITEMS))]
         max_items: usize,
     },
     Set {
         item: Box<ParamType>,
+        #[schemars(range(min = MIN_ITEMS, max = MAX_ITEMS))]
         max_items: usize,
     },
     Record {
+        #[schemars(length(min = MIN_RECORD_FIELDS, max = MAX_RECORD_FIELDS))]
         fields: Vec<ParamField>,
     },
 }
@@ -87,7 +96,7 @@ pub enum Lock {
 pub enum Bounds {
     None,
     Range([Value; 2]),
-    OneOf(Vec<Value>),
+    OneOf(#[schemars(length(min = 1), extend("uniqueItems" = true))] Vec<Value>),
     List {
         item: Box<Bounds>,
         min_items: usize,

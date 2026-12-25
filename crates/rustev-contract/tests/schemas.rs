@@ -114,7 +114,8 @@ fn committed_documents() -> Vec<(PathBuf, serde_json::Value)> {
             } else if name.ends_with(".json")
                 // A spec 034 template (`*.template.json`) is read by core as
                 // canonical JSON, never by the definition parser, so the
-                // definition schema does not describe it.
+                // definition schema does not describe it; the template schema
+                // does (`parameterized_wire`).
                 && !name.ends_with(".template.json")
                 && p.components().any(|c| c.as_os_str() == "tests")
                 && let Ok(b) = std::fs::read(&p)

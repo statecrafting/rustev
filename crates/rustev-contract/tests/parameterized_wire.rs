@@ -481,3 +481,101 @@ fn replay_accepts_plan_three_only_in_plan_role() {
     b.plan.document_schema = schema::PROFILE.into();
     assert!(b.check(None).is_err());
 }
+
+fn template_schema() -> jsonschema::Validator {
+    let emitted = rustev_contract::schema_emit::document_schemas();
+    let schema = emitted
+        .iter()
+        .find(|s| s.file == "rustev.definition-2.template.schema.json")
+        .expect("the template schema is emitted");
+    jsonschema::validator_for(&serde_json::from_slice(&schema.bytes).unwrap()).unwrap()
+}
+
+/// Every committed `*.template.json` under a test directory of the workspace.
+fn committed_templates() -> Vec<(std::path::PathBuf, Value)> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut stack: Vec<_> = ["crates", "packages", "backends", "integrations", "tools"]
+        .map(|d| root.join(d))
+        .into();
+    let mut out = Vec::new();
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy();
+            if path.is_dir() {
+                if name != "target" && name != "node_modules" {
+                    stack.push(path);
+                }
+            } else if name.ends_with(".template.json") {
+                let bytes = std::fs::read(&path).unwrap();
+                out.push((path, serde_json::from_slice(&bytes).unwrap()));
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn every_committed_template_fits_the_template_schema() {
+    let schema = template_schema();
+    let templates = committed_templates();
+    for expected in [
+        "parameterized.template.json",
+        "parameterized-sites.template.json",
+    ] {
+        assert!(
+            templates.iter().any(|(p, _)| p.ends_with(expected)),
+            "{expected} was not found"
+        );
+    }
+    for (path, template) in &templates {
+        let errors: Vec<_> = schema
+            .iter_errors(template)
+            .map(|e| format!("{e} at {}", e.instance_path()))
+            .collect();
+        assert!(errors.is_empty(), "{}: {errors:#?}", path.display());
+    }
+}
+
+/// `rustev-core`'s `instantiate_analysis` reads the same list and refuses
+/// every entry; the second list is what the schema cannot express (3.17).
+#[test]
+fn the_template_schema_refuses_what_a_schema_can_express() {
+    let schema = template_schema();
+    let golden = |name: &str| -> Value {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../rustev-core/tests/golden")
+            .join(name);
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+    };
+    let template = golden("parameterized-sites.template.json");
+    let refusals = golden("parameterized-sites.refusals.json");
+    for (list, admitted) in [
+        ("refused_by_the_schema", false),
+        ("refused_by_core_only", true),
+    ] {
+        let list = refusals[list].as_array().unwrap();
+        assert!(!list.is_empty());
+        for r in list {
+            let mut t = template.clone();
+            let (parent, member) = r["at"].as_str().unwrap().rsplit_once('/').unwrap();
+            let parent = t.pointer_mut(parent).unwrap();
+            match member.parse::<usize>() {
+                Ok(i) => parent[i] = r["to"].clone(),
+                Err(_) => parent[member] = r["to"].clone(),
+            }
+            assert_eq!(schema.is_valid(&t), admitted, "{}", r["name"]);
+        }
+    }
+    let mut many = template.clone();
+    many["parameters"] = (0..=MAX_PARAMETERS)
+        .map(|i| {
+            let mut p = template["parameters"][0].clone();
+            p["name"] = format!("p{i}").into();
+            p
+        })
+        .collect();
+    assert!(!schema.is_valid(&many));
+    many["parameters"].as_array_mut().unwrap().pop();
+    assert!(schema.is_valid(&many));
+}

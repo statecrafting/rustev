@@ -3334,6 +3334,1729 @@ export namespace RustevDefinition2 {
 }
 export type RustevDefinition2 = RustevDefinition2.RustevDefinition2;
 
+export namespace RustevDefinition2Template {
+  /**
+   * The closed set of provenance classes (spec 002, 3.7.1).
+   */
+  export type ProvenanceClass =
+    | "authenticated-app-field"
+    | "system-of-record"
+    | "user-supplied"
+    | "third-party"
+    | "attributed-claim"
+    | "model-derived";
+  /**
+   * What a failed check does (3.3). `refuse`, `abstain` and `escalate` are
+   * terminal; the others are field-level.
+   */
+  export type Consequence =
+    | "abstain"
+    | {
+        refuse: {
+          address?: Address;
+          remediation: RemediationUse;
+        };
+      }
+    | {
+        drop_field: {
+          address?: Address;
+          notice: string;
+        };
+      }
+    | {
+        relax: {
+          address?: Address;
+          group: string;
+          notice: string;
+        };
+      }
+    | {
+        downgrade_grade: {
+          address?: Address;
+          notice: string;
+          /**
+           * Below `authoritative`.
+           */
+          to: Grade;
+        };
+      }
+    | {
+        escalate: {
+          reason: string;
+        };
+      }
+    | {
+        continue_with_notice: {
+          address?: Address;
+          notice: string;
+        };
+      };
+  /**
+   * Where an outcome is addressed: computed from its causes (when omitted),
+   * or an override toward a party less able to act (3.5.3).
+   */
+  export type Address = "computed" | AddressOverride;
+  /**
+   * Who can act on an outcome (3.5.2), ordered from most to least able to
+   * act on it themselves: the combination of parties is the greatest.
+   */
+  export type Party = "none" | "caller" | "host" | "upstream";
+  /**
+   * A use of a declared or built-in remediation: its code alone, or its
+   * code with parameters (3.6.3).
+   */
+  export type RemediationUse = string | RemediationCall;
+  export type ParamSource =
+    | {
+        ref: string;
+      }
+    | {
+        lit: Literal;
+      };
+  /**
+   * A typed literal.
+   */
+  export type Literal =
+    | {
+        bool: boolean;
+      }
+    | {
+        integer: number;
+      }
+    | {
+        decimal: Decimal;
+      }
+    | {
+        text: string;
+      }
+    | {
+        timestamp: Timestamp;
+      }
+    | {
+        duration_ms: number;
+      }
+    | {
+        enum: string;
+      };
+  export type Decimal = string;
+  export type Timestamp = number;
+  /**
+   * The closed, ordered evidence grade. The derived order runs weakest to
+   * strongest, so `min` and `max` are the grade order of spec 032, 3.2.1.
+   */
+  export type Grade = "hint" | "estimated" | "cached" | "authoritative";
+  /**
+   * A check's `default`: the string `none`, or a consequence.
+   */
+  export type DefaultConsequence = "none" | Consequence;
+  /**
+   * Boolean predicates. `all([])` is true; `any([])` is false.
+   */
+  export type Predicate =
+    | {
+        under: {
+          ancestor: Expr;
+          separator: SegmentSeparator;
+          value: Expr;
+        };
+      }
+    | {
+        cmp: {
+          left: Expr;
+          op: CmpOp;
+          right: Expr;
+        };
+      }
+    | {
+        all: Predicate[];
+      }
+    | {
+        any: Predicate[];
+      }
+    | {
+        not: Predicate;
+      }
+    | {
+        member: {
+          set: Literal[];
+          value: Expr;
+        };
+      }
+    | {
+        present: string;
+      }
+    | {
+        is_constructed: {
+          ref: string;
+        };
+      }
+    | {
+        member_ref: {
+          set: string;
+          value: Expr;
+        };
+      };
+  /**
+   * Expressions inside exact-operator arguments and policy predicates
+   * (registry `rustev.exact/1`). References are `input:<name>`,
+   * `step:<id>`, `item:<field>[.<field>...]` (inside a per-item operator) and
+   * `now`.
+   */
+  export type Expr =
+    | {
+        ref: string;
+      }
+    | {
+        lit: Literal;
+      }
+    | {
+        add: {
+          left: Expr;
+          right: Expr;
+        };
+      }
+    | {
+        sub: {
+          left: Expr;
+          right: Expr;
+        };
+      }
+    | {
+        mul: {
+          left: Expr;
+          right: Expr;
+        };
+      }
+    | {
+        div: {
+          left: Expr;
+          right: Expr;
+        };
+      }
+    | {
+        round: {
+          scale: number;
+          value: Expr;
+        };
+      }
+    | {
+        fx: {
+          amount: Expr;
+          from: Expr;
+          rates: string;
+          scale: number;
+          to: Expr;
+        };
+      }
+    | {
+        len: Expr;
+      }
+    | {
+        to_decimal: Expr;
+      }
+    | {
+        graded: {
+          ref: string;
+          require: GradeRequirement;
+        };
+      };
+  export type AgeLimit =
+    | "not_required"
+    | {
+        ms: number;
+      };
+  /**
+   * The closed set of segment separators (spec 066).
+   */
+  export type SegmentSeparator = ":" | "/" | "|" | ".";
+  export type CmpOp = "eq" | "ne" | "lt" | "le" | "gt" | "ge";
+  /**
+   * Input value types (spec 002, 3.7.2). Every record field is required.
+   */
+  export type TypeDecl =
+    | ("bool" | "integer" | "decimal" | "timestamp")
+    | {
+        text: {
+          max_bytes: number;
+        };
+      }
+    | {
+        enum: {
+          options: string[];
+        };
+      }
+    | {
+        list: {
+          item: TypeDecl;
+          max_items: number;
+        };
+      }
+    | {
+        record: {
+          fields: FieldDecl[];
+          /**
+           * Version 2: when a decoded record is present (spec 032, 3.4.2).
+           */
+          present_when?: PresentWhen | null;
+        };
+      }
+    | {
+        nullable: {
+          type: TypeDecl;
+        };
+      }
+    | {
+        map: {
+          key_max_bytes: number;
+          max_entries: number;
+          value: TypeDecl;
+        };
+      };
+  /**
+   * A record presence predicate (spec 032, 3.4.2). Each list is non-empty;
+   * the canonical form sorts and deduplicates every field list.
+   */
+  export type PresentWhen =
+    | {
+        any_non_null: string[];
+      }
+    | {
+        all_non_null: string[];
+      }
+    | {
+        all: PresentWhen[];
+      }
+    | {
+        any: PresentWhen[];
+      };
+  /**
+   * How an input is graded (spec 032, 3.3.3).
+   */
+  export type EvidenceDecl = {
+    graded: {
+      /**
+       * Lower the ceiling of a path and its descendants; never raise.
+       */
+      caps: Cap[];
+      /**
+       * Non-empty, sorted, duplicate-free source names.
+       */
+      sources: string[];
+    };
+  };
+  /**
+   * How old an input may be at evaluation time.
+   */
+  export type Freshness =
+    | "not_required"
+    | {
+        max_age_ms: number;
+      };
+  /**
+   * The conflict policy of a graded input (spec 032, 3.8). There is no
+   * recency rule: entry order never chooses a value.
+   */
+  export type Disagreement =
+    | ("require_agreement" | "abstain")
+    | {
+        prefer: {
+          sources: string[];
+        };
+      }
+    | {
+        treat_as_hint: {
+          sources: string[];
+        };
+      };
+  export type ExcessPolicy = "refuse" | "truncate_visible";
+  /**
+   * Bounds shapes (spec 034, 3.2.1). `unique_items` defaults to false and
+   * is always written, including false, in canonical bytes.
+   */
+  export type Bounds =
+    | "none"
+    | {
+        /**
+         * @minItems 2
+         * @maxItems 2
+         */
+        range: [unknown, unknown];
+      }
+    | {
+        /**
+         * @minItems 1
+         */
+        one_of: [unknown, ...unknown[]];
+      }
+    | {
+        list: {
+          item: Bounds;
+          max_items: number;
+          min_items: number;
+          unique_items?: boolean;
+        };
+      }
+    | {
+        set: {
+          max_items: number;
+          min_items: number;
+          must_include: unknown[];
+        };
+      }
+    | {
+        record: {
+          fields: BoundField[];
+        };
+      };
+  export type ParamDefault =
+    | "none"
+    | {
+        value: unknown;
+      };
+  export type Lock = "fixed" | "bounded" | "free";
+  /**
+   * Exact external tags from spec 034, 3.2.1.
+   */
+  export type ParamType =
+    | ("bool" | "integer" | "decimal" | "timestamp" | "duration_ms")
+    | {
+        text: {
+          max_bytes: number;
+        };
+      }
+    | {
+        enum: {
+          /**
+           * @minItems 1
+           * @maxItems 256
+           */
+          options: [string, ...string[]];
+        };
+      }
+    | {
+        list: {
+          item: ParamType;
+          max_items: number;
+        };
+      }
+    | {
+        set: {
+          item: ParamType;
+          max_items: number;
+        };
+      }
+    | {
+        record: {
+          /**
+           * @minItems 1
+           * @maxItems 64
+           */
+          fields: [ParamField, ...ParamField[]];
+        };
+      };
+  /**
+   * Optional-item control (spec 034, 3.4.3).
+   */
+  export type Enabled = boolean | ParamRef;
+  /**
+   * Policy conditions (spec 002, 3.11.3).
+   */
+  export type Cond =
+    | "always"
+    | {
+        top_label: {
+          label: string;
+          step: string;
+        };
+      }
+    | {
+        mass_at_least: {
+          option: string;
+          step: string;
+          threshold: Decimal | ParamRef;
+          uncalibrated_threshold: UncalibratedThreshold;
+        };
+      }
+    | {
+        top_mass_below: {
+          step: string;
+          threshold: Decimal | ParamRef;
+          uncalibrated_threshold: UncalibratedThreshold;
+        };
+      }
+    | {
+        expectation_at_least: {
+          step: string;
+          value: Decimal | ParamRef;
+        };
+      }
+    | {
+        exact: ParameterizedPredicate;
+      }
+    | {
+        empty: string;
+      }
+    | {
+        nonempty: string;
+      }
+    | {
+        all: Cond[];
+      }
+    | {
+        any: Cond[];
+      }
+    | {
+        not: Cond;
+      }
+    | {
+        provenance_within: {
+          classes: ProvenanceClass[];
+          ref: string;
+        };
+      };
+  /**
+   * Whether a probability threshold may read an uncalibrated distribution.
+   */
+  export type UncalibratedThreshold =
+    | "not_declared"
+    | {
+        declared: {
+          reason: string;
+        };
+      };
+  /**
+   * Boolean predicates. `all([])` is true; `any([])` is false.
+   */
+  export type ParameterizedPredicate =
+    | {
+        under: {
+          ancestor: Expr;
+          separator: SegmentSeparator;
+          value: Expr;
+        };
+      }
+    | {
+        cmp: {
+          left: ParameterizedExpr;
+          op: CmpOp;
+          right: ParameterizedExpr;
+        };
+      }
+    | {
+        all: ParameterizedPredicate[];
+      }
+    | {
+        any: ParameterizedPredicate[];
+      }
+    | {
+        not: ParameterizedPredicate;
+      }
+    | {
+        member: {
+          set: Literal[] | ParamRef;
+          value: ParameterizedExpr;
+        };
+      }
+    | {
+        present: string;
+      }
+    | {
+        is_constructed: {
+          ref: string;
+        };
+      }
+    | {
+        member_ref: {
+          set: string;
+          value: Expr;
+        };
+      };
+  /**
+   * Expressions inside exact-operator arguments and policy predicates
+   * (registry `rustev.exact/1`). References are `input:<name>`,
+   * `step:<id>`, `item:<field>[.<field>...]` (inside a per-item operator) and
+   * `now`.
+   */
+  export type ParameterizedExpr =
+    | {
+        ref: string;
+      }
+    | {
+        lit: Literal;
+      }
+    | {
+        add: {
+          left: ParameterizedExpr;
+          right: ParameterizedExpr;
+        };
+      }
+    | {
+        sub: {
+          left: ParameterizedExpr;
+          right: ParameterizedExpr;
+        };
+      }
+    | {
+        mul: {
+          left: ParameterizedExpr;
+          right: ParameterizedExpr;
+        };
+      }
+    | {
+        div: {
+          left: ParameterizedExpr;
+          right: ParameterizedExpr;
+        };
+      }
+    | {
+        round: {
+          scale: number;
+          value: ParameterizedExpr;
+        };
+      }
+    | {
+        fx: {
+          amount: ParameterizedExpr;
+          from: ParameterizedExpr;
+          rates: string;
+          scale: number;
+          to: ParameterizedExpr;
+        };
+      }
+    | {
+        len: ParameterizedExpr;
+      }
+    | {
+        to_decimal: ParameterizedExpr;
+      }
+    | {
+        graded: {
+          ref: string;
+          require: GradeRequirement;
+        };
+      }
+    | ParamRef;
+  export type HandlerAction =
+    | "propagate"
+    | {
+        escalate: {
+          reason: string;
+        };
+      }
+    | "as_unmet"
+    | {
+        propagate_with: {
+          address?: Address;
+          remediation?: RemediationUse | null;
+        };
+      }
+    | {
+        needs_input: {
+          fields: string[];
+          questions: QuestionSelection;
+        };
+      };
+  /**
+   * Declared questions, optionally selected by an accepted extraction (spec 038, 3.13).
+   * The list encoding preserves existing definition and plan bytes.
+   */
+  export type QuestionSelection =
+    | string[]
+    | {
+        allowed: string[];
+        proposed_by: string;
+      };
+  export type ReasonSet =
+    | "any"
+    | {
+        only: ReasonKind[];
+      };
+  /**
+   * The names of the closed `Unresolved` reasons.
+   */
+  export type ReasonKind =
+    | (
+        | "missing_evidence"
+        | "stale_evidence"
+        | "invalid_input"
+        | "abstained"
+        | "backend_unavailable"
+        | "invalid_backend_output"
+        | "budget_exhausted"
+        | "deadline_exceeded"
+        | "conflict"
+        | "unsupported"
+        | "screen_unavailable"
+      )
+    | "insufficient_grade"
+    | "skipped";
+  /**
+   * What a matching rule proposes. Never a grant (spec 001, 3.2).
+   */
+  export type OutcomeDecl =
+    | {
+        propose: {
+          action: string;
+          params: ParamDecl[];
+        };
+      }
+    | {
+        escalate: {
+          reason: string;
+        };
+      }
+    | {
+        missing_evidence_from: {
+          step: string;
+        };
+      }
+    | {
+        needs_input: {
+          fields: string[];
+          questions: QuestionSelection;
+        };
+      };
+  export type ScreeningItemId = "none" | ScreeningItemField;
+  export type OnBlock = "refuse" | "drop_field" | "drop_text" | "drop_item";
+  export type OnUnavailable = "fail_closed" | "skip_generation" | "fail_open";
+  export type StepBody =
+    | {
+        acquire: Acquire;
+      }
+    | {
+        widen: Widen;
+      }
+    | {
+        exact: ExactDecl;
+      }
+    | {
+        semantic: SemanticDecl;
+      }
+    | {
+        corroborate: CorroborateDecl;
+      }
+    | {
+        generate: Generate;
+      }
+    | {
+        extract: Extract;
+      }
+    | {
+        accept_model_derived: AcceptModelDerived;
+      }
+    | {
+        rank: Rank;
+      }
+    | {
+        select: Select;
+      };
+  /**
+   * The delay before retry `n` (1-based). No jitter.
+   */
+  export type Delay =
+    | "none"
+    | {
+        fixed: {
+          ms: number;
+        };
+      }
+    | {
+        exponential: {
+          initial_ms: number;
+          max_ms: number;
+        };
+      };
+  /**
+   * How a dispatched attempt failed (spec 003, 3.6.1). Deadline and
+   * cancellation are not classes: they end a request, and are never retried
+   * or a fallback trigger.
+   */
+  export type FailureClass = "invalid_output" | "transient" | "overloaded" | "permanent" | "timed_out" | "adapter_fault";
+  export type OnFailure = "unresolved";
+  export type AcquireStop =
+    | "none"
+    | {
+        items_at_least: {
+          count: Expr;
+        };
+      };
+  export type Guard = "always" | Predicate;
+  export type OnTierFailure = "continue" | "stop";
+  export type PoolOrder = "tier_then_source_rank";
+  export type WidenStop =
+    | "none"
+    | {
+        unique_at_least: Expr;
+      };
+  export type ArtifactPin =
+    | "any"
+    | {
+        pinned: ArtifactId;
+      };
+  export type ArtifactId = string;
+  /**
+   * An explicit binding makes that backend the only candidate (3.9.4).
+   */
+  export type BindingChoice =
+    | "auto"
+    | {
+        backend: string;
+      };
+  /**
+   * Declared determinism of a backend, weakest first.
+   */
+  export type Determinism = "unspecified" | "tolerance" | "bitwise";
+  export type CalibrationRef =
+    | "none"
+    | {
+        id: CalibrationId;
+      };
+  export type CalibrationId = string;
+  export type Candidates =
+    | "none"
+    | {
+        from: string;
+      };
+  /**
+   * What happens when no candidate satisfies the step (3.9.6).
+   */
+  export type Fallback =
+    | "none"
+    | "unsupported"
+    | {
+        kind: {
+          reason: string;
+          requires: RequiredKind;
+        };
+      };
+  /**
+   * The value kind a semantic step requires (spec 002, 3.9.3).
+   */
+  export type RequiredKind =
+    | "ranking"
+    | "label"
+    | "distribution"
+    | "calibrated_probability"
+    | "ordinal_distribution"
+    | "scores"
+    | "screen_verdict"
+    | "text_record"
+    | "typed_record";
+  export type ItemSource =
+    | "none"
+    | {
+        list: {
+          id_field: string;
+          list: string;
+        };
+      };
+  /**
+   * The four semantic operations (R-05).
+   */
+  export type Operation = "classify" | "proposition" | "rubric" | "rank" | "generate" | "extract";
+  export type OnFalse = "contradicts" | "no_evidence";
+  export type CorroborationMode = "all" | "any";
+  export type OnContradiction = "conflict" | "treat_as_hint" | "abstain";
+  export type Escape = "text" | "html";
+  export type BackstopField =
+    | {
+        text: string;
+      }
+    | {
+        list: string[];
+      };
+  export type Overflow = "refuse" | "truncate";
+  export type ModelForEach = "none" | ModelList;
+  export type ModelBound =
+    | {
+        literal: number;
+      }
+    | {
+        param: string;
+      };
+  export type Language = string | ParamRef;
+  export type CostLimit =
+    | "none"
+    | {
+        units: {
+          n: number;
+        };
+      };
+  export type ModelBound2 =
+    | {
+        literal: number;
+      }
+    | {
+        param: string;
+      };
+  export type GeneratedType =
+    | {
+        text: {
+          lines: Lines;
+          max_bytes: number;
+        };
+      }
+    | {
+        list: {
+          max_items: number;
+          vocabulary: string;
+        };
+      };
+  export type Lines = "single" | "multi";
+  export type ScreenInput = "untrusted_fields";
+  export type ScreenOutput =
+    | "none"
+    | {
+        screener: {
+          backend: BackendReq;
+        };
+      };
+  export type PromptTemplateId = string;
+  export type TemplateBinding =
+    | {
+        literal: Literal;
+      }
+    | ParamRef
+    | string;
+  export type Vocabulary = string[] | ParamRef;
+  export type GenerateWhen =
+    | "any_propose"
+    | {
+        actions: string[];
+      };
+  export type Distributions = "none" | "when_available";
+  export type Fallback2 = "none" | ExtractionRules;
+  export type Fill = ("request_failure" | "absent_fields") | "rules_first";
+  export type NoneOnly = "none";
+  export type ExtractionType =
+    | {
+        bool: {};
+      }
+    | {
+        integer: {
+          /**
+           * @minItems 2
+           * @maxItems 2
+           */
+          bounds: [number, number];
+        };
+      }
+    | {
+        decimal: DecimalBounds;
+      }
+    | {
+        text: {
+          max_bytes: number;
+        };
+      }
+    | {
+        date: {};
+      }
+    | {
+        enum: {
+          vocabulary: string;
+        };
+      }
+    | {
+        list: {
+          item: ExtractionType;
+          max_items: number;
+        };
+      }
+    | {
+        record: {
+          fields: ExtractionField[];
+        };
+      };
+  export type ExtractionVocabulary =
+    | Vocabulary
+    | {
+        input: string;
+      };
+  export type MinMass = "none" | MassThreshold;
+  export type MassBasis =
+    | {
+        calibration: string;
+      }
+    | {
+        uncalibrated_threshold: string;
+      };
+  export type OnFail =
+    | "unresolved"
+    | {
+        drop_field: {
+          notice: string;
+        };
+      };
+  export type Validation =
+    | "none"
+    | {
+        predicate: Predicate;
+      };
+  export type Bias =
+    | "none"
+    | {
+        shuffle: {
+          seed: string;
+        };
+      }
+    | {
+        permutation_average: {
+          orders: number;
+          seed: string;
+        };
+      };
+  export type RankFallback = "none" | "unsupported";
+  export type RankMode =
+    | "pointwise"
+    | {
+        listwise: {
+          scores: RankScores;
+        };
+      }
+    | {
+        pairwise: {
+          max_comparisons: number;
+          schedule: PairwiseSchedule;
+        };
+      };
+  export type RankScores = "none" | "optional" | "required";
+  export type PairwiseSchedule = "round_robin@1" | "merge_sort@1";
+  export type TieBreak =
+    | "id_ascending"
+    | {
+        order_of: string;
+      };
+  export type Backfill =
+    | "none"
+    | {
+        exclude_selected: boolean;
+        from: string;
+      };
+  export type BackendFailure = "backfill_all" | "propagate";
+
+  /**
+   * A definition template (spec 034): a `rustev.definition/2` document that may declare parameters and variants, scope its items to variants, and hold a parameter reference wherever a parameter's value may stand. The definition schema without `template` in its name describes a document with none of these. Any JSON is admitted in an exact step's arguments.
+   */
+  export interface RustevDefinition2Template {
+    /**
+     * Version 2: provenance-conditional checks and actionable outcomes
+     * (spec 033, 3.1.1); omitted when unused.
+     */
+    actionability?: Actionability | null;
+    inputs: InputDecl[];
+    limits: LimitsDecl;
+    name: string;
+    package: string;
+    /**
+     * The parameters a profile may bind (spec 034, 3.2); names are unique.
+     *
+     * @maxItems 256
+     */
+    parameters?: ParameterDecl[];
+    policy: PolicyDecl;
+    schema: "rustev.definition/2";
+    /**
+     * Optional screening contract (spec 035); omitted when unused.
+     */
+    screening?: Screening;
+    steps: StepDecl[];
+    /**
+     * The declared variant names (spec 034, 3.4.1).
+     *
+     * @maxItems 16
+     */
+    variants?:
+      | []
+      | [string]
+      | [string, string]
+      | [string, string, string]
+      | [string, string, string, string]
+      | [string, string, string, string, string]
+      | [string, string, string, string, string, string]
+      | [string, string, string, string, string, string, string]
+      | [string, string, string, string, string, string, string, string]
+      | [string, string, string, string, string, string, string, string, string]
+      | [string, string, string, string, string, string, string, string, string, string]
+      | [string, string, string, string, string, string, string, string, string, string, string]
+      | [string, string, string, string, string, string, string, string, string, string, string, string]
+      | [string, string, string, string, string, string, string, string, string, string, string, string, string]
+      | [string, string, string, string, string, string, string, string, string, string, string, string, string, string]
+      | [
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string
+        ]
+      | [
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string
+        ];
+    /**
+     * `MAJOR.MINOR.PATCH`, each without leading zeros.
+     */
+    version: string;
+  }
+  /**
+   * The definition 2 member (spec 033, 3.1.1). Each list may be empty.
+   */
+  export interface Actionability {
+    /**
+     * Sorted, duplicate-free; only `user-supplied`,
+     * `authenticated-app-field` and `attributed-claim` (3.2.1).
+     */
+    caller_controlled: ProvenanceClass[];
+    checks: CheckDecl[];
+    constraint_groups: ConstraintGroup[];
+    questions: QuestionDecl[];
+    remediations: RemediationDecl[];
+  }
+  /**
+   * A provenance-conditional check (3.2.2).
+   */
+  export interface CheckDecl {
+    id: string;
+    on_fail: OnFail2;
+    /**
+     * The declared input whose provenance the check branches on.
+     */
+    subject: string;
+    /**
+     * A `bool` predicate over inputs, `now` and literals.
+     */
+    test: Predicate;
+  }
+  export interface OnFail2 {
+    by_provenance: {
+      "attributed-claim"?: Consequence;
+      "authenticated-app-field"?: Consequence;
+      "model-derived"?: Consequence;
+      "system-of-record"?: Consequence;
+      "third-party"?: Consequence;
+      "user-supplied"?: Consequence;
+    };
+    default: DefaultConsequence;
+  }
+  export interface AddressOverride {
+    /**
+     * `[a-z][a-z0-9_]{0,63}`.
+     */
+    reason: string;
+    /**
+     * `host`, `upstream` or `none`; never `caller`.
+     */
+    to: Party;
+  }
+  export interface RemediationCall {
+    code: string;
+    params: {
+      [k: string]: ParamSource | undefined;
+    };
+  }
+  /**
+   * What a graded read requires (spec 032, 3.9.1).
+   */
+  export interface GradeRequirement {
+    max_age_ms: AgeLimit;
+    min: Grade;
+  }
+  /**
+   * A named group of checks a `relax` consequence switches off (3.3.3).
+   */
+  export interface ConstraintGroup {
+    /**
+     * Non-empty check ids.
+     */
+    checks: string[];
+    name: string;
+  }
+  /**
+   * A declared, literal question template (3.7.3).
+   */
+  export interface QuestionDecl {
+    /**
+     * A non-empty subset of the outcome's fields.
+     */
+    fields: string[];
+    id: string;
+    /**
+     * 1 to 1024 bytes of UTF-8, carried byte-identical; no interpolation.
+     */
+    text: string;
+  }
+  /**
+   * A declared remediation (3.6.3).
+   */
+  export interface RemediationDecl {
+    /**
+     * `[a-z][a-z0-9_]{0,63}`; never a built-in code.
+     */
+    code: string;
+    /**
+     * `caller`, `host` or `upstream`.
+     */
+    for: Party;
+    params: RemediationParam[];
+  }
+  export interface RemediationParam {
+    name: string;
+    /**
+     * A scalar type of spec 002, 3.7.2.
+     */
+    type: TypeDecl;
+  }
+  export interface FieldDecl {
+    name: string;
+    type: TypeDecl;
+  }
+  /**
+   * One declared input field (spec 002, 3.7.1).
+   */
+  export interface InputDecl {
+    /**
+     * Version 2: the sources that grade this input (spec 032, 3.3.3);
+     * an input without it is ungraded.
+     */
+    evidence?: EvidenceDecl | null;
+    freshness: Freshness;
+    name: string;
+    /**
+     * Version 2: how disagreeing entries are resolved (spec 032, 3.8);
+     * omitted means `require_agreement`.
+     */
+    on_disagreement?: Disagreement | null;
+    /**
+     * The declared variants this item exists in; omitted, every variant
+     * (spec 034, 3.4.1).
+     *
+     * @minItems 1
+     */
+    only_in?: [string, ...string[]];
+    /**
+     * The provenance classes this input accepts; non-empty.
+     */
+    provenance: ProvenanceClass[];
+    type: TypeDecl;
+  }
+  export interface Cap {
+    max_grade: Grade;
+    path: string;
+  }
+  /**
+   * Declared ceilings (spec 002, 3.9.5 category 7, and 3.10.3).
+   */
+  export interface LimitsDecl {
+    /**
+     * Spec 036 acquisition ceilings, omitted when unused.
+     */
+    acquisition?: AcquisitionBudget;
+    /**
+     * Recorded for the runtime; not enforced by the pure core.
+     */
+    deadline_ms: number | ParamRef;
+    /**
+     * Allowed `|sum - 1|` for a supplied distribution.
+     */
+    distribution_tolerance: Decimal | ParamRef;
+    max_projection_bytes: number | ParamRef;
+    max_semantic_requests: number | ParamRef;
+    on_excess: ExcessPolicy;
+  }
+  /**
+   * Plan-wide acquisition ceilings (spec 036, 3.9.4).
+   */
+  export interface AcquisitionBudget {
+    max_bytes: number;
+    max_calls: number;
+    max_items: number;
+  }
+  /**
+   * Exactly one member (spec 034, 3.3.1).
+   */
+  export interface ParamRef {
+    param: string;
+  }
+  export interface ParameterDecl {
+    bounds: Bounds;
+    default: ParamDefault;
+    lock: Lock;
+    name: string;
+    type: ParamType;
+  }
+  export interface BoundField {
+    bounds: Bounds;
+    name: string;
+  }
+  export interface ParamField {
+    name: string;
+    type: ParamType;
+  }
+  /**
+   * The selection policy (spec 002, 3.11).
+   */
+  export interface PolicyDecl {
+    adjustments: Adjustment[];
+    on_unresolved: Handler[];
+    rules: Rule[];
+  }
+  /**
+   * Raises a proposal parameter one position on an ordered scale, saturating.
+   */
+  export interface Adjustment {
+    /**
+     * Whether this item is kept, or the `bool` parameter that decides it
+     * (spec 034, 3.4.3).
+     */
+    enabled?: Enabled;
+    id: string;
+    /**
+     * The declared variants this item exists in; omitted, every variant
+     * (spec 034, 3.4.1).
+     *
+     * @minItems 1
+     */
+    only_in?: [string, ...string[]];
+    param: string;
+    scale: string[] | ParamRef;
+    when: Cond;
+  }
+  /**
+   * Handles one input or step being unresolved.
+   */
+  export interface Handler {
+    action: HandlerAction;
+    /**
+     * Whether this item is kept, or the `bool` parameter that decides it
+     * (spec 034, 3.4.3).
+     */
+    enabled?: Enabled;
+    /**
+     * The declared variants this item exists in; omitted, every variant
+     * (spec 034, 3.4.1).
+     *
+     * @minItems 1
+     */
+    only_in?: [string, ...string[]];
+    reasons: ReasonSet;
+    /**
+     * `input:<name>` or `step:<id>`.
+     */
+    target: string;
+  }
+  export interface Rule {
+    /**
+     * Whether this item is kept, or the `bool` parameter that decides it
+     * (spec 034, 3.4.3).
+     */
+    enabled?: Enabled;
+    id: string;
+    /**
+     * The declared variants this item exists in; omitted, every variant
+     * (spec 034, 3.4.1).
+     *
+     * @minItems 1
+     */
+    only_in?: [string, ...string[]];
+    then: OutcomeDecl;
+    when: Cond;
+  }
+  export interface ParamDecl {
+    name: string;
+    value: ParamSource | ParamRef;
+  }
+  /**
+   * The canonical definition screening block.
+   */
+  export interface Screening {
+    /**
+     * @minItems 1
+     * @maxItems 32
+     */
+    entries: [ScreeningEntry, ...ScreeningEntry[]];
+    max_text_units: number;
+  }
+  /**
+   * An authored entry. Every member is required, including explicit policies.
+   */
+  export interface ScreeningEntry {
+    address: Address;
+    /**
+     * @minItems 1
+     * @maxItems 32
+     */
+    fields: [string, ...string[]];
+    id: string;
+    item_id: ScreeningItemId;
+    on_block: OnBlock;
+    on_unavailable: OnUnavailable;
+    screener: string;
+  }
+  export interface ScreeningItemField {
+    field: string;
+  }
+  /**
+   * One step of the plan graph.
+   */
+  export interface StepDecl {
+    body: StepBody;
+    /**
+     * Whether this item is kept, or the `bool` parameter that decides it
+     * (spec 034, 3.4.3).
+     */
+    enabled?: Enabled;
+    id: string;
+    /**
+     * The declared variants this item exists in; omitted, every variant
+     * (spec 034, 3.4.1).
+     *
+     * @minItems 1
+     */
+    only_in?: [string, ...string[]];
+  }
+  export interface Acquire {
+    limits: AcquisitionLimits;
+    on_failure: OnFailure;
+    operation: string;
+    request: {
+      [k: string]: Expr | undefined;
+    };
+    source: string;
+    stop: AcquireStop;
+    when: Guard;
+  }
+  export interface AcquisitionLimits {
+    as_of_skew_ms: number;
+    deadline_share: Decimal;
+    delay: Delay;
+    max_attempts: number;
+    max_items: number;
+    max_pages: number;
+    retry_on: FailureClass[];
+  }
+  export interface Widen {
+    base_request: {
+      [k: string]: Expr | undefined;
+    };
+    dedupe_key: string;
+    groups: {
+      [k: string]: string[] | undefined;
+    };
+    item: PoolItem;
+    limits: AcquisitionLimits;
+    max_tiers: number;
+    on_tier_failure: OnTierFailure;
+    order: PoolOrder;
+    protected: string[];
+    /**
+     * @minItems 1
+     * @maxItems 4
+     */
+    sources:
+      | [WidenSource]
+      | [WidenSource, WidenSource]
+      | [WidenSource, WidenSource, WidenSource]
+      | [WidenSource, WidenSource, WidenSource, WidenSource];
+    stop: WidenStop;
+    /**
+     * @minItems 1
+     * @maxItems 8
+     */
+    tiers:
+      | [Tier]
+      | [Tier, Tier]
+      | [Tier, Tier, Tier]
+      | [Tier, Tier, Tier, Tier]
+      | [Tier, Tier, Tier, Tier, Tier]
+      | [Tier, Tier, Tier, Tier, Tier, Tier]
+      | [Tier, Tier, Tier, Tier, Tier, Tier, Tier]
+      | [Tier, Tier, Tier, Tier, Tier, Tier, Tier, Tier];
+  }
+  export interface PoolItem {
+    /**
+     * @minItems 1
+     */
+    fields: [FieldDecl, ...FieldDecl[]];
+  }
+  export interface WidenSource {
+    map: {
+      [k: string]: string | undefined;
+    };
+    operation: string;
+    source: string;
+  }
+  export interface Tier {
+    name: string;
+    relax: string[];
+    request_patch: {
+      [k: string]: Expr | undefined;
+    };
+    source_index: number;
+    when: Guard;
+  }
+  /**
+   * An exact step: a registry operator, its version and its arguments. The
+   * arguments are decoded against the operator's own schema by the compiler,
+   * so an unknown operator is refused as `unknown_operator`, not as a parse
+   * failure (spec 002, 3.9.5).
+   */
+  export interface ExactDecl {
+    args: unknown;
+    op: string;
+    version: number;
+  }
+  /**
+   * A question answered by a decision backend.
+   */
+  export interface SemanticDecl {
+    backend: ParameterizedBackendReq;
+    calibration: CalibrationRef;
+    /**
+     * For rank: the step whose id list is ranked.
+     */
+    candidates: Candidates;
+    fallback: Fallback;
+    /**
+     * Zero, one or two id lists this step fans out over.
+     */
+    for_each: ForEach[];
+    operation: Operation;
+    /**
+     * Labels (classify), `["false", "true"]` (proposition), levels from low to
+     * high (rubric); empty for rank.
+     */
+    options: string[];
+    /**
+     * References (`input:<name>`, `step:<id>`, `bind:<name>`) the backend sees.
+     */
+    project: string[];
+    /**
+     * The question or statement put to the backend.
+     */
+    question: string;
+    requires: RequiredKind;
+    /**
+     * The task identity a calibration binds to.
+     */
+    task: string;
+  }
+  /**
+   * Declared backend requirements beyond the operation and value kind.
+   */
+  export interface ParameterizedBackendReq {
+    artifact: ArtifactPin | ParamRef;
+    binding: BindingChoice;
+    min_determinism: Determinism | ParamRef;
+  }
+  /**
+   * Fan-out over the ids produced by a step.
+   */
+  export interface ForEach {
+    /**
+     * The name the instance key carries; `bind:<name>` projects its item.
+     */
+    bind: string;
+    /**
+     * Where the item record for each id comes from, if it is projected.
+     */
+    items: ItemSource;
+    /**
+     * `step:<id>` whose result is an id list, a filter result or a shortlist.
+     */
+    over: string;
+  }
+  /**
+   * A corroboration step (spec 032, 3.7.1).
+   */
+  export interface CorroborateDecl {
+    /**
+     * Non-empty.
+     */
+    by: Check[];
+    /**
+     * An input path or step value.
+     */
+    claim: string;
+    mode: CorroborationMode;
+    on_contradiction: OnContradiction;
+    /**
+     * A grade above `hint`.
+     */
+    upgrade_to: Grade;
+  }
+  export interface Check {
+    on_false: OnFalse;
+    predicate: Predicate;
+  }
+  export interface Generate {
+    backend: BackendReq;
+    backstop: Backstop;
+    carry: string[];
+    for_each: ModelForEach;
+    language: Language;
+    limits: ModelLimits;
+    output: OutputSchema;
+    projection: string[];
+    repair: Repair;
+    screen: GenerateScreen;
+    template: TemplateRef;
+    vocabularies: {
+      [k: string]: Vocabulary | undefined;
+    };
+    when: GenerateWhen;
+  }
+  /**
+   * Declared backend requirements beyond the operation and value kind.
+   */
+  export interface BackendReq {
+    artifact: ArtifactPin;
+    binding: BindingChoice;
+    min_determinism: Determinism;
+  }
+  export interface Backstop {
+    escape: Escape;
+    fields: {
+      [k: string]: BackstopField | undefined;
+    };
+    locale: string;
+    overflow: Overflow;
+  }
+  export interface ModelList {
+    bind: string;
+    items: ItemSource;
+    max_items: ModelBound;
+    over: string;
+  }
+  export interface ModelLimits {
+    concurrency: number;
+    deadline_share: Decimal;
+    max_cost_units: CostLimit;
+    per_item_deadline_ms: ModelBound2;
+  }
+  export interface OutputSchema {
+    fields: GeneratedField[];
+  }
+  export interface GeneratedField {
+    name: string;
+    required: boolean;
+    type: GeneratedType;
+  }
+  export interface Repair {
+    max_attempts: number;
+    only_missing_fields: boolean;
+  }
+  export interface GenerateScreen {
+    input: ScreenInput;
+    output: ScreenOutput;
+  }
+  export interface TemplateRef {
+    digest: PromptTemplateId;
+    id: string;
+    params: {
+      [k: string]: TemplateBinding | undefined;
+    };
+  }
+  export interface Extract {
+    backend: BackendReq;
+    distributions: Distributions;
+    fallback: Fallback2;
+    for_each: NoneOnly;
+    limits: ExtractionLimits;
+    output: ExtractionSchema;
+    projection: string[];
+    repair: Repair;
+    screen: GenerateScreen;
+    template: TemplateRef;
+    vocabularies: {
+      [k: string]: ExtractionVocabulary | undefined;
+    };
+  }
+  export interface ExtractionRules {
+    fill: Fill;
+    /**
+     * The fields that must be rules-filled for the request to be skipped,
+     * with `rules_first` only; omitted, every top-level field (spec 070,
+     * 3.7.1). Its bounds are checked when the plan is compiled.
+     */
+    required?: string[] | null;
+    rules_program: string;
+  }
+  export interface ExtractionLimits {
+    deadline_share: Decimal;
+    max_cost_units: CostLimit;
+  }
+  export interface ExtractionSchema {
+    fields: ExtractionField[];
+  }
+  export interface ExtractionField {
+    name: string;
+    type: ExtractionType;
+  }
+  export interface DecimalBounds {
+    /**
+     * @minItems 2
+     * @maxItems 2
+     */
+    bounds: [string, string];
+    scale: number;
+  }
+  export interface AcceptModelDerived {
+    field: string;
+    min_mass: MinMass;
+    on_fail: OnFail;
+    validate: Validation;
+  }
+  export interface MassThreshold {
+    at_least: Decimal;
+    basis: MassBasis;
+    option: string;
+  }
+  export interface Rank {
+    backend: BackendReq;
+    bias: Bias;
+    bind: string;
+    candidates: string;
+    fallback: RankFallback;
+    items: ItemSource;
+    mode: RankMode;
+    project: string[];
+    question: string;
+    task: string;
+    tie_break: TieBreak;
+  }
+  export interface Select {
+    backfill: Backfill;
+    from: string;
+    k: number;
+    on_backend_failure: BackendFailure;
+  }
+}
+export type RustevDefinition2Template = RustevDefinition2Template.RustevDefinition2Template;
+
 export namespace RustevDynamicCapability1 {
   export type ArtifactId = string;
   /**

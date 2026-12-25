@@ -501,3 +501,57 @@ fn base_profile_values_obey_locks_and_bounds_before_leaf_overrides() {
         );
     }
 }
+
+/// The refusal list the template schema's test reads too
+/// (`rustev-contract`, `parameterized_wire`): core refuses every entry, the
+/// schema every entry of the first list only (3.17).
+#[test]
+fn every_site_kind_parses_and_the_shared_refusals_are_refused() {
+    let t: Value =
+        serde_json::from_str(include_str!("golden/parameterized-sites.template.json")).unwrap();
+    let check = |t: &Value| {
+        parse_template(&serde_json::to_vec(t).unwrap()).and_then(|t| {
+            check_declarations(&t)?;
+            Ok(t.sites)
+        })
+    };
+    let sites = check(&t).unwrap();
+    for kind in [
+        SiteKind::Expr,
+        SiteKind::ProposalValue,
+        SiteKind::MemberSet,
+        SiteKind::DistributionThreshold,
+        SiteKind::MinDeterminism,
+        SiteKind::Artifact,
+        SiteKind::LimitInteger,
+        SiteKind::DeadlineMs,
+        SiteKind::DistributionTolerance,
+        SiteKind::AdjustmentScale,
+        SiteKind::Enabled,
+        SiteKind::ExactArgJson,
+        SiteKind::PromptLiteral,
+        SiteKind::Vocabulary,
+    ] {
+        assert!(sites.iter().any(|s| s.kind == kind), "no {kind:?} site");
+    }
+    let refusals: Value =
+        serde_json::from_str(include_str!("golden/parameterized-sites.refusals.json")).unwrap();
+    for list in ["refused_by_the_schema", "refused_by_core_only"] {
+        let list = refusals[list].as_array().unwrap();
+        assert!(!list.is_empty());
+        for r in list {
+            let mut t = t.clone();
+            let (parent, member) = r["at"].as_str().unwrap().rsplit_once('/').unwrap();
+            let parent = t.pointer_mut(parent).unwrap();
+            match member.parse::<usize>() {
+                Ok(i) => parent[i] = r["to"].clone(),
+                Err(_) => parent[member] = r["to"].clone(),
+            }
+            let e = check(&t).err();
+            let e = e.unwrap_or_else(|| panic!("core accepts {}", r["name"]));
+            if r["name"] == "a reference in a generate step" {
+                assert!(e.detail.contains("outside a declared site"), "{e}");
+            }
+        }
+    }
+}

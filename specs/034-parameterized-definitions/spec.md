@@ -2,7 +2,7 @@
 id: "034-parameterized-definitions"
 title: "Parameterized definitions, variants and tenant profiles (amends 002 and 006)"
 status: approved
-implementation: complete
+implementation: in-progress
 created: "2026-10-17"
 summary: >
   An amendment of approved specs 002 and 006 (R-16), for #76 child B4.
@@ -22,8 +22,9 @@ summary: >
   the template, the variant, the profile chain and every resolved value. Adds `rustev plan diff`
   (`rustev.plan-diff/1`) and `rustev profile check`. A
   `rustev.definition/1` compiled without a profile still yields a
-  byte-identical `rustev.plan/2` and `PlanId`. Approved (A-31);
-  implementation is complete (see the implementation record).
+  byte-identical `rustev.plan/2` and `PlanId`. Approved (A-31). Amended
+  2026-12-25 with a published schema of the template (3.17), so
+  implementation is in progress again (see the implementation record).
 amends:
   - "002-decision-contract-and-pure-core"
   - "006-cli-surface"
@@ -43,7 +44,8 @@ extends:
   # The new contract source files join the reviewed archive file list.
   - { spec: "031-public-api-and-release-family", unit: { kind: directory, path: "tools/rustev-release/" }, nature: additive }
   # The generated document declarations gain `rustev.profile/1`,
-  # `rustev.plan-diff/1` and the plan's `instantiation` member.
+  # `rustev.plan-diff/1`, the plan's `instantiation` member and the template
+  # (3.17).
   - { spec: "027-node-and-wasm-bindings", unit: { kind: directory, path: "integrations/rustev-node/" }, nature: additive }
   - { spec: "027-node-and-wasm-bindings", unit: { kind: directory, path: "integrations/rustev-wasm/" }, nature: additive }
   # The CLI's profile and diff renderings live in the shared command
@@ -729,6 +731,51 @@ command with a subcommand path is matched before its parent.
 4. Spec 002 3.9.4's phases, 3.9.5's categories 1 to 11 and spec 003's
    category 12 are unchanged; instantiation refusals have their own type.
 
+### 3.17 The template schema
+
+Added 2026-12-25 (owner decision of 2026-12-24). The published schema of
+`rustev.definition/2` describes the instantiated definition, so a host or
+editor that checked a template against it was told, wrongly, that a valid
+template is invalid.
+
+1. `rustev-contract` emits one more JSON Schema under spec 027 3.2.2,
+   `rustev.definition-2.template.schema.json`, titled
+   `rustev.definition/2 template`. It is a second description of an existing
+   document version, not a new version: a template's `schema` member stays
+   `rustev.definition/2`. The definition schemas, every other schema, and
+   every plan, identity and refusal are unchanged. A host picks this schema
+   for a document that uses any member of 3.1.1, and it also admits a
+   version 2 definition that uses none. A version 1 document uses the
+   version 1 schema.
+2. It is derived from the types that read a template: `Definition` for
+   everything core parses after it removes this spec's members, and the
+   types of 3.2 to 3.4 for those members. To the definition schema it adds
+   `parameters` and `variants`; `only_in` on inputs, steps, handlers, rules
+   and adjustments; `enabled` on all of those but inputs; and a parameter
+   reference beside the literal at each site of 3.3.2, but not where 3.3.3
+   or core refuses one (a policy predicate's `under` and `member_ref`, a
+   `corroborate` step's predicates, a backend other than a semantic step's).
+   It states the name grammar of 3.1.3 for declarations, `variants` and
+   `only_in`, the counts of 3.1.3 for parameters and variants, the type
+   bounds of 3.2.1, and unique variants, enum options and `one_of` values.
+3. Like every emitted schema it is descriptive, and core stays the authority
+   (027 3.2.2). A document it admits can still be refused, because it does
+   not state:
+   - rules between members: unique parameter names and record field names;
+     that a reference or an `only_in` names a declared parameter or variant;
+     that a default or bound has the declared type and lies within bounds;
+     which bounds and default a type or lock level needs (3.2.3 to 3.2.5);
+     that a set's item is an enum; and that a parameter's type and bounds
+     fit its sites (3.3.4);
+   - the limit of 4 096 reference sites, and the parse limits, which are
+     recorded in `x-rustev-parse-limits`;
+   - an exact step's `args`, which stay any JSON as in the definition
+     schema, so a reference there is not checked, even for an operator that
+     takes none; and
+   - that a reference in a `generate` step is refused: the definition's own
+     types admit one in that step's template parameters, vocabularies and
+     language, and this schema keeps that.
+
 ## 4. Out of scope
 
 Choosing a profile or variant for a request (the host's decision);
@@ -902,8 +949,8 @@ with the goldens `parameterized.*` (two profiles by two variants, their
 plans and `PlanId`s), and `crates/rustev-eval/tests/instantiated_replay.rs`.
 A template golden is named `*.template.json`: core reads it as canonical
 JSON, and the contract's definition schema describes the instantiated
-definition, not the template members of 3.1; describing those members in
-the schema is open. The runtime's capture still refuses a plan 3 and is
+definition, not the template members of 3.1. Describing those members was
+open until the schema of 3.17 (2026-12-25, below). The runtime's capture still refuses a plan 3 and is
 open for a later increment.
 
 **Increment 4 (plan diff and profile check).** `rustev-core` gains
@@ -943,6 +990,23 @@ Each is detected. The lock seed needed a test of its own:
 on a base profile even when the leaf overrides it. The `verify:cli` block
 is declared, `034` joins `VERIFIED_SPECS` and the `integrations-core`
 acceptance group, and the implementation is complete.
+
+**Increment 7, 2026-12-25 (the template schema, 3.17).** The owner decided on
+2026-12-24 to publish a separate, additive schema of the template in the next
+minor release. `schema_emit` derives it from `Definition` and the types of
+`parameter`, which now carry the bounds of 3.2.1 as schema attributes; no
+other schema held those types, so every other committed schema keeps its
+bytes. The Node and WebAssembly document declarations gain
+`RustevDefinition2Template`. A new golden,
+`parameterized-sites.template.json`, holds a reference at every kind of site,
+and `parameterized-sites.refusals.json` lists changes to it in two lists:
+those the schema refuses, and those only core refuses (the rules of 3.17.3).
+Core's `instantiate_analysis` refuses every entry of both. The contract's
+`parameterized_wire` checks both lists against the schema, and checks every
+committed `*.template.json`, which the definition schema's test leaves out.
+Both tests are in the `verify:cli` block. This amendment moves
+`implementation` back to `in-progress`; the move to `complete` is a separate
+change that the owner signs.
 
 ## Decisions at approval
 
