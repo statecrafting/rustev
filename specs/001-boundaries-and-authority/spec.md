@@ -505,3 +505,12 @@ accepted.
 `supply-chain` job fail on every pull request (seen on #624). The lockfile
 moves all three to 1.0.230, the next release. No manifest and no `deny.toml`
 entry changes.
+
+## Tool installation record (2026-12-25)
+
+Check tools are installed fresh instead of restored from a cache, as
+hardening. The `semver` job of `release-checks.yml` builds cargo-semver-checks
+and wasm-bindgen, and the `wasm` job of `bindings.yml` builds wasm-bindgen and
+wasm-opt, each at its exact pin and from its own lockfile, before the job
+restores its cargo cache. The cargo registry, git and `target` caches stay as
+they were. The cost is about five minutes in each of the two jobs.

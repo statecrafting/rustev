@@ -4,7 +4,7 @@
       "contentHash": "1ccc0c5f65043cfb26e4f0988fa922da7659a3e9df023835ee37bb03d149049e"
     },
     ".github/workflows/bindings.yml": {
-      "contentHash": "bffa238bc7e0bed10381ead3b33fcfbf4d9147e2c8f46ab11ab311fa8c7453e6"
+      "contentHash": "100b5aea8998f7373438d959af3d2638b4957f738e97773a9b8eeec0c0b2ed8a"
     },
     ".github/workflows/boundaries.yml": {
       "contentHash": "1783ca47d506131fb7c3c2c46f952d0dfddbe614d3396757313f0d066621222c"
@@ -13,7 +13,7 @@
       "contentHash": "a8be39f18537ff8c9a2204ce731ba57e165602b8d0848d86b9e7e9569d735449"
     },
     ".github/workflows/release-checks.yml": {
-      "contentHash": "1a5d827da3ca69ee20e21a7443d87d2a68db83d877ffdb40b712f5b05381dbc4"
+      "contentHash": "7ae579a2a0117b4a57e69652d9375a6ea433284d54342ea5d7ee95a44622430c"
     },
     ".github/workflows/release.yml": {
       "contentHash": "c46e7eb28e6f71370809ee662f2cb8760ab470e42b752904647e5a619f61783b"
