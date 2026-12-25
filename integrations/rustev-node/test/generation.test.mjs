@@ -222,3 +222,48 @@ test('row 8, telemetry (080 3.6): a generate step span is exported, with no gene
   assert.equal(digests.length, 2);
   for (const d of digests) assert.ok(!exported.includes(d.replace('sha256:', '')), d);
 });
+
+test('081 3.10: a plan that screens an input keeps its required telemetry, with no screened text', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'rustev-node-screening-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, 'trace.jsonl');
+  const telemetry = { exporter: { kind: 'jsonl', path }, acknowledgement: 'exported', requireTelemetry: true,
+    key: { bytes: new Uint8Array(32).fill(7), keyId: 'test' } };
+  const core = (p) => JSON.parse(readFileSync(join(root, 'crates/rustev-core/tests/golden', p)));
+  const desc = { ...descriptor, backend_id: 'screen', operations: [{ operation: 'proposition', output: 'screen', max_options: 2,
+    screen: { policy_version: 'synthetic/1', categories: ['injection'], max_text_bytes: 48, text_unit_bytes: 16 } }] };
+  const text = 'CANARY-081 input';
+  const value = (field, provenance, v) => ({ field, value: v, provenance, as_of_ms: NOW, source: 'synthetic' });
+  const screenedSnapshot = { ...JSON.parse(snapshot), entries: [
+    value('request', 'user-supplied', { text, behaviour_text: 'calm' }),
+    value('candidates', 'third-party', [{ id: 'a', description: `${text} blocked` }, { id: 'b', description: text }]),
+  ] };
+  const infer = async (call) => ({ charge, remote: 'finished', output: { screen: {
+    blocked: Buffer.from(call.projection).includes('blocked'), categories: [], units: 'not_reported' } } });
+  const run = async (options) => {
+    const { e, delivered } = await engine(t, infer, { ...options, desc });
+    const p = await e.compile({ definition: core('screening.definition.json'), descriptors: [desc] });
+    const r = await p.decide({ decisionId: 'd', snapshot: screenedSnapshot, evaluationTimeMs: NOW });
+    return { r, delivered, stats: e.gauges().telemetry };
+  };
+  const { r, delivered, stats } = await run({ telemetry });
+  assert.equal(r.completion, 'judged');
+  assert.equal(r.delivery.kind, 'acknowledged');
+  assert.deepEqual(delivered, (await run()).delivered);
+  assert.deepEqual(stats.spans.lost, {});
+
+  const exported = readFileSync(path, 'utf8');
+  const steps = exported.trim().split('\n').map(JSON.parse).filter((l) => l.name === 'rustev.step');
+  const kinds = steps.map((l) => [l.attributes['rustev.step.id'].v, l.attributes['rustev.step.kind'].v]);
+  assert.deepEqual(kinds, [['screen:caller_text:0', 'screen'], ['screen:behaviour:0', 'screen'],
+    ['screen:catalogue:0:items', 'exact'], ['screen:catalogue:0', 'screen']]);
+  const list = steps[3];
+  assert.equal(list.attributes['rustev.screening.count.blocked'].v, 1);
+  assert.equal(list.attributes['rustev.screening.count.pass'].v, 1);
+  assert.deepEqual(list.events.filter((e) => e.name === 'rustev.screening.result').map((e) => e.attributes.verdict.v),
+    ['blocked', 'pass']);
+  assert.ok(!exported.includes('CANARY-081'));
+  const digests = r.evidence.core.recorded.screening.map((e) => e.text_digest.replace('sha256:', ''));
+  assert.equal(digests.length, 4);
+  for (const d of digests) assert.ok(!exported.includes(d), d);
+});
