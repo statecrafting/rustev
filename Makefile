@@ -3,7 +3,8 @@
 #   make tools    install the pinned spec-spine into .bin
 #   make gate     read-only: judge the corpus (meaningful with no code at all)
 #   make refresh  writing: recompute the committed shard trees
-#   make code     build, test, clippy, fmt and the boundary check
+#   make code     build, test, clippy, fmt, the boundary check and the bump
+#                 comparison's tests
 #   make boundaries  the dependency rules of spec 001 section 3.4
 #   make verify   every approved spec's declared acceptance (`spec-spine verify`)
 #   make landing-status  read-only: next actions for open pull requests
@@ -19,7 +20,7 @@ CRATE_MANIFESTS := $(wildcard crates/*/Cargo.toml backends/*/Cargo.toml tools/*/
 SKIP_NOTE := no crate exists yet, so cargo has nothing to judge
 VERIFIED_SPECS := 001 002 003 004 005 006 007 008 009 010 011 012 013 014 015 017 019 020 021 022 023 026 027 028 029 030 031 033 034 035 036 037 038 039 040 041 042 043 044 045 049 059 060 061 063 064 065 066 067 068 069 070 072 073 074 075 076 078 079 080
 
-.PHONY: tools gate refresh code build test clippy fmt boundaries verify verified-specs release-candidate adoption msrv semver changelog conformance conformance-harvest bindings landing-status
+.PHONY: tools gate refresh code build test clippy fmt boundaries verify verified-specs release-candidate adoption msrv semver changelog conformance conformance-harvest bindings landing-status bump-compare-test
 
 tools:
 	@test -n "$(SPEC_SPINE_VERSION)" || { echo "no required_version in spec-spine.toml"; exit 3; }
@@ -38,7 +39,7 @@ refresh:
 	$(SPEC_SPINE) compile
 	$(SPEC_SPINE) index
 
-code: build test clippy fmt boundaries
+code: build test clippy fmt boundaries bump-compare-test
 
 build:
 	@if [ -z "$(CRATE_MANIFESTS)" ]; then echo "$(SKIP_NOTE)"; else set -x; cargo build --workspace --locked; fi
@@ -54,6 +55,11 @@ fmt:
 
 boundaries:
 	@if [ -z "$(CRATE_MANIFESTS)" ]; then echo "$(SKIP_NOTE)"; else set -x; cargo run -p rustev-boundaries --locked --quiet; fi
+
+## Spec 083: the version-bump comparison, against throwaway repositories.
+## Needs python3 and git.
+bump-compare-test:
+	python3 -I tools/rustev-release/tests/test_bump_compare.py
 
 ## Authoritative acceptance list for CI partition validation.
 verified-specs:

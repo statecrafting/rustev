@@ -2,7 +2,7 @@
 id: "083-a-version-bump-is-reviewed"
 title: "A version bump is reviewed (amends 058)"
 status: approved
-implementation: pending
+implementation: in-progress
 created: "2026-12-23"
 summary: >
   Ratified by the owner on 2026-12-25 (A-106). A version bump changes about 400 files, because the compiler's
@@ -48,7 +48,8 @@ obligations:
 # 083: A version bump is reviewed (amends 058)
 
 Approved: ratified by the owner on 2026-12-25 (A-106), accepting every
-recommendation the draft wrote; implementation is pending.
+recommendation the draft wrote. Increment 1 is built (see the implementation
+record); increment 2 waits for a statecraft-cli release.
 The approved text of 058 is not edited; this spec records what it adds to its
 3.8, step 1.
 
@@ -99,6 +100,37 @@ needs Python 3 with no package and `git`, runs from any folder of the
 repository with the same result, and prints each changed file with a label.
 Exit status: 0 without an error, 1 with at least one error, 2 when it could
 not run.
+
+**Clarification (2026-12-25): the labels and the JSON shape.** The labels are
+a closed list: `mechanical`, `timing`, `authored`, `read`. FILE holds one
+object with exactly these members:
+
+```json
+{"schema": "rustev/bump-labels/v1", "base": "<commit id>", "head": "<commit id>",
+ "old": "0.8.1", "new": "0.9.0",
+ "files": [{"path": "<path>", "label": "read"}], "notes": ["..."], "errors": ["..."],
+ "single_file_digests": [{"digest": "<64 hex digits>", "path": "<path>"}]}
+```
+
+- `files` holds every changed path exactly once, as Git stores it, sorted.
+  Moves are not detected: a move is a deletion and an addition. A changed
+  path that is not valid UTF-8 has no exact JSON string; it is an error, named
+  in `errors`, and is the only changed path not in `files`.
+- `single_file_digests` holds each new digest that replaced an old one in one
+  file only (3.2 cannot compare it with anything), sorted by digest, then
+  path. It is always present. A path is written as in `files`; one that is not
+  valid UTF-8 is left out here too, and is in `errors`, so the exit is 1.
+- `notes` and `errors` are sentences for a reader, one line each. Only the
+  emptiness of `errors` has a meaning for a program, and it equals exit 0.
+- `base` and `head` are the full ids of the commits that were read.
+- After exit 2 nothing is labelled: nothing is on standard output and FILE
+  does not exist, even when an earlier run had left one. With errors the
+  files are still labelled, for the reader; leaving none out is the caller's
+  duty (3.4, item 5).
+- FILE is the only file written, and it is refused inside the repository.
+- The reason for each label is on standard output, not in FILE.
+
+A change of this shape or of the list is a new `schema` value.
 
 ### 3.2 What mechanical means
 
@@ -203,6 +235,50 @@ implementation, which is a statecraft-cli change.
 - `make code`, declared verification and `make gate` pass.
 - For increment 2: the first bump after it has a review verdict on its exact
   head that names what was left out.
+
+## Implementation record
+
+**2026-12-25. Increment 1: the tool and its tests.**
+
+- **The tool** is `tools/rustev-release/bump-compare.py`, one file. It reads
+  both commits with `git ls-tree -r -z` and `git cat-file --batch`, which apply
+  no attribute, filter, textconv, external diff or rename rule. It drops every
+  inherited `GIT_*` variable, ignores replacement objects, and lets a partial
+  clone fetch nothing: a missing object is exit 2.
+- **Readings of 3.2.** A file in a digest conflict is `authored` (item 2: it
+  fails another condition). "Replaced" (item 3) includes a digest that left a
+  modified file whose text also changed, since the two cannot be told apart;
+  the digests of a deleted or moved file are not included. "Somewhere in the
+  tree" includes paths and link targets, in either letter case. JSON with a
+  repeated key is not JSON here, because readers disagree on which value
+  counts.
+- **The tests** are `tools/rustev-release/tests/test_bump_compare.py`, run by
+  `make code` through the target `bump-compare-test`. CI's code job runs
+  `cargo test` and not `make code`, so `tests/bump_compare.rs` runs them there.
+  They cover section 5's rows 1 to 7. Row 8 belongs to 3.4. Row 9 was checked
+  against the history, below, because a CI checkout does not hold it.
+- **The past bumps**, each merge commit against its parent. The ten of the
+  acceptance have errors only for 0.2.0 and 0.8.0; 0.9.1 came after the draft.
+
+  | Bump | Files | mechanical | timing | authored | read | Errors | Notes |
+  |---|---|---|---|---|---|---|---|
+  | 0.1.0 to 0.2.0 (#351) | 250 | 215 | 3 | 21 | 11 | 3 | 16 |
+  | 0.2.0 to 0.3.0 (#370) | 257 | 228 | 5 | 19 | 5 | 0 | 0 |
+  | 0.3.0 to 0.4.0 (#480) | 267 | 234 | 3 | 18 | 12 | 0 | 0 |
+  | 0.4.0 to 0.4.1 (#511) | 269 | 245 | 2 | 18 | 4 | 0 | 0 |
+  | 0.4.1 to 0.5.0 (#528) | 284 | 260 | 2 | 18 | 4 | 0 | 0 |
+  | 0.5.0 to 0.6.0 (#545) | 324 | 301 | 1 | 18 | 4 | 0 | 0 |
+  | 0.6.0 to 0.7.0 (#568) | 392 | 369 | 1 | 18 | 4 | 0 | 0 |
+  | 0.7.0 to 0.8.0 (#604) | 403 | 378 | 2 | 18 | 5 | 1 | 0 |
+  | 0.8.0 to 0.8.1 (#633) | 409 | 386 | 1 | 18 | 4 | 0 | 0 |
+  | 0.8.1 to 0.9.0 (#644) | 409 | 384 | 2 | 18 | 5 | 0 | 0 |
+  | 0.9.0 to 0.9.1 (#671) | 416 | 388 | 2 | 20 | 6 | 0 | 0 |
+
+- **Running time.** #644 takes 2.1 s of processor time on an Apple silicon
+  Mac. The longest of the eleven took 12.3 s of elapsed time, on a machine
+  loaded far beyond its cores. Time grows linearly with the two trees: three
+  planted fixtures of 40 MB each took 39 s of processor time and 1.3 GB of
+  memory. It has not been measured on a CI runner.
 
 ## Verification
 
