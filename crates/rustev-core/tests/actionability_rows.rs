@@ -467,3 +467,105 @@ fn a_terminal_check_issues_no_semantic_request() {
     .unwrap();
     assert!(!ev.pending().is_empty());
 }
+
+#[test]
+fn provenance_within_needs_every_class_of_a_step_value() {
+    // 3.4.7: a value of two classes is within neither class alone.
+    let mut v = graded(json!({ "continue_with_notice": { "notice": "n" } }));
+    v["inputs"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "name": "note",
+        "type": { "text": { "max_bytes": 8 } }, "provenance": ["user-supplied"],
+        "freshness": "not_required" }));
+    v["steps"].as_array_mut().unwrap().push(json!({ "id": "both", "body": { "exact": {
+        "op": "compare", "version": 1, "args": { "predicate": { "all": [
+            { "cmp": { "left": { "ref": "input:district/name" }, "op": "eq", "right": { "lit": { "text": "old-town" } } } },
+            { "cmp": { "left": { "ref": "input:note" }, "op": "eq", "right": { "lit": { "text": "hi" } } } }] } } } } }));
+    v["policy"]["on_unresolved"] = json!([
+        { "target": "step:both", "reasons": "any", "action": "as_unmet" }]);
+    let note = json!({ "field": "note", "value": "hi", "provenance": "user-supplied",
+        "as_of_ms": NOW - 1_000, "source": "form" });
+    for (classes, want) in [
+        (json!(["user-supplied"]), "outside"),
+        (json!(["third-party"]), "outside"),
+        (json!(["user-supplied", "third-party"]), "within"),
+    ] {
+        v["policy"]["rules"] = json!([
+            { "id": "within", "when": { "provenance_within": { "ref": "step:both", "classes": classes } },
+              "then": { "escalate": { "reason": "within" } } },
+            { "id": "outside", "when": "always", "then": { "escalate": { "reason": "outside" } } }]);
+        let (j, _) = run_graded(&v, vec![district("old-town", None), note.clone()]);
+        assert!(
+            matches!(&j.outcome, Outcome::Escalate { reason, .. } if reason == want),
+            "{classes}: {:?}",
+            j.outcome
+        );
+    }
+}
+
+#[test]
+fn a_downgraded_list_is_read_at_its_lower_grade() {
+    // 3.3: a hard gate on the list itself sees the downgrade.
+    let mut v = eq::base();
+    v["policy"] = json!({ "adjustments": [],
+        "on_unresolved": [{ "target": "input:hotels", "reasons": "any",
+                            "action": { "escalate": { "reason": "weak" } } }],
+        "rules": [
+            { "id": "listed", "when": { "nonempty": "input:hotels" },
+              "then": { "escalate": { "reason": "listed" } } },
+            { "id": "other", "when": "always", "then": { "escalate": { "reason": "other" } } }] });
+    let hotels = json!({ "field": "hotels", "value": [{ "id": "a", "price": "9", "description": "d" }],
+        "provenance": "system-of-record", "as_of_ms": NOW - 1_000, "source": "catalogue" });
+    // One item: at least one passes, more than one downgrades.
+    for (op, want) in [("ge", "listed"), ("gt", "weak")] {
+        v["actionability"] = json!({
+            "caller_controlled": [], "remediations": [], "questions": [], "constraint_groups": [],
+            "checks": [{ "id": "enough", "subject": "hotels",
+                "test": { "cmp": { "left": { "len": { "ref": "input:hotels" } }, "op": op,
+                                   "right": { "lit": { "integer": 1 } } } },
+                "on_fail": { "by_provenance": {},
+                    "default": { "downgrade_grade": { "to": "hint", "notice": "few" } } } }] });
+        let (j, _) = run_graded(&v, vec![hotels.clone()]);
+        assert!(
+            matches!(&j.outcome, Outcome::Escalate { reason, .. } if reason == want),
+            "{op}: {:?}",
+            j.outcome
+        );
+    }
+}
+
+#[test]
+fn a_test_that_faults_is_unevaluable_and_its_subject_invalid() {
+    // 3.4.3: an overflow is neither a pass nor a failure.
+    let mut def = trip();
+    def["actionability"]["checks"] = json!([{ "id": "size", "subject": "party.size",
+        "test": { "cmp": { "left": { "mul": { "left": { "ref": "input:party.size" },
+                                               "right": { "ref": "input:party.size" } } },
+                           "op": "ge", "right": { "lit": { "integer": 0 } } } },
+        "on_fail": { "by_provenance": {}, "default": "abstain" } }]);
+    def["policy"]["on_unresolved"][0] =
+        json!({ "target": "input:party.size", "reasons": "any", "action": "propagate" });
+    def["policy"]["rules"] = json!([{ "id": "go", "when": "always",
+        "then": { "propose": { "action": "go", "params": [] } } }]);
+    let size = |n: i64| {
+        json!({ "field": "party.size", "value": n, "provenance": "user-supplied",
+                "as_of_ms": T_NOW - 10, "source": "form" })
+    };
+    let (j, e) = decide(&def, vec![size(4_000_000_000_000)]);
+    let CheckStatus::Unevaluable { reason } = &e.checks.unwrap()[0].status else {
+        panic!("the check was evaluated")
+    };
+    assert!(
+        matches!(reason, Unresolved::InvalidInput { fields, .. } if fields == &["party.size"]),
+        "{reason:?}"
+    );
+    assert!(
+        matches!(&j.outcome, Outcome::UnresolvedAction { reason: r, .. } if r == reason),
+        "{:?}",
+        j.outcome
+    );
+    let (j, e) = decide(&def, vec![size(4)]);
+    assert_eq!(e.checks.unwrap()[0].status, CheckStatus::Passed);
+    assert!(matches!(j.outcome, Outcome::Propose { .. }));
+}

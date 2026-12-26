@@ -332,3 +332,192 @@ fn a_listed_reason_the_target_never_produces_adds_no_cause() {
         site.causes
     );
 }
+
+/// `base` with one handler on `target`.
+fn handled(target: &str, action: serde_json::Value) -> serde_json::Value {
+    let mut v = base();
+    v["inputs"].as_array_mut().unwrap().push(serde_json::json!(
+        { "name": "trip.note", "type": { "text": { "max_bytes": 16 } },
+          "provenance": ["user-supplied"], "freshness": "not_required" }));
+    v["policy"]["on_unresolved"] = serde_json::json!([
+        { "target": format!("input:{target}"), "reasons": "any", "action": action }]);
+    v
+}
+
+#[test]
+fn a_handler_cannot_address_the_caller_for_another_party() {
+    // 3.8.2, category 17 at a handler: an override, a remediation, a field.
+    let site = "policy:on_unresolved[0]";
+    let to = |p: &str| serde_json::json!({ "propagate_with": { "address": { "to": p, "reason": "x" } } });
+    let remedy = serde_json::json!({ "propagate_with": { "remediation": "send_future_window" } });
+    let ask = |f: &str| serde_json::json!({ "needs_input": { "fields": [f], "questions": [] } });
+    for (target, action, detail) in [
+        ("trip.note", to("caller"), "override-to-caller"),
+        ("account.region", remedy.clone(), "static party is upstream"),
+        ("trip.party", remedy.clone(), "static party is host"),
+        (
+            "trip.window",
+            ask("trip.party"),
+            "field-not-caller-supplied",
+        ),
+        (
+            "trip.window",
+            ask("account.region"),
+            "field-not-caller-supplied",
+        ),
+    ] {
+        refused(
+            &handled(target, action),
+            Category::CallerCannotAct,
+            site,
+            detail,
+        );
+    }
+    for (target, action) in [
+        ("trip.note", to("host")),
+        ("trip.note", remedy),
+        ("trip.window", ask("trip.window")),
+    ] {
+        assert!(result(&handled(target, action)).is_ok(), "{target}");
+    }
+}
+
+#[test]
+fn a_default_branch_covers_its_classes_in_the_static_party() {
+    // 3.8.3: the default stands for every class without a branch.
+    let mut v = base();
+    check_mut(&mut v)["on_fail"] = serde_json::json!({ "by_provenance": {},
+        "default": { "refuse": { "remediation": "send_future_window" } } });
+    refused(
+        &v,
+        Category::CallerCannotAct,
+        "check:future_window",
+        "trip.window (model-derived)",
+    );
+    check_mut(&mut v)["on_fail"]["by_provenance"]["model-derived"] = serde_json::json!("abstain");
+    let a = result(&v).expect("the default now covers the caller's class alone");
+    let b = &a.checks[0].branches;
+    assert_eq!((b.len(), b[1].party), (2, Party::Caller));
+}
+
+#[test]
+fn only_the_three_controllable_classes_may_be_declared() {
+    // 3.2.1.
+    let mut v = base();
+    v["actionability"]["checks"] = serde_json::json!([]);
+    for class in ["third-party", "system-of-record", "model-derived"] {
+        v["actionability"]["caller_controlled"] = serde_json::json!([class]);
+        refused(
+            &v,
+            Category::CallerCannotAct,
+            "definition",
+            "not-caller-controllable",
+        );
+    }
+    for class in [
+        "user-supplied",
+        "authenticated-app-field",
+        "attributed-claim",
+    ] {
+        v["actionability"]["caller_controlled"] = serde_json::json!([class]);
+        assert!(result(&v).is_ok(), "{class}");
+    }
+}
+
+#[test]
+fn each_structural_rule_refuses_its_own_defect() {
+    // 3.8.1, over the definition `base`, which compiles.
+    use Category::{InvalidDefinition as Structure, KindMismatch as Kind};
+    use serde_json::{Value, json};
+    let act = |v: &mut Value, member: &str, x: Value| v["actionability"][member] = x;
+    let user = |v: &mut Value, k: Value| {
+        check_mut(v)["on_fail"]["by_provenance"]["user-supplied"] = k;
+    };
+    let remedy = |code: &str, party: &str| json!({ "code": code, "for": party, "params": [] });
+    let ask = |text: String| json!([{ "id": "ask", "fields": ["trip.window"], "text": text }]);
+    type Row<'a> = (&'a str, &'a str, Category, &'a dyn Fn(&mut Value));
+    let rows: [Row<'_>; 14] = [
+        ("remediation:retry", "not built in", Structure, &|v| {
+            act(v, "remediations", json!([remedy("retry", "host")]))
+        }),
+        ("remediation:x", "unique code", Structure, &|v| {
+            act(
+                v,
+                "remediations",
+                json!([remedy("x", "host"), remedy("x", "caller")]),
+            )
+        }),
+        (
+            "remediation:x",
+            "caller, host or upstream",
+            Structure,
+            &|v| act(v, "remediations", json!([remedy("x", "none")])),
+        ),
+        ("question:ask", "1 to 1024 bytes", Structure, &|v| {
+            act(v, "questions", ask(String::new()))
+        }),
+        ("question:ask", "1 to 1024 bytes", Structure, &|v| {
+            act(v, "questions", ask("é".repeat(513)))
+        }),
+        ("definition", "sorted and duplicate-free", Structure, &|v| {
+            act(
+                v,
+                "caller_controlled",
+                json!(["user-supplied", "user-supplied"]),
+            )
+        }),
+        ("check:search", "check ids are unique", Structure, &|v| {
+            check_mut(v)["id"] = json!("search")
+        }),
+        (
+            "check:future_window",
+            "check ids are unique",
+            Structure,
+            &|v| {
+                let c = check_mut(v).clone();
+                act(v, "checks", json!([c, c]))
+            },
+        ),
+        ("check:future_window", "unknown subject", Structure, &|v| {
+            check_mut(v)["subject"] = json!("nowhere")
+        }),
+        (
+            "check:future_window",
+            "unknown constraint group",
+            Structure,
+            &|v| user(v, json!({ "relax": { "group": "g", "notice": "n" } })),
+        ),
+        ("check:future_window", "is not a code", Structure, &|v| {
+            user(
+                v,
+                json!({ "continue_with_notice": { "notice": "Bad Notice" } }),
+            )
+        }),
+        ("policy:rule:search", "does not name", Structure, &|v| {
+            v["policy"]["rules"][0]["then"] = json!({ "needs_input": {
+                "fields": ["trip.party"], "questions": ["ask_window"] } })
+        }),
+        ("check:future_window", "takes exactly", Structure, &|v| {
+            v["actionability"]["remediations"][0]["params"] =
+                json!([{ "name": "n", "type": "integer" }])
+        }),
+        ("check:future_window", "parameter \"n\"", Kind, &|v| {
+            v["actionability"]["remediations"][0]["params"] =
+                json!([{ "name": "n", "type": "integer" }]);
+            user(
+                v,
+                json!({ "refuse": { "remediation": { "code": "send_future_window",
+                "params": { "n": { "lit": { "text": "2" } } } } } }),
+            )
+        }),
+    ];
+    for (subject, detail, category, break_it) in rows {
+        let mut v = base();
+        break_it(&mut v);
+        refused(&v, category, subject, detail);
+    }
+    // The longest text a question may hold.
+    let mut v = base();
+    act(&mut v, "questions", ask("é".repeat(512)));
+    assert!(result(&v).is_ok());
+}

@@ -191,3 +191,44 @@ fn transient_is_true_only_for_the_three_reasons_of_3_6_4() {
     assert!(t(&invalid_output(), Some(Determinism::Unspecified)));
     assert!(!t(&invalid_output(), Some(Determinism::Bitwise)));
 }
+
+#[test]
+fn budget_and_deadline_failures_carry_their_own_cause() {
+    // 3.5.6 and 3.6.2; the noted backend plays no part (3.9.2).
+    let budget = Unresolved::BudgetExhausted {
+        resource: "cost_units".into(),
+    };
+    for (reason, cause, remediation, transient) in [
+        (
+            budget,
+            Cause::Budget {
+                resource: "cost_units".into(),
+            },
+            Remediation::with(
+                "raise_budget",
+                [(
+                    "resource".to_string(),
+                    RemediationValue::Text("cost_units".into()),
+                )],
+            ),
+            false,
+        ),
+        (
+            Unresolved::DeadlineExceeded,
+            Cause::Deadline,
+            Remediation::code("retry"),
+            true,
+        ),
+    ] {
+        let (_, a) = decide(
+            reason,
+            Some(FailureContext {
+                origin: Origin::Upstream,
+                determinism: Determinism::Bitwise,
+            }),
+        );
+        assert_eq!(a.caused_by, [cause]);
+        assert_eq!((a.computed, a.addressed_to), (Party::Host, Party::Host));
+        assert_eq!((a.remediation, a.transient), (remediation, transient));
+    }
+}
