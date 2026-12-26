@@ -467,7 +467,13 @@ impl ContextSource for AicortexContext {
 
 #[cfg(test)]
 mod tests {
-    use aicortex_types::{Namespace, SubjectKey, SubjectKind};
+    use aicortex_claims::{AdmissionRef, Certainty, ClaimRecord, SlotId, TxStamp, ValidTime};
+    use aicortex_types::{
+        AuthorityLevel, Claim, ClaimId, ClaimParts, EpistemicStatus, Namespace, ProposalId,
+        Provenance, SourceRef, SourceSystem, Sourcing, Stance, SubjectKey, SubjectKind,
+        SupersessionRule,
+    };
+    use rahi_types::Sub;
 
     use super::*;
 
@@ -547,5 +553,175 @@ mod tests {
             mapped(BoundKind::Text, &ClaimValue::Integer(3)),
             Err("integer".into())
         );
+    }
+
+    fn text(v: &str) -> ClaimValue {
+        ClaimValue::Text(v.into())
+    }
+
+    fn provenance() -> Provenance {
+        Provenance::captured(
+            SourceRef::new(SourceSystem::new("mail").unwrap()),
+            UnixSeconds::new(1),
+            UnixSeconds::new(2),
+        )
+    }
+
+    fn claim_id(n: u128) -> ClaimId {
+        ClaimId::from_uuid(uuid::Uuid::from_u128(n))
+    }
+
+    fn candidate(n: u128, value: ClaimValue) -> ProjectionCandidate {
+        ProjectionCandidate {
+            claim_id: claim_id(n),
+            value,
+            authority: AuthorityLevel::UserAsserted,
+            sourcing: Sourcing::User,
+            certainty: Certainty::Definite,
+            superseded: Vec::new(),
+            provenance: provenance(),
+            hostile_content: false,
+            origin_erased: false,
+        }
+    }
+
+    /// A history holding `claims`, each `(id, recorded_at)`, at transaction
+    /// sequence `id`.
+    fn history(claims: &[(u128, u64)]) -> ClaimHistory {
+        let b = binding("note");
+        let mut h = ClaimHistory::new();
+        for (n, recorded_at) in claims {
+            h.append_claim(ClaimRecord {
+                claim: Claim::new(ClaimParts {
+                    id: claim_id(*n),
+                    scope: Scope::personal(Sub::new("traveler")),
+                    subject: b.subject.clone(),
+                    predicate: b.predicate.clone(),
+                    value: text("unread"),
+                    slot: None,
+                    epistemic: EpistemicStatus::plain(Stance::Asserted).unwrap(),
+                    provenance: provenance(),
+                }),
+                valid: ValidTime::Timeless,
+                source_time: None,
+                source_seq: None,
+                tx: TxStamp {
+                    seq: u64::try_from(*n).unwrap(),
+                    recorded_at: UnixSeconds::new(*recorded_at),
+                },
+                authority: AuthorityLevel::UserAsserted,
+                admission: AdmissionRef {
+                    proposal: ProposalId::from_uuid(uuid::Uuid::from_u128(*n)),
+                    policy_id: "synthetic".into(),
+                    policy_version: 1,
+                    sourcing: Sourcing::User,
+                },
+                supersession: SupersessionRule::ExplicitOnly,
+                hostile_content: false,
+                origin_erased: false,
+            })
+            .unwrap();
+        }
+        h
+    }
+
+    /// The outcome and the snapshot entries of a `text` field over `state`.
+    fn field(state: SlotState, history: &ClaimHistory) -> (FieldOutcome, Vec<Entry>) {
+        let b = binding("note");
+        let view = SlotView {
+            slot: SlotId {
+                scope: "unread".into(),
+                subject_namespace: b.subject.namespace.to_string(),
+                subject_kind: b.subject.kind.to_string(),
+                subject_key: b.subject.key.to_string(),
+                predicate: b.predicate.clone(),
+                slot: None,
+            },
+            state,
+        };
+        let mut entries = Vec::new();
+        let outcome = map_slot(&b, Some(&view), history, &mut entries);
+        (outcome, entries)
+    }
+
+    #[test]
+    fn a_claim_without_a_revision_or_a_representable_time_is_unidentifiable() {
+        // Section 5: a claim without a stable revision is never current.
+        let known = history(&[(1, 1_800_000_000)]);
+        let (ok, entries) = field(SlotState::Value(vec![candidate(1, text("a"))]), &known);
+        assert!(matches!(ok, FieldOutcome::Supplied(_)), "{ok:?}");
+        assert_eq!(entries.len(), 1);
+
+        let far = history(&[(1, u64::MAX / 1_000)]);
+        let overflowing = history(&[(1, u64::MAX)]);
+        for (h, id) in [(&known, 2), (&far, 1), (&overflowing, 1)] {
+            let state = SlotState::Value(vec![candidate(id, text("a"))]);
+            assert_eq!(
+                field(state, h),
+                (FieldOutcome::Missing(Missing::Unidentifiable), Vec::new())
+            );
+        }
+        // In a conflict one such claim refuses the field whole: no entry of
+        // the claims before it is left behind.
+        let state = SlotState::Conflicted(vec![candidate(1, text("a")), candidate(2, text("b"))]);
+        assert_eq!(
+            field(state, &known),
+            (FieldOutcome::Missing(Missing::Unidentifiable), Vec::new())
+        );
+    }
+
+    #[test]
+    fn a_kind_mismatch_in_a_conflict_leaves_no_entry() {
+        let h = history(&[(1, 10), (2, 20)]);
+        let state = SlotState::Conflicted(vec![
+            candidate(1, text("a")),
+            candidate(2, ClaimValue::Integer(3)),
+        ]);
+        assert_eq!(
+            field(state, &h),
+            (
+                FieldOutcome::Missing(Missing::KindMismatch("integer".into())),
+                Vec::new()
+            )
+        );
+    }
+
+    #[test]
+    fn erased_and_hostile_claims_supply_nothing() {
+        let h = history(&[(1, 10), (2, 20), (3, 30)]);
+        let mut erased = candidate(1, text("a"));
+        erased.origin_erased = true;
+        let mut hostile = candidate(2, text("b"));
+        hostile.hostile_content = true;
+        assert_eq!(
+            field(SlotState::Value(vec![erased.clone()]), &h),
+            (FieldOutcome::Missing(Missing::OriginErased), Vec::new())
+        );
+        // Beside a usable claim, only the usable one is supplied.
+        let state = SlotState::Conflicted(vec![erased, hostile, candidate(3, text("c"))]);
+        let (outcome, entries) = field(state, &h);
+        let FieldOutcome::Supplied(supplied) = outcome else {
+            panic!("{outcome:?}")
+        };
+        assert_eq!(supplied.len(), 1);
+        assert_eq!(supplied[0].tx_seq, 3);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].value, Value::from("c"));
+    }
+
+    #[test]
+    fn equal_claims_are_one_entry_and_a_conflict_keeps_each_distinct_value() {
+        let h = history(&[(1, 10), (2, 20), (3, 30)]);
+        let equal = vec![candidate(1, text("a")), candidate(2, text("a"))];
+        let (_, entries) = field(SlotState::Value(equal), &h);
+        assert_eq!(entries.len(), 1, "corroboration is not a conflict");
+        let state = SlotState::Conflicted(vec![
+            candidate(1, text("a")),
+            candidate(2, text("a")),
+            candidate(3, text("b")),
+        ]);
+        let (_, entries) = field(state, &h);
+        let values: Vec<&Value> = entries.iter().map(|e| &e.value).collect();
+        assert_eq!(values, [&Value::from("a"), &Value::from("b")]);
     }
 }

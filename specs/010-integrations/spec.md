@@ -495,6 +495,18 @@ builder stays spec 075's glibc image and cross-compiles to the
 platform's musl target. Spec 042's record has the local build and
 `check.sh` run.
 
+**2026-12-26, test only (no claim of this spec changes).** Rules no test
+held are now tested. `rustev-aicortex`: a claim without a revision or with
+an unrepresentable time is `Unidentifiable` (section 5), an erased source
+supplies nothing, a refused field in a conflict leaves no entry, equal
+claims are one entry, a read knows nothing recorded after its time, and no
+host time refuses the read. `rustev-rahi`: the receipt's durability follows
+the store's node count, every transaction error but a refused batch is
+`acceptance_unknown`, the stored row's columns, and the migration set's
+requirement on `rahi.receipts`. `rustev-rahi/tests/manifests.rs` holds
+3.2.1 and 3.2.4 for the three crates: no default feature, and no
+`statecraft*` package in the lockfile.
+
 ## Questions settled by R-34
 
 The owner accepted the recommendations below when approving this spec. Each
