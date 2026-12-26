@@ -650,3 +650,124 @@ fn accepted_model_input_can_feed_request_guard_and_stop() {
     let d: Definition = serde_json::from_str(&wire).unwrap();
     run(&d).unwrap();
 }
+
+/// Spec 036, 3.9.2: a request field, guard or stop count reads only
+/// exact-derived steps, directly or through an exact step.
+#[test]
+fn requests_guards_and_stop_counts_refuse_steps_that_are_not_exact() {
+    use rustev_contract::definition::ProvenanceClass;
+    // The source's `unused` field is model-derived, so `lookup` is too.
+    let exact_source = |name: &str| {
+        let mut s = source(name);
+        for f in &mut s.operations.as_mut().unwrap()[0].item {
+            f.provenance = ProvenanceClass::SystemOfRecord;
+        }
+        s
+    };
+    for widen in [false, true] {
+        for consumer in ["request", "guard", "stop"] {
+            for read in ["step:lookup/truncated", "step:sum"] {
+                let r = json!({"ref":read});
+                let mut reader = serde_json::to_value(&base(widen).steps[0]).unwrap();
+                reader["id"] = json!("reader");
+                let body = &mut reader["body"][if widen { "widen" } else { "acquire" }];
+                let guard = json!({"cmp":{"left":r,"op":"ge","right":{"lit":{"integer":0}}}});
+                match (consumer, widen) {
+                    ("request", true) => body["base_request"]["optional"] = r,
+                    ("request", false) => body["request"]["optional"] = r,
+                    ("guard", true) => body["tiers"][0]["when"] = guard,
+                    ("guard", false) => body["when"] = guard,
+                    (_, true) => body["stop"] = json!({"unique_at_least":r}),
+                    (_, false) => body["stop"] = json!({"items_at_least":{"count":r}}),
+                }
+                let mut d = base(false);
+                d.steps.push(
+                    serde_json::from_value(json!({"id":"sum","body":{"exact":{"op":"arith",
+                        "version":1,"args":{"expr":{"add":{"left":{"ref":"step:lookup/truncated"},
+                        "right":{"lit":{"integer":1}}}}}}}}))
+                    .unwrap(),
+                );
+                d.steps.push(serde_json::from_value(reader).unwrap());
+                let l = d.limits.acquisition.as_mut().unwrap();
+                (l.max_calls, l.max_items, l.max_bytes) = (16, 20, 16384);
+                let e = run(&d).unwrap_err();
+                assert_eq!(e.category, Category::InvalidAcquisition, "{e}");
+                assert_eq!(e.subject, "step:reader");
+                assert_eq!(e.detail, format!("exact_request: {read}"));
+                let sources = [exact_source("catalog"), exact_source("other")];
+                compile_with_sources(&d, &[], &[], &sources, None).unwrap();
+            }
+        }
+    }
+}
+
+/// Spec 036, 3.9.4 and section 5: under hard cost an operation without a
+/// bounded cost is refused, however large the cap; one source is enough.
+#[test]
+fn hard_cost_refuses_an_operation_without_a_bounded_cost() {
+    use rustev_contract::execution::CostPolicy;
+    for cost in ["estimated", "unknown"] {
+        for widen in [false, true] {
+            let mut sources = [source("catalog"), source("other")];
+            sources[usize::from(widen)].operations.as_mut().unwrap()[0].cost =
+                serde_json::from_value(json!(cost)).unwrap();
+            let compile = |cost| {
+                let policy = common::execution(cost, vec![]);
+                compile_with_sources(&base(widen), &[], &[], &sources, Some(&policy))
+            };
+            let r = compile(CostPolicy::Hard {
+                max_units: 1_000_000,
+            })
+            .unwrap_err();
+            assert_eq!(r.category, Category::Budget);
+            assert_eq!(r.subject, "step:lookup");
+            compile(CostPolicy::Unlimited).unwrap();
+        }
+    }
+}
+
+/// Spec 036, 3.4.2 (one page without paging) and 3.9.4 (the acquisition
+/// ceilings are present exactly when an acquisition step is).
+#[test]
+fn unpaged_operations_and_ceilings_match_the_steps() {
+    for widen in [false, true] {
+        let mut sources = [source("catalog"), source("other")];
+        sources[usize::from(widen)].operations.as_mut().unwrap()[0].paging =
+            rustev_contract::acquisition::Paging::None;
+        let kind = if widen { "widen" } else { "acquire" };
+        let pages = format!("/steps/0/body/{kind}/limits/max_pages");
+        for (n, accepted) in [(1, true), (2, false)] {
+            let d = mutate(widen, &pages, json!(n));
+            match compile_with_sources(&d, &[], &[], &sources, None) {
+                Ok(_) => assert!(accepted),
+                Err(r) => {
+                    assert!(!accepted, "{r}");
+                    assert_eq!(r.category, Category::InvalidAcquisition);
+                }
+            }
+        }
+        let mut d = base(widen);
+        d.limits.acquisition = None;
+        let r = run(&d).unwrap_err();
+        assert_eq!(
+            (r.category, r.subject.as_str()),
+            (Category::Budget, "step:limits")
+        );
+    }
+    let mut d = base(false);
+    d.steps = vec![
+        serde_json::from_value(
+            json!({"id":"key","body":{"exact":{"op":"compose_key","version":1,
+        "args":{"parts":[{"value":{"lit":{"text":"a"}},"normalize":"exact"},
+        {"value":{"lit":{"text":"b"}},"normalize":"exact"}],"separator":":"}}}}),
+        )
+        .unwrap(),
+    ];
+    let r = run(&d).unwrap_err();
+    assert_eq!(
+        (r.category, r.subject.as_str()),
+        (Category::Budget, "step:limits")
+    );
+    d.limits.acquisition = None;
+    run(&d).unwrap();
+}
