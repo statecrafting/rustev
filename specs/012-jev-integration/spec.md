@@ -726,6 +726,14 @@ or empty, and every file is checked for the key before any is written.
 Each refusal happens before the journal is opened or any call is sent. No
 stage 2 or 3 result changes.
 
+**2026-12-26, code only (no claim of this spec changes).** A refusal that
+states a cost which cannot be read or converted has charge `unknown` (3.6.4),
+also where the host says refusals are not charged; its journal reservation
+stays liability. A result that was ready before the signal wins (spec 003,
+3.3.4) and is returned once the exchange sink has its record; when the caller
+stopped waiting, its final charge is offered (spec 009, 3.4.4). Test:
+`integrations/rustev-jev/tests/charge_and_end.rs`.
+
 ## Verification
 
 Run by `make verify` (012 is in `VERIFIED_SPECS`).

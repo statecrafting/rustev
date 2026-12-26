@@ -769,7 +769,13 @@ async fn attempt(
         r = &mut rx => return r.unwrap_or_else(|_| lost(ex.sent.may_have_sent())),
         _ = budget.expiry() => {}
     }
-    cancel_member(&inner, &ex, &attempt_id, rx)
+    match cancel_member(&inner, &ex, &attempt_id) {
+        Some(report) => report,
+        // The result was ready first; it wins (spec 003, 3.3.4). It is sent
+        // once the sink has the record, so wait for it; if the caller stops
+        // waiting before that, `finish` offers its charge.
+        None => rx.await.unwrap_or_else(|_| lost(ex.sent.may_have_sent())),
+    }
 }
 
 /// Whether a member leaving its exchange must assume its request bytes left
@@ -868,13 +874,13 @@ fn join(
 }
 
 /// Answer a raised signal (spec 009, 3.4.3). Jev has no cancel operation:
-/// `stopped` only when no request byte left the process and none can.
+/// `stopped` only when no request byte left the process and none can. `None`
+/// when the exchange already determined this member's result.
 fn cancel_member(
     inner: &Arc<Inner>,
     ex: &Arc<Exchange>,
     attempt_id: &str,
-    mut rx: oneshot::Receiver<AttemptReport>,
-) -> AttemptReport {
+) -> Option<AttemptReport> {
     let mut st = lock(&ex.state);
     let phase = st.phase;
     let others_waiting = st
@@ -882,14 +888,10 @@ fn cancel_member(
         .iter()
         .any(|m| m.attempt_id != attempt_id && m.status == Status::Waiting);
     let Some(m) = st.members.iter_mut().find(|m| m.attempt_id == attempt_id) else {
-        return lost(ex.sent.may_have_sent());
+        return Some(lost(ex.sent.may_have_sent()));
     };
     if m.status == Status::Delivered {
-        // The result was ready first; it wins (spec 003, 3.3.4).
-        drop(st);
-        return rx
-            .try_recv()
-            .unwrap_or_else(|_| lost(ex.sent.may_have_sent()));
+        return None;
     }
     let sent = match phase {
         Phase::Collecting => {
@@ -913,14 +915,15 @@ fn cancel_member(
     } else {
         "stopped before sending"
     };
-    cancelled_report(outcome, detail)
+    Some(cancelled_report(outcome, detail))
 }
 
 /// What the exchange determined for one member.
 struct Determined {
     outcome: Result<RawOutput, (RemoteCode, String)>,
     /// A charge the exchange reported, before attribution; `None` when
-    /// nothing was reported.
+    /// nothing was reported. `Some(Unknown)` is a refusal that stated a cost
+    /// with no value in the deployment's units.
     share: Option<Charge>,
 }
 
@@ -1073,12 +1076,12 @@ async fn run_exchange(
                     Some(code) => {
                         let reported = parse_refusal(&body);
                         fill_record(&mut record, &reported);
-                        // A refusal is charged only as reported.
+                        // A refusal is charged only as reported: a stated
+                        // cost that cannot be read stays `unknown` (3.6.4).
                         let charge = reported
                             .cost
                             .as_ref()
-                            .map(|_| exchange_charge(&reported, &inner.cost))
-                            .filter(|c| *c != Charge::Unknown);
+                            .map(|_| exchange_charge(&reported, &inner.cost));
                         if let Some(c) = charge {
                             record.exchange_charge = c;
                         }
@@ -1269,7 +1272,8 @@ fn finish(
                     *code,
                     detail.clone(),
                     d.share.map(|_| share),
-                    refusals_charged,
+                    // A refusal that stated an unusable cost is not free.
+                    refusals_charged || d.share == Some(Charge::Unknown),
                     sent,
                 )
                 .report(),
@@ -1295,8 +1299,21 @@ fn finish(
                 m.status = Status::Delivered;
                 m.settled = true;
                 settle(inner, m, report.charge);
+                // A final charge the response carried, to offer if the
+                // caller stops waiting before it has this report. The
+                // journal already holds it.
+                let last = match (d.share, share) {
+                    (Some(_), Charge::Observed { units }) if response.is_some() => {
+                        Some(ReconciliationOffer {
+                            attempt_id: m.attempt_id.clone(),
+                            observed_units: units,
+                            binding: inner.artifact.clone(),
+                        })
+                    }
+                    _ => None,
+                };
                 if let Some(tx) = m.tx.take() {
-                    reports.push((tx, report));
+                    reports.push((tx, report, last));
                 }
             } else if m.status == Status::Abandoned && !m.settled && response.is_some() {
                 // A charge learned after the member stopped waiting is
@@ -1335,7 +1352,13 @@ fn finish(
     }
     let retained = RetainedBytes { request, response };
     inner.exchanges.deliver(record, Some(retained));
-    for (tx, report) in reports {
-        let _ = tx.send(report);
+    for (tx, report, last) in reports {
+        // No one waits for it any more: it is never supplied, and its final
+        // charge is offered (spec 009, 3.4.4).
+        if tx.send(report).is_err()
+            && let Some(offer) = last
+        {
+            inner.exchanges.offer(offer);
+        }
     }
 }
