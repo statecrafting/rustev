@@ -232,3 +232,90 @@ fn budget_and_deadline_failures_carry_their_own_cause() {
         assert_eq!((a.remediation, a.transient), (remediation, transient));
     }
 }
+
+/// The topic's failure reads as unmet and the frustration's propagates, each
+/// failing with its own reason and context.
+fn decide_frustration(
+    topic: (Unresolved, FailureContext),
+    frustration: (Unresolved, FailureContext),
+) -> (Unresolved, rustev_contract::actionability::Action) {
+    let mut def = plan().plan.definition.clone();
+    for h in &mut def.policy.on_unresolved {
+        match h.target.as_str() {
+            "step:topic" => h.action = HandlerAction::AsUnmet,
+            "step:frustration" => h.action = HandlerAction::Propagate,
+            _ => {}
+        }
+    }
+    let compiled = compile(&def, &descriptors(), &[topic_calibration("1.5")]).expect("compiles");
+    let mut ev =
+        Evaluation::start(&compiled, &support_snapshot("pro", &[2, 5], 0), ts(NOW)).unwrap();
+    for r in ev.pending() {
+        let (reason, context) = if r.step == "topic" {
+            &topic
+        } else {
+            &frustration
+        };
+        ev.note_failure(&r.step, &r.instance, *context);
+        ev.supply(&r.step, &r.instance, Supplied::Failed(reason.clone()))
+            .unwrap();
+    }
+    let (j, _) = ev.finish("d-1").unwrap();
+    match j.outcome {
+        Outcome::UnresolvedAction { reason, action } => (reason, action),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// 3.5.6: the `backend` cause, its party, the remediation and `transient`
+/// are those of the request that produced the outcome's reason.
+#[test]
+fn the_backend_cause_is_the_request_that_produced_the_reason() {
+    let unavailable = |d: &str| Unresolved::BackendUnavailable { detail: d.into() };
+    let invalid = |d: &str| Unresolved::InvalidBackendOutput { detail: d.into() };
+    let context = |origin, determinism| FailureContext {
+        origin,
+        determinism,
+    };
+    let (host, upstream) = (
+        context(Origin::Host, Determinism::Unspecified),
+        context(Origin::Upstream, Determinism::Bitwise),
+    );
+    let cause = |step: &str, origin| {
+        vec![Cause::Backend {
+            step: step.into(),
+            origin,
+        }]
+    };
+
+    let (reason, a) = decide_frustration(
+        (unavailable("topic"), host),
+        (unavailable("frustration"), upstream),
+    );
+    assert_eq!(reason, unavailable("frustration"));
+    assert_eq!(a.caused_by, cause("frustration", Origin::Upstream));
+    assert_eq!(
+        (a.addressed_to, a.computed),
+        (Party::Upstream, Party::Upstream)
+    );
+
+    let (reason, a) =
+        decide_frustration((invalid("topic"), host), (invalid("frustration"), upstream));
+    assert_eq!(reason, invalid("frustration"));
+    assert_eq!(a.caused_by, cause("frustration", Origin::Upstream));
+    assert!(!a.transient);
+    assert_eq!(
+        a.remediation,
+        Remediation::with(
+            "report_backend",
+            [(
+                "step".to_string(),
+                RemediationValue::Text("frustration".into())
+            )]
+        )
+    );
+
+    // Several requests with that reason: the first in step order.
+    let (_, a) = decide_frustration((unavailable("down"), host), (unavailable("down"), upstream));
+    assert_eq!(a.caused_by, cause("topic", Origin::Host));
+}

@@ -887,6 +887,12 @@ classes (3.2.1), a handler's address, remediation and fields (3.8.2), the
 default branch in the static party (3.8.3), and fourteen structural refusals
 (3.8.1).
 
+**2026-12-26, code only (no claim of this spec changes).** The `backend`
+cause, its party, the `report_backend` step and `transient` are those of the
+failed request that produced the outcome's reason, the first in step and
+instance order when several did (3.5.6). Test:
+`crates/rustev-core/tests/actionability_origin.rs`.
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child
