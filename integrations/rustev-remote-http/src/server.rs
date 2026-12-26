@@ -909,6 +909,41 @@ mod tests {
     }
 
     #[test]
+    fn a_cancel_is_answered_stopped_only_for_a_confirmed_and_priced_stop() {
+        // Spec 009, 3.4.3 and I-6: support, acknowledgement, remote end and
+        // a final charge must all establish the stop.
+        let one = Charge::Observed { units: 1 };
+        let answer = |support, ack, remote, charge| {
+            let recorded = Recorded {
+                result: failure(RemoteCode::Cancelled, "SYNTHETIC"),
+                charge,
+                ack,
+                remote,
+            };
+            cancel_answer(support, &recorded)
+        };
+        use CancelAck::{Stopped, Unconfirmed};
+        use CancelSupport::{BestEffort, Confirmed};
+        use RemoteEnd::{Finished, PossiblyContinuing};
+        assert_eq!(
+            answer(Confirmed, Stopped, Finished, one),
+            RemoteCancelAnswer::Stopped { charge: one }
+        );
+        for (support, ack, remote, charge) in [
+            (BestEffort, Stopped, Finished, one),
+            (Confirmed, Unconfirmed, Finished, one),
+            (Confirmed, Stopped, PossiblyContinuing, one),
+            (Confirmed, Stopped, Finished, Charge::Unknown),
+        ] {
+            assert_eq!(
+                answer(support, ack, remote, charge),
+                RemoteCancelAnswer::Unconfirmed,
+                "{support:?} {ack:?} {remote:?} {charge:?}"
+            );
+        }
+    }
+
+    #[test]
     fn remote_deadline_only_for_a_confirmed_stop() {
         let stopped = map_report(
             cancelled(CancelAck::Stopped, Charge::Observed { units: 1 }),

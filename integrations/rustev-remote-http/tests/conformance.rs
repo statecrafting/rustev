@@ -103,6 +103,9 @@ async fn an_output_is_supplied_as_received_with_its_charge() {
         MemberOutcome::Output { .. }
     ));
     assert_eq!(rec.members[0].charge, Charge::Observed { units: 3 });
+    // The amount as reported, beside the converted charge (3.8.1).
+    assert_eq!(rec.reported_cost.as_ref().unwrap().amount, "2");
+    assert_eq!(rec.exchange_charge, Charge::Observed { units: 3 });
     assert_eq!(rec.binding, *c.binding());
     assert_eq!(rec.attribution, Attribution::Single);
     assert!(rec.bytes_sent && rec.request_digest.is_some() && rec.response_digest.is_some());
