@@ -355,6 +355,12 @@ spec 044, not on this status.
   entry, none warm). These numbers are not qualification, an acceptance
   threshold or a performance claim.
 
+**2026-12-26, code only (no claim of this spec changes).** The cold and warm
+reports add liability over one backend only. This report has no declaration
+that units are comparable, so for a cohort that used several backends
+`unknown_liability_units` is `unknown` (spec 004, 3.5.7). Test: in
+`crates/rustev-eval/src/optimization.rs`.
+
 ## Questions settled by R-34
 
 The owner accepted each recommendation below when approving this spec.
