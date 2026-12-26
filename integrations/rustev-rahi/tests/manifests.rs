@@ -30,7 +30,7 @@ fn the_integrations_enable_nothing_by_default() {
             .unwrap()
             .iter()
             .find(|p| p["name"] == name)
-            .unwrap_or_else(|| panic!("{name} is a workspace member"));
+            .unwrap_or_else(|| panic!("{name} is not in the workspace metadata"));
         let default = &package["features"]["default"];
         assert!(
             default.is_null() || default.as_array().is_some_and(Vec::is_empty),
