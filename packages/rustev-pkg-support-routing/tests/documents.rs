@@ -6,7 +6,9 @@ mod common;
 
 use common::*;
 use rustev_contract::Document;
-use rustev_contract::definition::Definition;
+use rustev_contract::definition::{
+    CalibrationRef, Cond, Definition, RequiredKind, StepBody, UncalibratedThreshold,
+};
 use rustev_contract::eval_report::DatasetProvenance;
 use rustev_contract::snapshot::Snapshot;
 use rustev_eval::dataset::DatasetManifest;
@@ -80,6 +82,80 @@ fn a_changed_threshold_changes_the_definition_bytes() {
     assert_ne!(
         pkg::definition(&p).unwrap().canonical().unwrap(),
         pkg::DEFINITION
+    );
+}
+
+/// The three deployment thresholds, each at the one place it is read: the
+/// `ambiguous` rule and the two arms of the `urgency` adjustment.
+fn thresholds(d: &mut Definition) -> [&mut rustev_contract::decimal::Decimal; 3] {
+    let rule = d.policy.rules.iter_mut().find(|r| r.id == "ambiguous");
+    let Cond::TopMassBelow { threshold, .. } = &mut rule.unwrap().when else {
+        panic!("ambiguous reads no top mass")
+    };
+    let urgency = d.policy.adjustments.iter_mut().find(|a| a.id == "urgency");
+    let Cond::Any(arms) = &mut urgency.unwrap().when else {
+        panic!("urgency has no arms")
+    };
+    let [
+        Cond::ExpectationAtLeast { value, .. },
+        Cond::MassAtLeast {
+            threshold: mass, ..
+        },
+    ] = &mut arms[..]
+    else {
+        panic!("urgency reads other values")
+    };
+    [threshold, value, mass]
+}
+
+#[test]
+fn each_threshold_reaches_only_its_own_condition() {
+    // Spec 007, 3.1.2: the thresholds are what a deployment sets.
+    type Pick = fn(&mut pkg::Params) -> &mut rustev_contract::decimal::Decimal;
+    let picks: [Pick; 3] = [
+        |p| &mut p.topic_threshold,
+        |p| &mut p.frustration_expectation,
+        |p| &mut p.deadline_threshold,
+    ];
+    for (i, pick) in picks.into_iter().enumerate() {
+        let mut params = pkg::Params::reference().unwrap();
+        *pick(&mut params) = dec("0.85");
+        let mut expected = pkg::definition(&pkg::Params::reference().unwrap()).unwrap();
+        *thresholds(&mut expected)[i] = dec("0.85");
+        assert_eq!(pkg::definition(&params).unwrap(), expected, "threshold {i}");
+    }
+}
+
+#[test]
+fn an_uncalibrated_topic_changes_only_how_topic_is_read() {
+    // Spec 007, 3.1.2 and spec 016, 3.1: everything else stays fixed.
+    let reason = "SYNTHETIC: not calibrated".to_string();
+    let uncalibrated = pkg::TopicCalibration::Uncalibrated {
+        reason: reason.clone(),
+    };
+    let mut expected = pkg::definition(&pkg::Params::reference().unwrap()).unwrap();
+    let topic = expected.steps.iter_mut().find(|s| s.id == "topic").unwrap();
+    let StepBody::Semantic(decl) = &mut topic.body else {
+        panic!("topic is not semantic")
+    };
+    decl.requires = RequiredKind::Distribution;
+    decl.calibration = CalibrationRef::None;
+    let rule = expected
+        .policy
+        .rules
+        .iter_mut()
+        .find(|r| r.id == "ambiguous");
+    let Cond::TopMassBelow {
+        uncalibrated_threshold,
+        ..
+    } = &mut rule.unwrap().when
+    else {
+        panic!("ambiguous reads no top mass")
+    };
+    *uncalibrated_threshold = UncalibratedThreshold::Declared { reason };
+    assert_eq!(
+        pkg::definition(&pkg::Params::with_topic(uncalibrated)).unwrap(),
+        expected
     );
 }
 

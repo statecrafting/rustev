@@ -77,7 +77,7 @@
       }
     ],
     "sectionDigests": {
-      "007-reference-package-support-routing": "48a07d68f9a6e7bac6fd932c5a5e411049f2678e99b5e93dfdbd9a74f34a14cc",
+      "007-reference-package-support-routing": "3ca9ea9de86dd9f1d1f30919734c73b49377f7ea4a6e1b280d13193b28926d84",
       "1-purpose": "bb9fe0060a0c8d1c401bde6242a12d38fc2ecea1d488d04522f3ea639af366df",
       "2-territory": "9175439862c2a9d263da66053f0f775651627690cb7416e02a66db1bc78ad162",
       "3-1-the-definition": "fefe26334a50dede19766cf9721a45447c9da6da64085c6733a56d9c651c5407",
@@ -89,7 +89,7 @@
       "5-observable-negative-cases": "346db68e4288b710fe3794b32a7bf6e387bee773203513ca185966084c8b7989",
       "acceptance": "f5050086d28f484922334bdd4e9f29cc9fdc22864252b9417ba065d9aaa29ce8",
       "contract-compatibility-record-2026-10-18": "af776aa87cd734d5038b3235b3d50843875160d2cebe161bc3cad33828fa06e3",
-      "implementation-record": "4dfc2685d1bfe859ed23d0f21dbb45c565071515cc6c4d03cc98acf8aeec8445",
+      "implementation-record": "67177d152513de75924bec135ad59df5750802e45ee5f99e0d489cb37a663a5c",
       "open-questions": "2abb469e26254117ecb48895b0806244bab7f0e2b1f3279ea6bc55d4a10ef2e4",
       "verification": "bb497c5e482367b12f8f9e86edb8b39f8b4f6c674db199c54f8c0f8d7cffd71a"
     },
@@ -115,6 +115,6 @@
     "summary": "The first domain package of increment 3 (design section 16.1, roadmap ordinal 007): `packages/rustev-pkg-support-routing`, a library that publishes the support-routing decision definition, its golden canonical documents, a declarative task adapter and evaluator configuration, and a synthetic labeled dataset, depending only on `rustev-contract` and `rustev-core`. It demonstrates that a domain is a package and not a core change, and that swapping the semantic backend (the rules backend's synthetic head against the Jev integration, spec 012) produces comparable reports with no change in any authority path. Approved (A-12, 2026-09-25) and amended by 016 (A-13, 2026-09-26); implemented.\n",
     "title": "Reference package: support routing"
   },
-  "shardHash": "f22da493acc92fab67606c5999e657d048f130871c8f5b6588bb85b81f0bfb60",
+  "shardHash": "b4671077858116ac813e8d7f2187561656f00f83523eafe4a86fbe5e0c2274dc",
   "specVersion": "1.11.0"
 }
