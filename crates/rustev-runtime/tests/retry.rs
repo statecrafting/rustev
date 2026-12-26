@@ -11,7 +11,7 @@ use common::*;
 use rustev_contract::descriptor::BackendDescriptor;
 use rustev_contract::execution::{CostPolicy, Delay, FailureClass as F};
 use rustev_contract::judgment::{Outcome, Unresolved};
-use rustev_contract::run::{AttemptEnd, Charge, RequestResult, Transition};
+use rustev_contract::run::{AttemptEnd, Charge, CostBound, CostModel, RequestResult, Transition};
 use rustev_core::seams::{AdapterFailure, CancelSignal};
 use rustev_runtime::{Completion, PrepareError};
 
@@ -474,4 +474,78 @@ async fn a_panicking_cost_disclosure_falls_back_only_when_declared() {
         topic(&d).result,
         RequestResult::Failed(Unresolved::BackendUnavailable { .. })
     ));
+}
+
+/// 3.6.2: the retry count starts again on a fallback target.
+#[tokio::test(flavor = "current_thread")]
+async fn a_fallback_target_gets_a_fresh_retry_count() {
+    let replica = Scripted::new(linear_head_replica(), |c| {
+        if c.n == 3 {
+            Answer::Fail(
+                AdapterFailure::Transient,
+                "blip".into(),
+                Charge::Observed { units: 1 },
+            )
+        } else {
+            ok(c.task(), 1)
+        }
+    });
+    let policy = execution(
+        CostPolicy::Unlimited,
+        vec![step_exec(
+            "topic",
+            2,
+            &[F::Transient],
+            Delay::None,
+            &[REPLICA],
+            &[F::Transient],
+        )],
+    );
+    let head = failing(AdapterFailure::Transient);
+    let d = run(&[(head, 8), (replica, 8)], Some(&policy)).await;
+    let t = topic(&d);
+    let targets: Vec<u32> = t.attempts.iter().map(|a| a.target).collect();
+    assert_eq!(targets, vec![0, 0, 1, 1]);
+    assert_eq!(t.result, RequestResult::Output { target: 1 });
+}
+
+/// 3.6.5 and 3.5.3: a fallback backend is checked against its bound
+/// descriptor and the hard budget, as the primary is.
+#[tokio::test(flavor = "current_thread")]
+async fn prepare_checks_a_fallback_backends_descriptor_and_cost_model() {
+    let policy = execution(
+        CostPolicy::Hard { max_units: 10 },
+        vec![step_exec(
+            "topic",
+            1,
+            &[],
+            Delay::None,
+            &[REPLICA],
+            &[F::Permanent],
+        )],
+    );
+    let prepare = |replica: Arc<Scripted>| {
+        let backends = [(answering(linear_head()), 8), (replica, 8)];
+        rig(config(1, 0, 3), &backends)
+            .rt
+            .prepare(support_compiled(Some(&policy)))
+            .err()
+    };
+    assert_eq!(prepare(answering(linear_head_replica())), None);
+    let mut changed = linear_head_replica();
+    changed.input_limit.max_bytes += 1;
+    assert_eq!(
+        prepare(answering(changed)),
+        Some(PrepareError::DescriptorMismatch {
+            backend_id: REPLICA.into()
+        })
+    );
+    let estimated = CostBound::Estimated { units: 1 };
+    assert_eq!(
+        prepare(answering(linear_head_replica()).with_cost(CostModel::Estimated, estimated)),
+        Some(PrepareError::HardBudgetUnenforceable {
+            backend_id: REPLICA.into(),
+            model: CostModel::Estimated
+        })
+    );
 }

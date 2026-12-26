@@ -6,6 +6,7 @@
 mod common;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use common::*;
 use rustev_contract::execution::{CostPolicy, Delay, ExecutionPolicy, FailureClass as F};
@@ -418,5 +419,112 @@ async fn an_estimate_above_an_enforceable_bound_is_a_violation() {
     // The first estimate already exceeds the limit, so nothing else is
     // reserved or dispatched.
     assert_eq!((c.estimated, c.bound_violations), (100, 1));
+    assert_eq!(c.final_cost, FinalCost::IncludesEstimates);
     assert!(!c.within_guaranteed_cap);
+}
+
+/// 3.5.4: liability keeps its units, so a hard budget admits nothing in the
+/// place of an attempt whose cost is unknown.
+#[tokio::test(flavor = "current_thread")]
+async fn liability_counts_against_a_hard_limit() {
+    let head = Scripted::new(linear_head(), |c| {
+        Answer::Output(support_output(c.task()), Charge::Unknown)
+    })
+    .with_cost(CostModel::Bounded, CostBound::Bounded { max_units: 6 });
+    let rig = rig(config(1, 0, 1), &[(head.clone(), 8)]);
+    let compiled = support_compiled(Some(&hard(10, vec![])));
+    let plan = Arc::new(rig.rt.prepare(compiled).unwrap());
+    let d = decided(done(start(&rig, &plan, "d1", &CancelSignal::new())).await);
+    assert_eq!(head.dispatched(), vec!["d1/topic//1".to_string()]);
+    for step in ["frustration", "explicit_deadline"] {
+        assert_eq!(result_of(&d, step), &budget_exhausted());
+    }
+    assert_eq!(d.record.cost.liability, 6);
+}
+
+/// 3.5.2: a refusal by the shared ledger gives the decision ledger its units
+/// back.
+#[tokio::test(flavor = "current_thread")]
+async fn a_shared_refusal_releases_the_decision_reservation() {
+    let head =
+        answering(linear_head()).with_cost(CostModel::Bounded, CostBound::Bounded { max_units: 4 });
+    let shared = Arc::new(Ledger::new(CostPolicy::Hard { max_units: 4 }));
+    // Another decision holds the whole shared ledger until the second
+    // request is about to reserve.
+    shared.reserve(4).unwrap();
+    let (ledger, calls) = (shared.clone(), AtomicUsize::new(0));
+    *head.before_bound.lock().unwrap() = Some(Box::new(move || {
+        if calls.fetch_add(1, Ordering::SeqCst) == 1 {
+            ledger.release(4);
+        }
+    }));
+    let rig = rig_with(
+        config(1, 0, 1),
+        &[(head.clone(), 8)],
+        SinkAnswer::Ack,
+        Some(shared),
+    );
+    let compiled = support_compiled(Some(&hard(4, vec![])));
+    let plan = Arc::new(rig.rt.prepare(compiled).unwrap());
+    let d = decided(done(start(&rig, &plan, "d1", &CancelSignal::new())).await);
+    assert_eq!(result_of(&d, "topic"), &budget_exhausted());
+    assert_eq!(
+        result_of(&d, "frustration"),
+        &RequestResult::Output { target: 0 }
+    );
+}
+
+/// 3.5.3: a hard shared ledger needs enforceable bounds even when the
+/// decision itself has no budget.
+#[tokio::test(flavor = "current_thread")]
+async fn a_hard_shared_ledger_refuses_undisclosed_and_unenforceable_costs() {
+    let shared_rig = |head: &Arc<Scripted>| {
+        let ledger = Arc::new(Ledger::new(CostPolicy::Hard { max_units: 10 }));
+        let backends = [(head.clone(), 8)];
+        rig_with(config(1, 0, 3), &backends, SinkAnswer::Ack, Some(ledger))
+    };
+    let head = answering(linear_head()).with_cost(CostModel::Bounded, CostBound::Unknown);
+    let rig = shared_rig(&head);
+    let plan = Arc::new(rig.rt.prepare(support_compiled(None)).unwrap());
+    let d = decided(done(start(&rig, &plan, "d1", &CancelSignal::new())).await);
+    assert!(head.dispatched().is_empty());
+    for r in &d.record.requests {
+        assert_eq!(r.result, budget_exhausted());
+    }
+    let head =
+        answering(linear_head()).with_cost(CostModel::Estimated, CostBound::Estimated { units: 1 });
+    assert!(matches!(
+        shared_rig(&head).rt.prepare(support_compiled(None)),
+        Err(PrepareError::HardBudgetUnenforceable { .. })
+    ));
+}
+
+/// 3.5.4: only a dispatched attempt keeps units. A deadline or cancellation
+/// seen after the cost disclosure returns them to the shared ledger.
+#[tokio::test(flavor = "current_thread")]
+async fn a_reservation_never_dispatched_returns_to_the_shared_ledger() {
+    for cancelled in [false, true] {
+        let head = answering(linear_head());
+        let shared = Arc::new(Ledger::new(CostPolicy::Hard { max_units: 10 }));
+        let rig = rig_with(
+            config(1, 0, 1),
+            &[(head.clone(), 8)],
+            SinkAnswer::Ack,
+            Some(shared.clone()),
+        );
+        let cancel = CancelSignal::new();
+        let (clock, signal) = (rig.clock.clone(), cancel.clone());
+        *head.before_bound.lock().unwrap() = Some(Box::new(move || {
+            if cancelled {
+                signal.raise();
+            } else {
+                clock.advance(5_000);
+            }
+        }));
+        let plan = Arc::new(rig.rt.prepare(support_compiled(None)).unwrap());
+        decided(done(start(&rig, &plan, "d1", &cancel)).await);
+        assert!(head.dispatched().is_empty());
+        assert_eq!(shared.reserved(), 0, "cancelled: {cancelled}");
+        assert_eq!(shared.summary().liability, 0);
+    }
 }

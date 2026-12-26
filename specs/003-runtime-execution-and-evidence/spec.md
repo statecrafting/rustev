@@ -574,6 +574,19 @@ workspace MSRV moved to 1.88 (spec 021's implementation record), so
 clippy's `collapsible_if` now proposes `let` chains; `cargo clippy --fix`
 collapsed the nested `if`s in crates/rustev-runtime/src/driver.rs. Every test and golden is unchanged.
 
+**2026-12-26, test only (no claim of this spec changes).** Rules no test
+held are now tested. Time: waiting in the queue counts against the deadline
+and the remaining time on every dispatch path, a permit freed at the deadline
+admits nothing, output after a recorded expiry is never supplied, a
+cancellation wins a race with the deadline, and a retry that does not fit
+falls back or keeps the last failure (3.4). Budgets: liability counts against
+a hard limit, a shared refusal releases the decision's own reservation, a
+reservation never dispatched returns to the shared ledger, a hard shared
+ledger refuses an undisclosed or unenforceable cost, and an estimate is never
+reported as a known final cost (3.5). Fallback: a new target gets its own
+retry count, and its descriptor and cost model are checked at prepare. A
+decision id of exactly 256 bytes is accepted.
+
 ## Decision history
 
 - 2026-09-23: the owner approved this spec within the bounded requirements

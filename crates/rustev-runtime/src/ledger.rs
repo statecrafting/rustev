@@ -177,13 +177,17 @@ mod tests {
         l.settle("a", 6, Charge::Unknown, true);
         l.settle("b", 4, Charge::Observed { units: 3 }, true);
         assert_eq!(l.reserve(1), Ok(()), "one unit is free after settlement");
+        // Liability still counts against the limit (spec 003, 3.5.4).
+        assert_eq!(l.reserve(1), Err(Refused::Exhausted));
         let s = l.summary();
         assert_eq!((s.observed, s.liability), (3, 6));
         assert_eq!(s.final_cost, FinalCost::Unknown);
         assert!(!s.within_guaranteed_cap);
         assert!(l.reconcile("a", 2));
         assert!(!l.reconcile("a", 2), "reconciled once");
-        assert_eq!(l.summary().liability, 0);
+        let s = l.summary();
+        assert_eq!((s.observed, s.liability), (5, 0));
+        assert_eq!(s.final_cost, FinalCost::Known, "nothing unknown remains");
     }
 
     #[test]
