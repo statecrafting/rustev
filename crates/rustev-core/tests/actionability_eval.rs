@@ -5,7 +5,7 @@
 
 use rustev_contract::Document;
 use rustev_contract::actionability::{
-    Cause, CauseProvenance, CheckStatus, Override, OverrideBasis, Party, Remediation,
+    Action, Cause, CauseProvenance, CheckStatus, Override, OverrideBasis, Party, Remediation,
 };
 use rustev_contract::definition::{Definition, ProvenanceClass as P};
 use rustev_contract::evidence::EvidenceRecord;
@@ -351,4 +351,278 @@ fn a_remediation_parameter_reading_an_unresolved_input_is_none() {
         Party::Caller,
         "the action is otherwise unchanged"
     );
+}
+
+/// `base` with the caller's branch of `future_window` replaced by `k`.
+fn on_user_window(k: serde_json::Value) -> serde_json::Value {
+    let mut def = base();
+    def["actionability"]["checks"][0]["on_fail"]["by_provenance"]["user-supplied"] = k;
+    def
+}
+
+fn party(value: serde_json::Value, class: &str) -> serde_json::Value {
+    serde_json::json!({ "field": "trip.party", "value": value, "provenance": class,
+                        "as_of_ms": NOW - 10, "source": class })
+}
+
+fn unresolved(def: &serde_json::Value, entries: Vec<serde_json::Value>) -> (Unresolved, Action) {
+    match decide(def, entries).0.outcome {
+        Outcome::UnresolvedAction { reason, action } => (reason, action),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_refusal_names_every_input_its_check_read() {
+    // 3.5.6: the caller's window and the system's region both decided it.
+    let mut def = on_user_window(serde_json::json!({ "refuse": { "remediation": "retry" } }));
+    let test = def["actionability"]["checks"][0]["test"].take();
+    def["actionability"]["checks"][0]["test"] = serde_json::json!({ "all": [test,
+        { "cmp": { "left": { "ref": "input:account.region" }, "op": "eq",
+                   "right": { "lit": { "text": "us" } } } }] });
+    let (j, _) = decide(&def, vec![window(FUTURE, "user-supplied"), region(10)]);
+    let Outcome::Refused {
+        refusals,
+        addressed_to,
+    } = &j.outcome
+    else {
+        panic!("{:?}", j.outcome)
+    };
+    let a = &refusals[0].action;
+    // Sorted by their canonical bytes (3.5.2).
+    assert_eq!(
+        a.caused_by,
+        [
+            observed("account.region", P::SystemOfRecord),
+            observed("trip.window", P::UserSupplied)
+        ]
+    );
+    assert_eq!(
+        (a.computed, a.addressed_to, *addressed_to),
+        (Party::Upstream, Party::Upstream, Party::Upstream)
+    );
+}
+
+#[test]
+fn a_refused_outcome_combines_the_parties_of_its_refusals() {
+    // 3.5.1: the strongest effective party, wherever its refusal stands.
+    for (address, want) in [
+        (None, Party::Caller),
+        (Some("none"), Party::Caller),
+        (Some("host"), Party::Host),
+        (Some("upstream"), Party::Upstream),
+    ] {
+        let mut def = base();
+        let mut second = def["actionability"]["checks"][0].clone();
+        second["id"] = serde_json::json!("second");
+        if let Some(to) = address {
+            second["on_fail"]["by_provenance"]["user-supplied"]["refuse"]["address"] =
+                serde_json::json!({ "to": to, "reason": "moved" });
+        }
+        def["actionability"]["checks"]
+            .as_array_mut()
+            .unwrap()
+            .push(second);
+        for swap in [false, true] {
+            if swap {
+                def["actionability"]["checks"]
+                    .as_array_mut()
+                    .unwrap()
+                    .reverse();
+            }
+            let (j, _) = decide(&def, vec![window(PAST, "user-supplied")]);
+            let Outcome::Refused {
+                refusals,
+                addressed_to,
+            } = &j.outcome
+            else {
+                panic!("{:?}", j.outcome)
+            };
+            assert_eq!(refusals.len(), 2);
+            assert_eq!(*addressed_to, want, "{address:?} swapped {swap}");
+        }
+    }
+}
+
+#[test]
+fn a_remediation_for_another_party_moves_the_outcome() {
+    // 3.5.3: basis `remediation`, unless the author gave an override.
+    let mut def = base();
+    def["actionability"]["remediations"][0]["for"] = serde_json::json!("host");
+    for declared in [false, true] {
+        if declared {
+            def["actionability"]["checks"][0]["on_fail"]["by_provenance"]["user-supplied"]["refuse"]
+                ["address"] = serde_json::json!({ "to": "upstream", "reason": "partner_outage" });
+        }
+        let (j, _) = decide(&def, vec![window(PAST, "user-supplied")]);
+        let Outcome::Refused { refusals, .. } = &j.outcome else {
+            panic!("{:?}", j.outcome)
+        };
+        let a = &refusals[0].action;
+        let (to, basis, reason) = if declared {
+            (Party::Upstream, OverrideBasis::Declared, "partner_outage")
+        } else {
+            (
+                Party::Host,
+                OverrideBasis::Remediation,
+                "send_future_window",
+            )
+        };
+        assert_eq!((a.computed, a.addressed_to), (Party::Caller, to));
+        assert_eq!(
+            a.override_,
+            Override::Applied {
+                to,
+                basis,
+                reason: reason.into()
+            }
+        );
+        assert_eq!(a.remediation, Remediation::code("send_future_window"));
+    }
+}
+
+#[test]
+fn propagate_with_applies_its_remediation_and_address() {
+    // 3.5.5, on a missing window whose computed party is the host.
+    let mut def = base();
+    def["actionability"]["remediations"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({ "code": "ask_partner", "for": "upstream", "params": [] }));
+    let fields = Remediation::with(
+        "provide_fields",
+        [(
+            "fields".to_string(),
+            Remediation::texts(["trip.window".to_string()]),
+        )],
+    );
+    for (action, remediation, basis, reason) in [
+        (
+            serde_json::json!({ "propagate_with": { "remediation": "ask_partner" } }),
+            Remediation::code("ask_partner"),
+            OverrideBasis::Remediation,
+            "ask_partner",
+        ),
+        (
+            serde_json::json!({ "propagate_with": {
+                "address": { "to": "upstream", "reason": "partner_outage" } } }),
+            fields,
+            OverrideBasis::Declared,
+            "partner_outage",
+        ),
+    ] {
+        def["policy"]["on_unresolved"][0]["action"] = action;
+        let (reason_got, a) = unresolved(&def, vec![]);
+        assert_eq!(reason_got, Unresolved::missing(["trip.window".to_string()]));
+        assert_eq!((a.computed, a.addressed_to), (Party::Host, Party::Upstream));
+        assert_eq!(a.remediation, remediation);
+        assert_eq!(
+            a.override_,
+            Override::Applied {
+                to: Party::Upstream,
+                basis,
+                reason: reason.into()
+            }
+        );
+    }
+}
+
+#[test]
+fn each_input_reason_names_its_causes_and_computed_remediation() {
+    // 3.5.6 and 3.6.2; a conflict lists every entry's observed class.
+    let user = || observed("trip.party", P::UserSupplied);
+    for (target, entries, code, key, causes, computed) in [
+        (
+            "trip.party",
+            vec![
+                party(1.into(), "user-supplied"),
+                party(2.into(), "third-party"),
+            ],
+            "resolve_conflict",
+            "facts",
+            vec![observed("trip.party", P::ThirdParty), user()],
+            Party::Upstream,
+        ),
+        (
+            "trip.party",
+            vec![party("two".into(), "user-supplied")],
+            "correct_fields",
+            "fields",
+            vec![user()],
+            Party::Caller,
+        ),
+        (
+            "account.region",
+            vec![region(5000)],
+            "refresh_fields",
+            "fields",
+            vec![observed("account.region", P::SystemOfRecord)],
+            Party::Upstream,
+        ),
+    ] {
+        let mut def = base();
+        def["policy"]["on_unresolved"][0] = serde_json::json!(
+            { "target": format!("input:{target}"), "reasons": "any", "action": "propagate" });
+        def["policy"]["rules"] = serde_json::json!([{ "id": "only", "when": "always",
+            "then": { "propose": { "action": "go", "params": [] } } }]);
+        let (_, a) = unresolved(&def, entries);
+        assert_eq!(a.caused_by, causes, "{code}");
+        assert_eq!((a.computed, a.addressed_to), (computed, computed), "{code}");
+        assert_eq!(
+            a.remediation,
+            Remediation::with(
+                code,
+                [(key.to_string(), Remediation::texts([target.to_string()]))]
+            )
+        );
+        assert!(!a.transient, "{code}");
+    }
+}
+
+#[test]
+fn the_first_failing_terminal_check_decides_across_kinds() {
+    // 3.4.6: outcome, trace and lineage are the first failing check's.
+    let kinds = [
+        serde_json::json!({ "refuse": { "remediation": "retry" } }),
+        serde_json::json!("abstain"),
+        serde_json::json!({ "escalate": { "reason": "past" } }),
+    ];
+    for (i, first) in kinds.iter().enumerate() {
+        for (n, second) in kinds.iter().enumerate().filter(|(n, _)| *n != i) {
+            let mut def = on_user_window(first.clone());
+            let mut later = def["actionability"]["checks"][0].clone();
+            later["id"] = serde_json::json!("later");
+            later["on_fail"]["by_provenance"]["user-supplied"] = second.clone();
+            later["test"] = serde_json::json!({ "all": [
+                { "present": "input:trip.party" }, later["test"].take()] });
+            def["actionability"]["checks"]
+                .as_array_mut()
+                .unwrap()
+                .push(later);
+            let (j, e) = decide(
+                &def,
+                vec![
+                    window(PAST, "user-supplied"),
+                    party(1.into(), "user-supplied"),
+                ],
+            );
+            let decided = match &j.outcome {
+                Outcome::Refused { refusals, .. } => {
+                    assert_eq!(refusals.len(), 1);
+                    0
+                }
+                Outcome::UnresolvedAction { .. } => 1,
+                Outcome::Escalate { .. } => 2,
+                other => panic!("{other:?}"),
+            };
+            assert_eq!(decided, i, "then {n}");
+            assert_eq!(j.trace, ["check:future_window"]);
+            assert_eq!(j.lineage.inputs, ["trip.window"]);
+            // The later check still ran and is in evidence.
+            assert!(matches!(
+                e.checks.unwrap()[1].status,
+                CheckStatus::Failed { .. }
+            ));
+        }
+    }
 }

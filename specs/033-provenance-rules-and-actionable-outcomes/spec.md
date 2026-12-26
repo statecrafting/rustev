@@ -876,6 +876,17 @@ unchanged). The Node binding's conformance item stays externally blocked
 on spec 027, which is not yet implemented; it is not claimed. With that
 exception reported, the implementation is complete.
 
+**2026-12-26, test only (no claim of this spec changes).** Rules that no test
+held are now tested. At evaluation: every class of a value against
+`provenance_within` (3.4.7), a downgraded list (3.3), a faulting check
+(3.4.3), the first terminal check across kinds (3.4.6), the causes and the
+combined party of a refusal (3.5.1, 3.5.6), a remediation for another party
+(3.5.3), `propagate_with` (3.5.5), and the causes and computed remediation of
+input, budget and deadline reasons (3.6.2). At compile: the controllable
+classes (3.2.1), a handler's address, remediation and fields (3.8.2), the
+default branch in the static party (3.8.3), and fourteen structural refusals
+(3.8.1).
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child
