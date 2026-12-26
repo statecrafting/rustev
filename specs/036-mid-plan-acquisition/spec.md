@@ -1196,6 +1196,21 @@ increment 4 replaces (section 5). The six seeded defects are each detected
 by `seeds.sh "spec 036"`. `make code`, `spec-spine verify 036` and `make
 gate` pass on this change's tree.
 
+**2026-12-26, test only (no claim of this spec changes).** Rules no test
+held are now tested. Compilation: a request field, guard or stop count reads
+only exact-derived steps (3.9.2); a hard cost refuses an operation without a
+bounded cost, an operation without paging reads one page, and the acquisition
+ceilings are present exactly when an acquisition step is (3.4.2, 3.9.4).
+Evaluation: a request that faults or is one byte too large is
+`invalid_input` and never pending, and a request, guard or stop count that
+reads a skipped value skips the step (3.4.3, 3.4.4); a computed stop count
+below 1 is `invalid_input` (3.4.2); a model-derived item field makes the
+value `model-derived`, and an observation within the skew has age 0 (3.4.6);
+a skipped tier before an empty one leaves an empty pool, and a tier whose
+request cannot be built follows `on_tier_failure` (3.5.5, 3.5.7). Runtime:
+each step's window opens with its first page and ends no later than the
+decision, and a retry waits for its delay (3.13.3, 3.13.4).
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child

@@ -454,23 +454,28 @@ fn failures_roll_back_and_supply_coordinates_are_checked() {
 
 #[test]
 fn freshness_boundary_and_remaining_page_validation_rules() {
-    for (age, stale) in [(100, false), (101, true)] {
-        let mut src = source();
-        src.operations.as_mut().unwrap()[0].item[0].freshness =
-            rustev_contract::acquisition::Freshness::MaxAgeMs { value: 100 };
-        let c = compile_with_sources(&definition(), &[], &[], &[src], None).unwrap();
-        let mut e = start(&c);
-        let mut p = page(&e, "lookup", &[1], json!("none"));
-        p["as_of_ms"] = json!(1000 - age);
-        supply(&mut e, "lookup", p);
-        let (_, ev) = e.finish("freshness").unwrap();
-        if stale {
-            assert_eq!(
-                ev.steps[0].status,
-                StepStatus::Unresolved(Unresolved::stale(["lookup/id".into()]))
-            );
-        } else {
-            assert!(matches!(ev.steps[0].status, StepStatus::Resolved { .. }));
+    // A page within the skew but newer than the evaluation time has age 0 (3.4.6).
+    for (age, stale) in [(100, false), (101, true), (-50, false)] {
+        for (d, step) in [(definition(), "lookup"), (widening_definition(), "pool")] {
+            let mut src = source();
+            src.operations.as_mut().unwrap()[0].item[0].freshness =
+                rustev_contract::acquisition::Freshness::MaxAgeMs { value: 100 };
+            let c = compile_with_sources(&d, &[], &[], &[src], None).unwrap();
+            let mut e = start(&c);
+            while !e.pending_acquisitions().is_empty() {
+                let mut p = page(&e, step, &[1, 2], json!("none"));
+                p["as_of_ms"] = json!(1000 - age);
+                supply(&mut e, step, p);
+            }
+            let (_, ev) = e.finish("freshness").unwrap();
+            if stale {
+                assert_eq!(
+                    ev.steps[0].status,
+                    StepStatus::Unresolved(Unresolved::stale([format!("{step}/id")]))
+                );
+            } else {
+                assert!(matches!(ev.steps[0].status, StepStatus::Resolved { .. }));
+            }
         }
     }
     for (paging, next, bytes) in [
@@ -994,7 +999,7 @@ fn widening_failed_tier_rolls_back_pages_and_duplicate_counts() {
 
 #[test]
 fn widening_limits_empty_and_all_skipped() {
-    for case in 0..4 {
+    for case in 0..5 {
         let mut d = widening_definition();
         let w = widening(&mut d);
         w.stop = rustev_contract::acquisition_step::WidenStop::None;
@@ -1008,6 +1013,10 @@ fn widening_limits_empty_and_all_skipped() {
             for tier in &mut w.tiers {
                 tier.when = serde_json::from_value(json!({"cmp":{"left":{"lit":{"integer":1}},"op":"eq","right":{"lit":{"integer":2}}}})).unwrap();
             }
+        }
+        // A skipped tier before an empty one: the source did answer (3.5.7).
+        if case == 4 {
+            w.tiers[0].when = serde_json::from_value(json!({"cmp":{"left":{"lit":{"integer":1}},"op":"eq","right":{"lit":{"integer":2}}}})).unwrap();
         }
         let c = compile(&d);
         let mut e = start(&c);
@@ -1035,6 +1044,11 @@ fn widening_limits_empty_and_all_skipped() {
                 }
             );
             assert_eq!(v["truncated"], if case == 0 { 1 } else { 0 });
+            if case == 4 {
+                assert_eq!(v["items"], json!([]));
+                assert_eq!(v["tiers"][0]["outcome"], "skipped");
+                assert_eq!(v["tiers"][1]["outcome"], "empty");
+            }
         }
         let (j, ev) = e.finish("limits").unwrap();
         if case == 0 {
@@ -1110,11 +1124,19 @@ fn widening_independent_supply_permutations_are_identical() {
 
 #[test]
 fn widening_skipped_reads_failed_reads_and_request_patches() {
-    use rustev_contract::acquisition_record::TierOutcome;
+    use rustev_contract::acquisition_record::{AcquisitionOutcome, AcquisitionStop, TierOutcome};
+    use rustev_contract::acquisition_step::OnTierFailure;
     for guard_read in [false, true] {
-        for skipped in [false, true] {
+        for (skipped, on_failure) in [
+            (false, OnTierFailure::Continue),
+            (true, OnTierFailure::Continue),
+            (false, OnTierFailure::Stop),
+            (true, OnTierFailure::Stop),
+        ] {
             let mut d = widening_definition();
             let w = widening(&mut d);
+            let stops = !skipped && on_failure == OnTierFailure::Stop;
+            w.on_tier_failure = on_failure;
             if guard_read {
                 w.tiers[0].when = serde_json::from_value(json!({"cmp":{"left":{"ref":"step:prior/truncated"},"op":"eq","right":{"lit":{"integer":0}}}})).unwrap();
             } else {
@@ -1138,11 +1160,23 @@ fn widening_skipped_reads_failed_reads_and_request_patches() {
                 e.supply_acquisition_failure("prior", 0, 0, Unresolved::DeadlineExceeded)
                     .unwrap();
             }
-            protected_request(&e, 1, 0);
-            let p = page(&e, "pool", &[1, 2], json!("none"));
-            supply(&mut e, "pool", p);
+            // Only a failed tier ends the widening, never a skipped one (3.5.5).
+            if stops {
+                assert!(e.pending_acquisitions().is_empty());
+            } else {
+                protected_request(&e, 1, 0);
+                let p = page(&e, "pool", &[1, 2], json!("none"));
+                supply(&mut e, "pool", p);
+            }
             let (_, ev) = e.finish("reads").unwrap();
             let a = &ev.acquisitions.unwrap()[1];
+            if stops {
+                assert_eq!(a.stopped_by, AcquisitionStop::TierFailure);
+                assert_eq!(
+                    a.outcome,
+                    AcquisitionOutcome::Unresolved(Unresolved::DeadlineExceeded)
+                );
+            }
             assert_eq!(
                 a.tiers[0].outcome,
                 if skipped {
@@ -1366,6 +1400,202 @@ fn segment_ancestry_preserves_skipped_operand() {
                     guard: "lookup".into()
                 }
             );
+        }
+    }
+}
+
+/// Spec 036, 3.4.6: a model-derived item field makes the acquired value, and
+/// what reads it, never `exact-derived` at run time.
+#[test]
+fn a_model_derived_item_field_is_never_recorded_as_exact() {
+    use rustev_contract::judgment::Derivation;
+    for (model, mut d, step) in [
+        (true, definition(), "lookup"),
+        (true, widening_definition(), "pool"),
+        (false, definition(), "lookup"),
+        (false, widening_definition(), "pool"),
+    ] {
+        let mut src = source();
+        if model {
+            src.operations.as_mut().unwrap()[0].item[0].provenance =
+                rustev_contract::definition::ProvenanceClass::ModelDerived;
+        }
+        d.steps.push(exact(
+            "count",
+            "arith",
+            json!({"expr":{"len":{"ref":format!("step:{step}/items")}}}),
+        ));
+        let c = compile_with_sources(&d, &[], &[], &[src], None).unwrap();
+        let mut e = start(&c);
+        let p = page(&e, step, &[1, 2], json!("none"));
+        supply(&mut e, step, p);
+        let (_, ev) = e.finish("derivation").unwrap();
+        for s in &ev.steps {
+            let StepStatus::Resolved { derivation, .. } = &s.status else {
+                panic!("{:?}", s.status)
+            };
+            if !model {
+                assert_eq!(*derivation, Derivation::ExactDerived);
+            } else if s.step == step {
+                assert_eq!(*derivation, Derivation::ModelDerived);
+            } else {
+                assert_ne!(*derivation, Derivation::ExactDerived);
+            }
+        }
+    }
+}
+
+/// Spec 036, 3.4.4: a request that faults, or is one byte over
+/// `max_request_bytes`, is `invalid_input` and nothing is requested.
+#[test]
+fn faulty_and_oversized_requests_are_invalid_input_and_never_pending() {
+    use rustev_contract::acquisition_record::TierOutcome;
+    let overflow =
+        json!({"add":{"left":{"lit":{"integer":i64::MAX}},"right":{"lit":{"integer":1}}}});
+    let with_limit = |d: &Definition, limit: u64| {
+        let mut src = source();
+        src.operations.as_mut().unwrap()[0].max_request_bytes = limit;
+        compile_with_sources(d, &[], &[], &[src], None).unwrap()
+    };
+    let mut d = definition();
+    let c = compile(&d);
+    let size = |c: &Compiled| {
+        let request = start(c).pending_acquisitions().remove(0).request;
+        request.canonical().unwrap().len() as u64
+    };
+    let bytes = size(&c);
+    let c = with_limit(&d, bytes);
+    let mut e = start(&c);
+    // The first page's request fits exactly; the longer second one does not.
+    let p = page(&e, "lookup", &[1], json!({"offset":{"integer":1}}));
+    supply(&mut e, "lookup", p);
+    assert!(e.pending_acquisitions().is_empty());
+    let (_, ev) = e.finish("continuation").unwrap();
+    assert!(matches!(
+        ev.steps[0].status,
+        StepStatus::Unresolved(Unresolved::InvalidInput { .. })
+    ));
+    let oversized = with_limit(&d, bytes - 1);
+    acquisition(&mut d).request.insert(
+        "optional".into(),
+        serde_json::from_value(overflow.clone()).unwrap(),
+    );
+    for c in [oversized, compile(&d)] {
+        let e = start(&c);
+        assert!(e.pending_acquisitions().is_empty());
+        let (_, ev) = e.finish("faulty").unwrap();
+        assert!(matches!(
+            ev.steps[0].status,
+            StepStatus::Unresolved(Unresolved::InvalidInput { .. })
+        ));
+    }
+    // The second tier relaxes `optional`, so only the first tier's request fails.
+    let mut d = widening_definition();
+    let oversized = with_limit(&d, size(&compile(&d)) - 1);
+    widening(&mut d).tiers[0]
+        .request_patch
+        .insert("optional".into(), serde_json::from_value(overflow).unwrap());
+    for c in [oversized, compile(&d)] {
+        let mut e = start(&c);
+        protected_request(&e, 1, 0);
+        let p = page(&e, "pool", &[1, 2], json!("none"));
+        supply(&mut e, "pool", p);
+        let (_, ev) = e.finish("faulty_tier").unwrap();
+        let tier = &ev.acquisitions.unwrap()[0].tiers[0];
+        assert!(tier.pages.is_empty());
+        assert!(matches!(
+            tier.outcome,
+            TierOutcome::Failed {
+                reason: Unresolved::InvalidInput { .. }
+            }
+        ));
+    }
+}
+
+/// Spec 036, 3.4.3 and 3.4.4: a guard, request field or stop count reading a
+/// skipped value skips the step; it is not a failure.
+#[test]
+fn acquisitions_reading_a_skipped_value_are_skipped() {
+    let read = json!({"ref":"step:lookup/truncated"});
+    for consumer in ["request", "guard", "stop", "widen_stop"] {
+        let mut d = definition();
+        let mut second = if consumer == "widen_stop" {
+            let mut w = widening_definition();
+            widening(&mut w).stop =
+                serde_json::from_value(json!({"unique_at_least":read})).unwrap();
+            w.steps.remove(0)
+        } else {
+            d.steps[0].clone()
+        };
+        second.id = "second".into();
+        if let StepBody::Acquire(a) = &mut second.body {
+            match consumer {
+                "request" => {
+                    a.request.insert(
+                        "optional".into(),
+                        serde_json::from_value(read.clone()).unwrap(),
+                    );
+                }
+                "guard" => {
+                    a.when = serde_json::from_value(
+                        json!({"cmp":{"left":read,"op":"eq","right":{"lit":{"integer":0}}}}),
+                    )
+                    .unwrap();
+                }
+                _ => {
+                    a.stop =
+                        serde_json::from_value(json!({"items_at_least":{"count":read}})).unwrap();
+                }
+            }
+        }
+        d.steps.push(second);
+        acquisition(&mut d).when = serde_json::from_value(
+            json!({"cmp":{"left":{"lit":{"integer":1}},"op":"eq","right":{"lit":{"integer":2}}}}),
+        )
+        .unwrap();
+        let c = compile(&d);
+        let e = start(&c);
+        assert!(e.pending_acquisitions().is_empty(), "{consumer}");
+        let (_, ev) = e.finish("skipped_read").unwrap();
+        assert_eq!(
+            ev.steps[1].status,
+            StepStatus::Skipped {
+                guard: "lookup".into()
+            },
+            "{consumer}"
+        );
+    }
+}
+
+/// Spec 036, 3.4.2: a stop count below 1 at evaluation time is
+/// `invalid_input`, before anything is requested.
+#[test]
+fn a_computed_stop_count_below_one_is_invalid_input() {
+    for widen in [false, true] {
+        for (add, valid) in [(0, true), (-1, false), (-2, false)] {
+            let count =
+                json!({"add":{"left":{"lit":{"integer":1}},"right":{"lit":{"integer":add}}}});
+            let d = if widen {
+                let mut d = widening_definition();
+                widening(&mut d).stop =
+                    serde_json::from_value(json!({"unique_at_least":count})).unwrap();
+                d
+            } else {
+                let mut d = definition();
+                acquisition(&mut d).stop =
+                    serde_json::from_value(json!({"items_at_least":{"count":count}})).unwrap();
+                d
+            };
+            let c = compile(&d);
+            let e = start(&c);
+            assert_eq!(e.pending_acquisitions().len(), usize::from(valid));
+            if !valid {
+                let (_, ev) = e.finish("count").unwrap();
+                assert!(matches!(
+                    ev.steps[0].status,
+                    StepStatus::Unresolved(Unresolved::InvalidInput { .. })
+                ));
+            }
         }
     }
 }

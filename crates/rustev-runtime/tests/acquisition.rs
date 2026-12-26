@@ -1149,3 +1149,81 @@ async fn a_guard_skipped_step_is_observed_as_skipped() {
         }]
     );
 }
+
+/// Spec 036, 3.13.3: a window opens when its step's first page is listed, and
+/// the decision deadline closes it early.
+#[tokio::test]
+async fn windows_open_per_step_and_never_outlast_the_decision_deadline() {
+    let src = Source::new(source(), vec![Action::Wait(CancelAck::Stopped)]);
+    let clock = ManualClock::new();
+    let rt = runtime(&clock, std::slice::from_ref(&src), 1);
+    let plan = prepare(&rt, &definition(), std::slice::from_ref(&src), None);
+    let mut tight = request("tight");
+    tight.deadline_ms = Some(10);
+    let cancel = CancelSignal::new();
+    let mut run = Box::pin(rt.decide(&plan, tight, &cancel));
+    pending(run.as_mut()).await;
+    // The window alone would allow 20 ms.
+    assert_eq!(src.seen.lock().unwrap()[0].2, 10);
+    clock.advance(10);
+    let result = run.await.unwrap();
+    assert_eq!(records(&result.record)[0].attempts[0].ended_ms, 10);
+    assert_eq!(
+        records(&result.record)[0].result,
+        AcquisitionResult::Failed(Unresolved::DeadlineExceeded)
+    );
+
+    // `lookup` answers on its second attempt at 15 ms; `second` depends on it.
+    let src = Source::new(source(), vec![Action::Wait(CancelAck::Stopped)]);
+    let clock = ManualClock::new();
+    let rt = runtime(&clock, std::slice::from_ref(&src), 1);
+    let mut d = definition();
+    let mut second = d.steps[0].clone();
+    second.id = "second".into();
+    let StepBody::Acquire(a) = &mut second.body else {
+        panic!()
+    };
+    a.request.insert(
+        "optional".into(),
+        serde_json::from_value(json!({"ref":"step:lookup/truncated"})).unwrap(),
+    );
+    d.steps.push(second);
+    let limits = &mut acquisition(&mut d).limits;
+    limits.max_attempts = 2;
+    limits.retry_on = vec![FailureClass::TimedOut];
+    let policy = timeout_policy(15);
+    let plan = prepare(&rt, &d, std::slice::from_ref(&src), Some(&policy));
+    let mut run = Box::pin(rt.decide(&plan, request("dependent"), &cancel));
+    pending(run.as_mut()).await;
+    clock.advance(15);
+    let result = run.await.unwrap();
+    assert_eq!(src.calls(), 3);
+    assert_eq!(records(&result.record)[1].attempts[0].dispatched_ms, 15);
+    assert_eq!(src.seen.lock().unwrap()[2].2, 20);
+}
+
+/// Spec 036, 3.13.4: a retry waits for its declared delay.
+#[tokio::test]
+async fn a_retry_is_dispatched_only_after_its_delay() {
+    let src = Source::new(source(), vec![Action::Fail(AcquisitionFailure::Transient)]);
+    let clock = ManualClock::new();
+    let rt = runtime(&clock, std::slice::from_ref(&src), 1);
+    let mut d = definition();
+    let limits = &mut acquisition(&mut d).limits;
+    limits.max_attempts = 2;
+    limits.retry_on = vec![FailureClass::Transient];
+    limits.delay = rustev_contract::execution::Delay::Fixed { ms: 5 };
+    let plan = prepare(&rt, &d, std::slice::from_ref(&src), None);
+    let cancel = CancelSignal::new();
+    let mut run = Box::pin(rt.decide(&plan, request("delayed"), &cancel));
+    pending(run.as_mut()).await;
+    clock.advance(4);
+    pending(run.as_mut()).await;
+    assert_eq!(src.calls(), 1);
+    clock.advance(1);
+    let result = run.await.unwrap();
+    let record = &records(&result.record)[0];
+    assert_eq!(record.result, AcquisitionResult::Page);
+    assert_eq!(record.attempts.len(), 2);
+    assert_eq!(record.attempts[1].dispatched_ms, 5);
+}
