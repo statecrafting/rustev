@@ -496,6 +496,19 @@ sections above (R-16). None changes behavior.
 - The interpretation reaches readers through the program, not the
   descriptor or run record.
 
+**2026-12-26, test only (no claim of this spec changes).** Rules no test
+held are now tested. Program: each limit is the number 3.3 states, a program
+is at most 256 KiB, every object refuses an unknown and a missing member, and
+a refusal names its location (3.2, 3.3). Projection: it is parsed under the
+bounds of 3.5, one of exactly the byte limit is answered, options that are
+not all strings are refused, an integer outside `i64` is refused, a null
+record is missing, and `equals` on text compares bytes (3.4, 3.5).
+Evaluation: an overflow names its task, rule and option, contributions apply
+in declared order, and cancellation points sit around parsing, field checks
+and every rule (3.6, 3.13.1). Descriptor and plan check: bounds come from
+the program, and a differing operation or field type is reported (3.9,
+3.11.4).
+
 ## Decision history
 
 - 2026-09-23: drafted with the increment 2 contracts, then aligned with the

@@ -515,3 +515,127 @@ fn standalone_infer_reports_output_failure_and_cancellation_honestly() {
     // The cost disclosure is the same bound for every projection.
     assert_eq!(b.cost_bound(&proj), b.cost_bound(b"anything"));
 }
+
+/// A projection for the unit task whose `values` members are `raw` JSON.
+fn raw_projection(raw: &str) -> Vec<u8> {
+    let text = String::from_utf8(projection(json!({"input:t": "x"}))).unwrap();
+    let out = text.replace(r#""input:t":"x""#, raw);
+    assert_ne!(out, text);
+    out.into_bytes()
+}
+
+#[test]
+fn projections_are_parsed_under_the_limits_of_the_program() {
+    // 3.5: depth 16, 4 096 members, no fractional number, no repeated key,
+    // in any member, declared as a field or not.
+    let mut p = program(text_field(), json!({"a": "1"}), json!([]), "base");
+    p["limits"]["max_projection_bytes"] = json!(65_536);
+    let b = backend(&p);
+    let run = |raw: String| b.evaluate(&raw_projection(&raw), &CancelSignal::new());
+    // The projection and `values` are the two outer levels.
+    let deep = |n: usize| format!(r#""input:t":"y","x":{}{}"#, "[".repeat(n), "]".repeat(n));
+    let long = |n: usize| format!(r#""input:t":"y","x":[{}]"#, vec!["0"; n].join(","));
+    for ok in [deep(14), long(4_096)] {
+        assert_eq!(logits_abc(&run(ok)), [1.0, 0.0, 0.0]);
+    }
+    for (raw, needle) in [
+        (deep(15), "depth 16"),
+        (long(4_097), "4096 members"),
+        (r#""input:t":"y","x":1.5"#.into(), "fractional number"),
+        (r#""input:t":"y","x":1e3"#.into(), "fractional number"),
+        (r#""input:t":"y","input:t":"z""#.into(), "duplicate key"),
+    ] {
+        let e = run(raw);
+        let d = failed(&e);
+        assert!(
+            d.contains("projection refused") && d.contains(needle),
+            "{needle}: {d}"
+        );
+    }
+}
+
+#[test]
+fn a_projection_of_exactly_the_byte_limit_is_answered() {
+    let b = backend(&program(text_field(), json!({"a": "1"}), json!([]), "base"));
+    let mut p = projection(json!({"input:t": "x"}));
+    p.resize(4_096, b' ');
+    assert_eq!(
+        logits_abc(&b.evaluate(&p, &CancelSignal::new())),
+        [1.0, 0.0, 0.0]
+    );
+    p.push(b' ');
+    assert!(failed(&b.evaluate(&p, &CancelSignal::new())).contains("exceeds"));
+}
+
+#[test]
+fn an_integer_outside_i64_and_a_null_record_are_refused() {
+    // 3.4.2: never wrapped, and a null record is missing, not mistyped.
+    let b = backend(&program(typed_fields(), json!({}), json!([]), "base"));
+    let n = |n: serde_json::Value| eval(&b, typed_values(json!({"flag": true, "n": n, "d": "1"})));
+    for ok in [i64::MIN, i64::MAX] {
+        assert_eq!(logits_abc(&n(json!(ok))), [0.0, 0.0, 0.0]);
+    }
+    for over in [i64::MAX as u64 + 1, u64::MAX] {
+        let e = n(json!(over));
+        assert!(failed(&e).contains("incompatible field \"n\""), "{e:?}");
+    }
+    let e = eval(&b, typed_values(json!(null)));
+    assert!(failed(&e).contains("missing field \"flag\""), "{e:?}");
+}
+
+#[test]
+fn options_that_are_not_all_strings_are_refused() {
+    // 3.5: the extra member is not dropped before the comparison.
+    let b = backend(&program(text_field(), json!({}), json!([]), "base"));
+    for options in [json!(["a", "b", "c", 7]), json!(["a", null, "b", "c"])] {
+        let mut p: serde_json::Value =
+            serde_json::from_slice(&projection(json!({"input:t": "x"}))).unwrap();
+        p["options"] = options;
+        let bytes = serde_json::to_vec(&p).unwrap();
+        let e = b.evaluate(&bytes, &CancelSignal::new());
+        assert!(failed(&e).contains("options differ"), "{e:?}");
+    }
+}
+
+#[test]
+fn equals_on_text_is_byte_equality() {
+    // 3.4.3: no case folding, trimming or substring match.
+    let rules = json!([rule(
+        "r",
+        json!({ "equals": { "field": "t", "value": "Pro" } }),
+        json!({"a": "1"}),
+        false
+    )]);
+    let b = backend(&program(text_field(), json!({}), rules, "base"));
+    for (t, a) in [
+        ("Pro", 1.0),
+        ("pro", 0.0),
+        ("PRO", 0.0),
+        ("Pro ", 0.0),
+        ("xPro", 0.0),
+        ("", 0.0),
+    ] {
+        assert_eq!(logits_abc(&eval(&b, json!({"input:t": t})))[0], a, "{t:?}");
+    }
+}
+
+#[test]
+fn overflow_names_task_rule_and_option_and_follows_declared_order() {
+    // 3.6.1 and 3.6.2. 2 * 10^29 is past the range; 10^29 is not.
+    let huge = "100000000000000000000000000000";
+    let less = format!("-{huge}");
+    let run = |then: serde_json::Value| {
+        let rules = json!([{ "name": "r", "when": "always", "then": then, "stop": false }]);
+        let b = backend(&program(decimal_field(), json!({"b": huge}), rules, "base"));
+        eval(&b, json!({"input:d": huge}))
+    };
+    let (up, down) = (json!({"add": {"b": huge}}), json!({"add": {"b": less}}));
+    assert_eq!(logits_abc(&run(json!([down, up])))[1], 1e29);
+    let product = json!({"linear": {"field": "d", "coefficients": {"b": "2"}}});
+    for then in [json!([up, down]), json!([product])] {
+        let e = run(then);
+        for part in ["task \"unit\"", "rule \"r\"", "option \"b\""] {
+            assert!(failed(&e).contains(part), "{part}: {e:?}");
+        }
+    }
+}

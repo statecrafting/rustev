@@ -329,3 +329,90 @@ fn the_plan_check_reports_each_mismatch() {
         ]
     );
 }
+
+#[test]
+fn the_descriptor_takes_its_bounds_from_the_program() {
+    // 3.9: the largest option count per operation, wherever that task is
+    // declared, and the program's own projection limit.
+    use rustev_contract::definition::Operation;
+    let mut p = program(json!([]), json!({}), json!([]), "base");
+    let sized = |name: &str, options: &[&str]| {
+        let mut t = p["tasks"][0].clone();
+        t["task"] = json!(name);
+        t["options"] = json!(options);
+        t
+    };
+    let small = sized("small", &["a", "b"]);
+    let large = sized("large", &["a", "b", "c", "d", "e"]);
+    for tasks in [json!([small, large]), json!([large, small])] {
+        p["tasks"] = tasks;
+        for limit in [1_u64, 4_096] {
+            p["limits"]["max_projection_bytes"] = json!(limit);
+            let b = backend(&p);
+            let d = b.descriptor();
+            let ops: Vec<_> = d
+                .operations
+                .iter()
+                .map(|o| (o.operation, o.max_options))
+                .collect();
+            assert_eq!(ops, [(Operation::Classify, 5)]);
+            assert_eq!(
+                serde_json::to_value(&d.input_limit).unwrap(),
+                json!({ "max_bytes": limit, "on_excess": "refuse" })
+            );
+        }
+    }
+}
+
+#[test]
+fn the_plan_check_reports_a_differing_operation() {
+    let mut p = reference();
+    // Another proposition task keeps the operation in the descriptor, so the
+    // plan still compiles.
+    let mut other = p["tasks"][2].clone();
+    other["task"] = json!("support.other");
+    p["tasks"].as_array_mut().unwrap().push(other);
+    p["tasks"][2]["operation"] = json!("classify");
+    let b = backend(&p);
+    let errs = b.check_plan(&support_plan(&b).plan).unwrap_err();
+    let kinds: Vec<_> = errs.into_iter().map(|m| (m.step, m.kind)).collect();
+    assert_eq!(
+        kinds,
+        [("explicit_deadline".into(), M::TaskDiffers("operation"))]
+    );
+}
+
+#[test]
+fn the_plan_check_compares_each_declared_type() {
+    // 3.11.4: text for text and enums, integer for integers and timestamps,
+    // bool and decimal for themselves.
+    for (member, accepted) in [
+        ("name", "text"),
+        ("currency", "text"),
+        ("max_guests", "integer"),
+        ("available_from", "integer"),
+        ("step_free", "bool"),
+        ("price", "decimal"),
+    ] {
+        for ty in ["text", "bool", "integer", "decimal"] {
+            let reference = format!("bind:candidate/{member}");
+            let mut p = lodging_reference();
+            let field = json!({ "name": "probe", "ref": reference, "type": ty });
+            p["tasks"][2]["fields"].as_array_mut().unwrap().push(field);
+            let b = backend(&p);
+            let kinds: Vec<_> = b
+                .check_plan(&lodging_plan(&b).plan)
+                .err()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|m| m.kind)
+                .collect();
+            let field = "probe".to_string();
+            let expected = match ty == accepted {
+                true => vec![],
+                false => vec![M::Incompatible { field, reference }],
+            };
+            assert_eq!(kinds, expected, "{member} as {ty}");
+        }
+    }
+}

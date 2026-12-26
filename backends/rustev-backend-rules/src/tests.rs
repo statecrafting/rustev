@@ -9,8 +9,12 @@ use crate::eval::Point;
 use crate::{Evaluated, RulesBackend};
 
 fn backend(rules: usize) -> RulesBackend {
+    backend_when(rules, json!("always"))
+}
+
+fn backend_when(rules: usize, when: serde_json::Value) -> RulesBackend {
     let rules: Vec<_> = (0..rules)
-        .map(|i| json!({ "name": format!("r{i}"), "when": "always", "then": [{ "add": { "a": "1" } }], "stop": false }))
+        .map(|i| json!({ "name": format!("r{i}"), "when": when, "then": [{ "add": { "a": "1" } }], "stop": false }))
         .collect();
     let p = json!({
         "schema": "rustev.rules/1",
@@ -91,4 +95,31 @@ fn a_signal_raised_after_the_last_point_does_not_undo_a_completed_result() {
         panic!("{e:?}")
     };
     assert_eq!(m["a"], 2.0);
+}
+
+#[test]
+fn points_sit_around_parsing_field_checks_and_rules_that_do_not_hold() {
+    // 3.13.1: before each rule, whether or not its condition holds.
+    let b = backend_when(3, json!({ "not": "always" }));
+    let mut seen = vec![];
+    b.evaluate_observed(&projection(), &mut |p| {
+        seen.push(p);
+        false
+    });
+    let before: Vec<_> = (0..3).map(Point::BeforeRule).collect();
+    assert_eq!(seen[2..], before);
+    // Before parsing: malformed bytes are not looked at.
+    let e = b.evaluate_observed(b"{", &mut |p| p == Point::BeforeParse);
+    assert_eq!(
+        e,
+        Evaluated::Cancelled("before parsing the projection".into())
+    );
+    // After field validation: a missing field fails before that point.
+    let text = String::from_utf8(projection()).unwrap();
+    let missing = text.replace("input:t", "input:other");
+    let e = b.evaluate_observed(missing.as_bytes(), &mut |p| p == Point::AfterFields);
+    assert!(
+        matches!(e, Evaluated::Failed(ref d) if d.contains("missing field")),
+        "{e:?}"
+    );
 }
