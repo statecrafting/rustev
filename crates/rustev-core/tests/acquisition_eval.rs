@@ -1599,3 +1599,46 @@ fn a_computed_stop_count_below_one_is_invalid_input() {
         }
     }
 }
+
+/// Spec 036, 3.5.1 and 3.7.4: a guard may ask whether a composed key is there
+/// or is constructed. A guard is no hard gate (spec 032, 3.9.2), so the key's
+/// grade `hint` does not stop the request.
+#[test]
+fn a_guard_reads_a_composed_key_at_any_grade() {
+    for guard in [
+        json!({"present":"step:key"}),
+        json!({"is_constructed":{"ref":"step:key"}}),
+        json!({"cmp":{"left":{"ref":"step:key"},"op":"eq","right":{"lit":{"text":"a:b"}}}}),
+    ] {
+        for widen in [false, true] {
+            let mut d = if widen {
+                widening_definition()
+            } else {
+                definition()
+            };
+            let when = serde_json::from_value(guard.clone()).unwrap();
+            if widen {
+                widening(&mut d).tiers[0].when = when;
+            } else {
+                acquisition(&mut d).when = when;
+            }
+            d.steps.insert(
+                0,
+                exact(
+                    "key",
+                    "compose_key",
+                    json!({"parts":[{"value":{"lit":{"text":"a"}},"normalize":"exact"},
+                        {"value":{"lit":{"text":"b"}},"normalize":"exact"}],"separator":":"}),
+                ),
+            );
+            let c = compile(&d);
+            let e = start(&c);
+            let tiers: Vec<_> = e
+                .pending_acquisitions()
+                .iter()
+                .map(|p| p.tier_index)
+                .collect();
+            assert_eq!(tiers, [0], "{guard} widen {widen}");
+        }
+    }
+}

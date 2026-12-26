@@ -658,7 +658,10 @@ fn reproduce_inner(
             };
             if missing.is_empty()
                 || decision.pending_acquisitions().iter().any(|p| {
-                    p.step == page.step && p.tier_index == page.tier && p.page_index == page.page
+                    p.step == page.step
+                        && p.tier_index == page.tier
+                        && p.page_index == page.page
+                        && p.request_id == page.request
                 })
             {
                 supply_page(decision, page, &r.pages[page_index], run, page_index)?;

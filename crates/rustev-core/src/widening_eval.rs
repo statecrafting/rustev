@@ -152,7 +152,9 @@ impl Evaluation<'_> {
                 return Ok(Some(guard));
             }
             let mut reads = vec![];
-            quality::predicate_reads(p, None, true, &mut reads);
+            // A guard asks only for the grades it requires itself (spec 032,
+            // 3.9.2 lists the hard gates).
+            quality::predicate_reads(p, None, false, &mut reads);
             self.acquisition_quality(&reads)?;
             if !crate::expr::eval_predicate(p, &View::scope(self)).map_err(fault)? {
                 return Ok(Some(id.into()));
