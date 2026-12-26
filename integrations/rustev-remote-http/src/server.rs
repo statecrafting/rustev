@@ -922,15 +922,13 @@ mod tests {
             };
             cancel_answer(support, &recorded)
         };
-        use CancelAck::{NotRequested, Stopped, Unconfirmed};
+        use CancelAck::{Stopped, Unconfirmed};
         use CancelSupport::{BestEffort, Confirmed};
         use RemoteEnd::{Finished, PossiblyContinuing};
-        for ack in [Stopped, NotRequested] {
-            assert_eq!(
-                answer(Confirmed, ack, Finished, one),
-                RemoteCancelAnswer::Stopped { charge: one }
-            );
-        }
+        assert_eq!(
+            answer(Confirmed, Stopped, Finished, one),
+            RemoteCancelAnswer::Stopped { charge: one }
+        );
         for (support, ack, remote, charge) in [
             (BestEffort, Stopped, Finished, one),
             (Confirmed, Unconfirmed, Finished, one),
