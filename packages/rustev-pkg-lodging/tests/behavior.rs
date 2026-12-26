@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use common::*;
 use rustev_backend_rules::RulesBackend;
-use rustev_contract::judgment::{Derivation, OutValue, Outcome, Unresolved};
+use rustev_contract::judgment::{Derivation, Excluded, OutValue, Outcome, Unresolved};
 use rustev_contract::output::RawOutput;
 use rustev_contract::time::Timestamp;
 use rustev_core::seams::DecisionBackend;
@@ -183,6 +183,95 @@ fn missing_stale_and_empty_evidence_do_not_become_default_candidates() {
         decide(&compiled, &none, answer).0.outcome,
         Outcome::Propose { ref action, .. } if action == "no_eligible_lodging"
     ));
+}
+
+#[test]
+fn step_free_and_availability_are_never_relaxed() {
+    // Spec 008, 3.2: both constraints exclude with their reason, and an
+    // excluded candidate reaches neither the shortlist nor a backend.
+    let compiled = plan(&pkg::Params::reference());
+    let (check_in, check_out) = (NOW + 2 * DAY, NOW + 5 * DAY);
+    let hotel = |id: &str, step_free: bool, from: i64, to: i64| {
+        let mut c = candidate(id, "city", "100", "USD", 2, step_free);
+        c["available_from"] = from.into();
+        c["available_to"] = to.into();
+        c
+    };
+    let snapshot = |required: Option<bool>| {
+        let candidates = vec![
+            // Available for exactly the stay.
+            hotel("h-exact", true, check_in, check_out),
+            hotel("h-stairs", false, check_in, check_out),
+            hotel("h-late", true, check_in + 1, check_out),
+            hotel("h-short", true, check_in, check_out - 1),
+            hotel("h-both", false, check_in + 1, check_out),
+        ];
+        let mut s = snapshot_with("SYNTHETIC trip", true, 60_000, candidates, vec![]);
+        let field = "trip.requires_step_free";
+        match required {
+            Some(v) => {
+                let entry = s.entries.iter_mut().find(|e| e.field == field).unwrap();
+                entry.value = v.into();
+            }
+            None => s.entries.retain(|e| e.field != field),
+        }
+        s
+    };
+    let excluded = |id: &str, reasons: &[&str]| Excluded {
+        id: id.into(),
+        reasons: reasons.iter().map(|r| r.to_string()).collect(),
+    };
+    for (required, eligible, out) in [
+        (
+            true,
+            vec!["h-exact"],
+            vec![
+                excluded("h-stairs", &["step_free"]),
+                excluded("h-late", &["available"]),
+                excluded("h-short", &["available"]),
+                excluded("h-both", &["available", "step_free"]),
+            ],
+        ),
+        (
+            false,
+            vec!["h-exact", "h-stairs"],
+            vec![
+                excluded("h-late", &["available"]),
+                excluded("h-short", &["available"]),
+                excluded("h-both", &["available"]),
+            ],
+        ),
+    ] {
+        let (judgment, evidence) = decide(&compiled, &snapshot(Some(required)), answer);
+        let OutValue::Filtered(filtered) = param(&judgment, "eligibility") else {
+            panic!()
+        };
+        assert_eq!(filtered.eligible, eligible, "required: {required}");
+        assert_eq!(filtered.excluded, out, "required: {required}");
+        assert_eq!(filtered.counts["available"], 3);
+        assert_eq!(
+            filtered.counts.get("step_free").copied(),
+            required.then_some(2)
+        );
+        let OutValue::Shortlist(shortlist) = param(&judgment, "shortlist") else {
+            panic!()
+        };
+        assert_eq!(shortlist.ids, eligible);
+        let asked: Vec<&str> = evidence
+            .steps
+            .iter()
+            .filter(|s| s.step == "suitability")
+            .map(|s| s.instance[0].as_str())
+            .collect();
+        assert_eq!(asked, eligible);
+    }
+    // Whether step-free access is needed is evidence, never assumed.
+    assert_eq!(
+        decide(&compiled, &snapshot(None), answer).0.outcome,
+        Outcome::Unresolved(Unresolved::MissingEvidence {
+            fields: vec!["trip.requires_step_free".into()]
+        })
+    );
 }
 
 #[test]

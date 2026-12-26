@@ -4,8 +4,11 @@ mod common;
 
 use common::*;
 use rustev_contract::Document;
-use rustev_contract::definition::Definition;
+use rustev_contract::definition::{
+    ArtifactPin, BackendReq, BindingChoice, CalibrationRef, Definition, Determinism, StepBody,
+};
 use rustev_contract::eval_report::DatasetProvenance;
+use rustev_contract::ids::{ArtifactId, CalibrationId};
 use rustev_contract::snapshot::Snapshot;
 use rustev_eval::dataset::DatasetManifest;
 use rustev_pkg_lodging as pkg;
@@ -72,6 +75,64 @@ fn represented_parameter_changes_change_definition_identity() {
             pkg::definition(&variant).unwrap().canonical().unwrap(),
             baseline
         );
+    }
+}
+
+#[test]
+fn each_semantic_parameter_reaches_only_its_own_step() {
+    // Spec 008, 3.1 and section 7: a host's backend constraints, binding and
+    // calibration reference are in the definition, on the task they name.
+    let digest = |c: &str| format!("sha256:{}", c.repeat(64));
+    let backend = BackendReq {
+        min_determinism: Determinism::Bitwise,
+        artifact: ArtifactPin::Pinned(ArtifactId::parse(&digest("b")).unwrap()),
+        binding: BindingChoice::Backend("SYNTHETIC-only-this".into()),
+    };
+    let calibration = CalibrationRef::Id(CalibrationId::parse(&digest("c")).unwrap());
+    type Pick = fn(&mut pkg::Params) -> &mut pkg::SemanticParams;
+    let tasks: [(&str, Pick); 3] = [
+        ("trip_intent", |p| &mut p.intent),
+        ("supports_preference", |p| &mut p.preference),
+        ("suitability", |p| &mut p.suitability),
+    ];
+    for (step, pick) in tasks {
+        let mut params = pkg::Params::reference();
+        pick(&mut params).backend = backend.clone();
+        pick(&mut params).calibration = calibration.clone();
+
+        let mut expected = pkg::definition(&pkg::Params::reference()).unwrap();
+        let declared = expected.steps.iter_mut().find(|s| s.id == step).unwrap();
+        let StepBody::Semantic(decl) = &mut declared.body else {
+            panic!("{step} is not semantic")
+        };
+        decl.backend = backend.clone();
+        decl.calibration = calibration.clone();
+        assert_eq!(pkg::definition(&params).unwrap(), expected, "{step}");
+    }
+}
+
+#[test]
+fn each_weight_reaches_only_its_own_component() {
+    // Spec 008, 3.1: every component weight is a parameter of its own.
+    type Pick = fn(&mut pkg::Params) -> &mut rustev_contract::decimal::Decimal;
+    let weights: [(&str, Pick); 3] = [
+        ("preference", |p| &mut p.preference_weight),
+        ("suitability", |p| &mut p.suitability_weight),
+        ("price", |p| &mut p.price_weight),
+    ];
+    for (name, pick) in weights {
+        let mut params = pkg::Params::reference();
+        *pick(&mut params) = dec("0.9");
+
+        let mut expected = pkg::definition(&pkg::Params::reference()).unwrap();
+        let ranking = expected.steps.iter_mut().find(|s| s.id == "ranking");
+        let StepBody::Exact(decl) = &mut ranking.unwrap().body else {
+            panic!("ranking is not exact")
+        };
+        let components = decl.args["components"].as_array_mut().unwrap();
+        let component = components.iter_mut().find(|c| c["name"] == name).unwrap();
+        component["weight"] = "0.9".into();
+        assert_eq!(pkg::definition(&params).unwrap(), expected, "{name}");
     }
 }
 
