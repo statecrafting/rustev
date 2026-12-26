@@ -762,6 +762,18 @@ elapsed times of the run record retained in the replay bundle fixtures
 the fixture's new bytes, as `tests/packaged_fixtures.rs` requires. The
 `why_order` test reads only the record's ranking entries; it is unchanged.
 
+**2026-12-26, test only (no claim of this spec changes).** Rules no test
+held are now tested. Replay: a run record, its evidence and its judgment must
+name the bundle's plan and decision, and an item without an identity must
+still match the bundle (3.3.1); a capture that names another decision or
+snapshot is refused at assembly; an output the candidate refuses is
+incomparable (3.4.6). Reports: a bundle of another dataset snapshot is
+incomparable, a gate needs one dataset, split and set of comparable cases on
+both sides, every member of a dataset's real provenance is required,
+unknown-charge attempts and liability are reported, and queueing longer than
+the elapsed time leaves the latency unknown (3.5). Fitting: an infinite loss
+never wins the grid (3.6.2).
+
 ## Tooling compatibility record (2026-10-02)
 
 Mutation seed copies exclude the managed `.bin` engine directory introduced

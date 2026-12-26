@@ -535,8 +535,75 @@ async fn run_cross_references_are_checked() {
         inconsistency(replay(&b)),
         (ItemLocation::Run, Inconsistency::RequestOrder)
     );
+    // Each plan and decision reference of the run record on its own (3.3.1).
+    fn evidence(run: &mut RunRecord) -> &mut rustev_contract::evidence::EvidenceRecord {
+        match &mut run.core {
+            CoreEvidence::Recorded(e) => e,
+            other => panic!("{other:?}"),
+        }
+    }
+    type Change = fn(&mut RunRecord);
+    let table: [(&str, Change, Inconsistency); 4] = [
+        (
+            "run plan",
+            |run| run.plan_id = PlanId::parse(&id('4')).unwrap(),
+            Inconsistency::PlanId,
+        ),
+        (
+            "evidence plan",
+            |run| evidence(run).plan_id = PlanId::parse(&id('4')).unwrap(),
+            Inconsistency::PlanId,
+        ),
+        (
+            "judgment plan",
+            |run| evidence(run).judgment.plan_id = PlanId::parse(&id('4')).unwrap(),
+            Inconsistency::PlanId,
+        ),
+        (
+            "evidence decision",
+            |run| evidence(run).decision_id = "other".into(),
+            Inconsistency::DecisionId,
+        ),
+    ];
+    for (what, change, why) in table {
+        let mut b = embedded(&r);
+        rewrite_run(&mut b, change);
+        assert_eq!(
+            inconsistency(replay(&b)),
+            (ItemLocation::Run, why),
+            "{what}"
+        );
+    }
     // Negative control: the untouched bundle reproduces.
     reproduced(replay(&embedded(&r)));
+}
+
+/// 3.3.1: an item may name no identity; its content must still be the
+/// bundle's plan and snapshot.
+#[tokio::test(flavor = "current_thread")]
+async fn items_without_an_identity_must_still_match_the_bundle() {
+    let r = base().await;
+    let mut b = embedded(&r);
+    b.plan.identity = None;
+    b.snapshot.identity = None;
+    reproduced(replay(&b));
+
+    let mut other = b.clone();
+    let p = Probe::passing(support_rules());
+    let plan = support_fixture(&[&p], &unlimited(), "2").plan();
+    reembed(&mut other.plan, &plan.record_canonical().unwrap());
+    assert_eq!(
+        inconsistency(replay(&other)),
+        (ItemLocation::Plan, Inconsistency::PlanId)
+    );
+
+    let mut other = b;
+    let snapshot = support_snapshot("free", &[], 0);
+    reembed(&mut other.snapshot, &snapshot.record_canonical().unwrap());
+    assert_eq!(
+        inconsistency(replay(&other)),
+        (ItemLocation::Snapshot, Inconsistency::SnapshotId)
+    );
 }
 
 #[test]

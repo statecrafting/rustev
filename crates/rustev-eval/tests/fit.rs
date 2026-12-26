@@ -157,6 +157,19 @@ fn equal_losses_choose_the_smaller_temperature() {
     );
 }
 
+/// 3.6.2: a temperature that leaves the true label no mass has an infinite
+/// loss. It never wins, and a grid of only such temperatures is refused.
+#[test]
+fn an_infinite_loss_never_wins_the_grid() {
+    // At T = 1, p(a) = exp(-2000), which is 0 in f64; at T = 1000, exp(-2).
+    let far = [sample('1', logits(0.0, 2000.0))];
+    let options = strings(&OPTIONS);
+    let fit = |grid: &[&str]| fit_temperature(&manifest(), &config(grid), &target(&options), &far);
+    assert_eq!(fit(&["1"]).map(|_| ()), Err(FitError::NoFiniteLoss));
+    let (_, record) = fit(&["1", "1000"]).unwrap();
+    assert_eq!(record.temperature, dec("1000"));
+}
+
 #[test]
 fn unfit_data_is_refused() {
     let m = manifest();

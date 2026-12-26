@@ -15,7 +15,8 @@ use rustev_backend_rules::RulesBackend;
 use rustev_contract::calibration::{
     CalibrationArtifact, CalibrationBinding, CalibrationMethod, CalibrationParameters,
 };
-use rustev_contract::descriptor::BackendDescriptor;
+use rustev_contract::definition::Operation;
+use rustev_contract::descriptor::{BackendDescriptor, OutputKind};
 use rustev_contract::execution::ExecutionPolicy;
 use rustev_contract::ids::{ArtifactId, DatasetId};
 use rustev_contract::output::RawOutput;
@@ -109,6 +110,8 @@ pub enum Behavior {
     Shift(f64),
     /// Wait for [`Probe::release`], then pass.
     Gate,
+    /// A distribution over the asked options whose mass sums to 1.005.
+    Loose,
 }
 
 type BehaviorFn = dyn Fn(&str, &str) -> Behavior + Send + Sync;
@@ -140,6 +143,23 @@ impl Probe {
             behavior: Box::new(behavior),
             gates: Mutex::new(BTreeMap::new()),
         })
+    }
+
+    /// A probe whose operation `op` declares and returns [`Behavior::Loose`]
+    /// distributions for `task`, the only task of that operation.
+    pub fn loose(inner: RulesBackend, op: Operation, task: &'static str) -> Arc<Self> {
+        let mut p = Probe::new(inner, None, move |_, t| {
+            if t == task {
+                Behavior::Loose
+            } else {
+                Behavior::Pass
+            }
+        });
+        let d = &mut Arc::get_mut(&mut p).unwrap().descriptor;
+        for o in d.operations.iter_mut().filter(|o| o.operation == op) {
+            o.output = OutputKind::Distribution;
+        }
+        p
     }
 
     pub fn passing(inner: RulesBackend) -> Arc<Self> {
@@ -180,6 +200,16 @@ fn shift(o: RawOutput, d: f64) -> RawOutput {
     }
 }
 
+fn loose(o: RawOutput) -> RawOutput {
+    match o {
+        RawOutput::Logits(m) => {
+            let mass = 1.005 / m.len() as f64;
+            RawOutput::Distribution(m.into_keys().map(|k| (k, mass)).collect())
+        }
+        other => other,
+    }
+}
+
 pub struct ProbeHandle(pub Arc<Probe>);
 
 impl DecisionBackend for ProbeHandle {
@@ -216,11 +246,14 @@ impl DecisionBackend for ProbeHandle {
                     p.gates.lock().unwrap().insert(id, tx);
                     let _ = rx.await;
                 }
-                Behavior::Pass | Behavior::Shift(_) => {}
+                Behavior::Pass | Behavior::Shift(_) | Behavior::Loose => {}
             }
             let mut report = p.inner.infer(call).await;
             if let Behavior::Shift(d) = behavior {
                 report.result = report.result.map(|o| shift(o, d));
+            }
+            if let Behavior::Loose = behavior {
+                report.result = report.result.map(loose);
             }
             report
         })

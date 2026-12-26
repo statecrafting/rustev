@@ -7,10 +7,12 @@ mod common;
 
 use common::*;
 use rustev_contract::descriptor::{BackendDescriptor, OperationSupport};
+use rustev_contract::ids::PlanId;
 use rustev_contract::replay::{CaptureStatus, ItemLocation, MAX_RESOLVED_BYTES};
 use rustev_contract::retention::{
     Availability, DEFAULT_METADATA_LIFETIME_MS, MAX_BUNDLE_LIFETIME_MS, Retention,
 };
+use rustev_contract::run::{CoreEvidence, RunRecord};
 use rustev_contract::time::MAX_TIMESTAMP_MS;
 use rustev_contract::{Document, Identified};
 use rustev_eval::assemble::{AssemblyError, AssemblyInput, Content, RetentionChoice, assemble};
@@ -326,15 +328,33 @@ async fn a_capture_must_fit_its_plan_and_its_run() {
         assemble(&i, &RetentionChoice::default()),
         Err(AssemblyError::Binding { .. })
     ));
-    // Evidence naming another plan.
-    let mut run = r.run.clone();
-    if let rustev_contract::run::CoreEvidence::Recorded(e) = &mut run.core {
-        e.judgment.plan_id = rustev_contract::ids::PlanId::parse(&id('4')).unwrap();
+    // Each plan and decision reference of the run record on its own.
+    type Change = fn(&mut RunRecord, &PlanId);
+    fn evidence(run: &mut RunRecord) -> &mut rustev_contract::evidence::EvidenceRecord {
+        match &mut run.core {
+            CoreEvidence::Recorded(e) => e,
+            other => panic!("{other:?}"),
+        }
     }
-    let mut i = input(&r);
-    i.run = &run;
-    assert!(matches!(
-        assemble(&i, &RetentionChoice::default()),
-        Err(AssemblyError::Binding { .. })
-    ));
+    let table: [(&str, Change); 4] = [
+        ("run record plan id", |r, p| r.plan_id = p.clone()),
+        ("evidence plan id", |r, p| evidence(r).plan_id = p.clone()),
+        ("evidence plan id", |r, p| {
+            evidence(r).judgment.plan_id = p.clone()
+        }),
+        ("evidence decision id", |r, _| {
+            evidence(r).decision_id = "other".into()
+        }),
+    ];
+    let other = PlanId::parse(&id('4')).unwrap();
+    for (expected, change) in table {
+        let mut run = r.run.clone();
+        change(&mut run, &other);
+        let mut i = input(&r);
+        i.run = &run;
+        match assemble(&i, &RetentionChoice::default()) {
+            Err(AssemblyError::Binding { what }) => assert_eq!(what, expected),
+            other => panic!("{expected}: {:?}", other.map(|_| ())),
+        }
+    }
 }

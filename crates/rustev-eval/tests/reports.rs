@@ -495,6 +495,16 @@ async fn support_run() -> SupportRun {
     }
 }
 
+/// The same dataset and configuration over other bundles.
+fn support_run_with(s: &SupportRun, bundles: BTreeMap<String, ReplayBundle>) -> SupportRun {
+    SupportRun {
+        probe: s.probe.clone(),
+        manifest: s.manifest.clone(),
+        config: s.config.clone(),
+        bundles,
+    }
+}
+
 fn run(s: &SupportRun, candidate: Option<rustev_eval::report::Candidate<'_>>) -> Evaluated {
     evaluate(&Inputs {
         manifest: &s.manifest,
@@ -913,17 +923,26 @@ async fn configurations_and_datasets_are_checked_before_evaluation() {
         dup.check(&Support.adapter(), |l| Support.check_label(l))
             .is_err()
     );
-    let mut real = s.manifest.clone();
-    real.provenance = DatasetProvenance::Real {
-        source: "x".into(),
-        license: "".into(),
-        labeling: "x".into(),
-        limitations: "x".into(),
+    // Real provenance needs all four statements, each of them (3.5.2).
+    let real = |blank: Option<usize>| {
+        let text = |i| if blank == Some(i) { " " } else { "x" }.to_string();
+        let mut m = s.manifest.clone();
+        m.provenance = DatasetProvenance::Real {
+            source: text(0),
+            license: text(1),
+            labeling: text(2),
+            limitations: text(3),
+        };
+        m.check(&Support.adapter(), |l| Support.check_label(l))
     };
-    assert!(
-        real.check(&Support.adapter(), |l| Support.check_label(l))
-            .is_err()
-    );
+    assert_eq!(real(None), Ok(()));
+    for i in 0..4 {
+        assert_eq!(
+            real(Some(i)),
+            Err(rustev_eval::dataset::DatasetError::Provenance),
+            "statement {i}"
+        );
+    }
     // The dataset identity is content-derived.
     let mut renamed = s.manifest.clone();
     renamed.name.push('!');
@@ -1056,6 +1075,74 @@ async fn gates_hold_their_roles_boundaries_and_cohorts() {
         evaluate_gate(&g("error"), &base, &fewer),
         GateResult::Unknown { .. }
     ));
+}
+
+/// 3.5.8: a gate compares one dataset, one split and the same comparable
+/// cases. Every report here reconciles, and the "labeled" gate has no
+/// minimum coverage, so only the cohort rule can stop a pass.
+#[tokio::test(flavor = "current_thread")]
+async fn a_gate_needs_one_cohort_on_both_sides() {
+    let s = support_run().await;
+    let base = run(&s, None);
+    let (same, cals) = candidate_with("1.5", &s.probe);
+    let gate = s.config.gates.iter().find(|g| g.name == "labeled").unwrap();
+    let candidate = |s: &SupportRun| {
+        run(
+            s,
+            Some(rustev_eval::report::Candidate {
+                plan: &same,
+                calibrations: &cals,
+            }),
+        )
+    };
+    let cand = candidate(&s);
+    assert_eq!(evaluate_gate(gate, &base, &cand), GateResult::Pass);
+    let reason = |c: &Evaluated| {
+        c.detail.reconcile().unwrap();
+        match evaluate_gate(gate, &base, c) {
+            GateResult::Unknown { reason } => reason,
+            other => panic!("{other:?}"),
+        }
+    };
+    // The candidate loses the one case the baseline gets wrong.
+    let mut bundles = s.bundles.clone();
+    bundles.remove("s-06").unwrap();
+    let easier = candidate(&support_run_with(&s, bundles));
+    assert_eq!(measured(&base, "error_among_accepted"), 0.25);
+    assert_eq!(measured(&easier, "error_among_accepted"), 0.0);
+    assert!(reason(&easier).contains("different cases"));
+    // Another dataset with the same cases and split.
+    let mut renamed = support_run_with(&s, s.bundles.clone());
+    renamed.manifest.name.push('!');
+    assert!(reason(&candidate(&renamed)).contains("different datasets or splits"));
+    // A detail that is not of its report's dataset or split.
+    let mut detail = cand.clone();
+    detail.detail.dataset = renamed.manifest.id().unwrap();
+    assert!(reason(&detail).contains("another dataset or split"));
+    let mut detail = cand.clone();
+    detail.detail.split = Split::Calibration;
+    assert!(reason(&detail).contains("another dataset or split"));
+}
+
+/// 3.5.1: a case is its declared snapshot. A bundle of another case is
+/// incomparable, never scored under this case's label.
+#[tokio::test(flavor = "current_thread")]
+async fn a_bundle_of_another_snapshot_is_incomparable() {
+    let s = support_run().await;
+    let mut bundles = s.bundles.clone();
+    let one = bundles.remove("s-01").unwrap();
+    let two = bundles.insert("s-02".into(), one).unwrap();
+    bundles.insert("s-01".into(), two);
+    let e = run(&support_run_with(&s, bundles), None);
+    for id in ["s-01", "s-02"] {
+        let c = case_detail(&e.detail, id);
+        assert_eq!(c.outcome, "incomparable", "{id}");
+        assert_eq!(c.reason.as_deref(), Some("dataset-mismatch"), "{id}");
+        assert_eq!(c.scope, Some(scope()), "{id}");
+    }
+    let (num, den, breakdown) = count(&e.detail, "coverage");
+    assert_eq!((num, den), (4, 10));
+    assert_eq!(breakdown["incomparable:dataset-mismatch"], 2);
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -1206,29 +1293,34 @@ async fn reliability_is_reported_per_declared_subgroup() {
     assert_eq!(n_of("free"), 2);
 }
 
+/// Rewrite the retained run's timing, re-digested so it stays intact.
+fn retime(b: &mut ReplayBundle, queued: u64, elapsed: u64) {
+    let rustev_contract::retention::Retention::Retained { bytes, .. } = &b.run.retention else {
+        return;
+    };
+    let mut run = rustev_contract::run::RunRecord::parse(bytes.as_bytes()).unwrap();
+    run.timing.queued_ms = queued;
+    run.timing.elapsed_ms = elapsed;
+    let raw = run.record_canonical().unwrap();
+    let digest = rustev_contract::ids::ContentDigest::parse(
+        &rustev_contract::canonical::tagged_digest(schema::RUN, &raw),
+    )
+    .unwrap();
+    let expires_at_ms = b.run.retention.expires_at();
+    b.run.retention = rustev_contract::retention::Retention::Retained {
+        bytes: String::from_utf8(raw).unwrap(),
+        digest,
+        expires_at_ms,
+    };
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn latency_excludes_queueing_and_mixed_plans_are_refused() {
     let s = support_run().await;
     // Rewrite every retained run's timing: queued 5, elapsed 12 + i.
     let mut timed = s.bundles.clone();
     for (i, b) in timed.values_mut().enumerate() {
-        let rustev_contract::retention::Retention::Retained { bytes, .. } = &b.run.retention else {
-            continue;
-        };
-        let mut run = rustev_contract::run::RunRecord::parse(bytes.as_bytes()).unwrap();
-        run.timing.queued_ms = 5;
-        run.timing.elapsed_ms = 12 + i as u64;
-        let raw = run.record_canonical().unwrap();
-        let digest = rustev_contract::ids::ContentDigest::parse(
-            &rustev_contract::canonical::tagged_digest(schema::RUN, &raw),
-        )
-        .unwrap();
-        let exp = b.run.retention.expires_at();
-        b.run.retention = rustev_contract::retention::Retention::Retained {
-            bytes: String::from_utf8(raw).unwrap(),
-            digest,
-            expires_at_ms: exp,
-        };
+        retime(b, 5, 12 + i as u64);
     }
     let e = evaluate(&Inputs {
         manifest: &s.manifest,
@@ -1246,6 +1338,21 @@ async fn latency_excludes_queueing_and_mixed_plans_are_refused() {
     // 11..16; the nearest-rank median of six is the 3rd, 13.
     assert_eq!(measured(&e, "latency_ms/p0.5"), 13.0);
     assert_eq!(measured(&e, "queue_ms/p0.5"), 5.0);
+    // Queued longer than elapsed is no measurement, never zero (3.5.7).
+    let mut odd = support_run_with(&s, timed);
+    retime(odd.bundles.get_mut("s-01").unwrap(), 5, 4);
+    let (e, cases) = with_cases(&odd, None);
+    assert!(unknown_metric(&e, "latency_ms/p0.5").contains("more queueing"));
+    assert_eq!(measured(&e, "queue_ms/p0.5"), 5.0);
+    let latency = |id: &str| {
+        let c = cases.cases.iter().find(|c| c.case == id).unwrap();
+        c.measures["latency_ms/p0.5"].clone()
+    };
+    assert!(matches!(
+        latency("s-01"),
+        CaseMeasure::Unknown { reason } if reason.contains("more queueing")
+    ));
+    assert!(matches!(latency("s-02"), CaseMeasure::Sample { .. }));
     // A case retained from another plan makes the cohort mixed.
     let other = Probe::passing(support_rules());
     let cases = support_cases();

@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use common::*;
 use rustev_contract::calibration::CalibrationArtifact;
-use rustev_contract::definition::{Definition, RequiredKind, StepBody};
+use rustev_contract::definition::{Definition, Operation, RequiredKind, StepBody};
 use rustev_contract::descriptor::BackendDescriptor;
 use rustev_contract::execution::{CostPolicy, Delay, ExecutionPolicy, FailureClass as F};
 use rustev_contract::judgment::Outcome;
@@ -209,6 +209,40 @@ async fn identity_changes_prevent_reuse() {
     let def = support_routing_builder(&cal).build().unwrap();
     let c = candidate(&def, &[changed.descriptor().clone()], &[cal]);
     assert!(compare(&b.case, &c).is_err());
+}
+
+/// 3.4.6: the core validates a reused output under the candidate's own
+/// rules. A refusal is `output-refused`, never the candidate's outcome.
+#[tokio::test(flavor = "current_thread")]
+async fn an_output_the_candidate_refuses_is_incomparable() {
+    // The topic masses sum to 1.005: within a tolerance of 0.01, not 0.000001.
+    let probe = Probe::loose(support_rules(), Operation::Classify, "support.topic");
+    let mut f = support_fixture(&[&probe], &unlimited(), "1.5");
+    let strict = f.compiled.plan.definition.clone();
+    assert_eq!(strict.limits.distribution_tolerance, dec("0.000001"));
+    let mut lax = strict.clone();
+    lax.limits.distribution_tolerance = dec("0.01");
+    f.compiled = candidate(&lax, &f.descriptors, &f.calibrations);
+    let cals = f.calibrations.clone();
+    let r = run_and_capture(
+        &[&probe],
+        f,
+        decision("lax-1", support_snapshot("pro", &[2, 5], 0)),
+        scope(),
+    )
+    .await;
+    let case = reproduced(replay(&embedded(&r)));
+    let d = [probe.inner_descriptor()];
+    assert_eq!(
+        compare(&case, &candidate(&lax, &d, &cals)).unwrap().reused,
+        3
+    );
+    match compare(&case, &candidate(&strict, &d, &cals)) {
+        Err(CandidateIncomparable::OutputRefused { step, instance }) => {
+            assert_eq!((step.as_str(), instance.len()), ("topic", 0))
+        }
+        other => panic!("{other:?}"),
+    }
 }
 
 #[tokio::test(flavor = "current_thread")]
