@@ -122,6 +122,15 @@ test('store failures follow the plan policy and are never hits', async (t) => {
     assert.ok(every(r, 'miss') && diagnosed(r, 'store_failed'), outcomes(r));
     assert.equal(st.calls.put, 0, 'a failed read captured no generations');
   }
+  const oversized = async () => ({ bytes: new Uint8Array(4 * 1024 * 1024 + 1), generations: { namespace: 0, scope: 0 } });
+  // More than 4 MiB is a failure, not a corrupt entry: a fail-closed plan
+  // refuses instead of dispatching.
+  {
+    const { p, calls } = await engine(t, scripted({ get: oversized }), { plan: 'store-closed.plan.json' });
+    const r = await decide(p, 'oversized');
+    assert.ok(every(r, 'refused') && diagnosed(r, 'store_failed'), outcomes(r));
+    assert.equal(calls.backend, 0);
+  }
   // Out of bounds: generation 2^53, a fractional generation, an unknown
   // put answer, bytes that are not a Uint8Array.
   for (const [over, needle] of [
@@ -129,6 +138,7 @@ test('store failures follow the plan policy and are never hits', async (t) => {
     [{ get: async () => ({ bytes: null, generations: { namespace: 0.5, scope: 0 } }) }, 'not a safe integer'],
     [{ put: async () => 'maybe' }, 'store_failed'],
     [{ get: async () => ({ bytes: 'not bytes', generations: { namespace: 0, scope: 0 } }) }, 'store_failed'],
+    [{ get: oversized }, 'exceeds 4 MiB'],
   ]) {
     const r = await decide((await engine(t, scripted(over))).p, 'bounds');
     assert.ok(every(r, 'miss') && diagnosed(r, needle), JSON.stringify(r.evidence.requests.map((q) => q.optimization.diagnostics)));
@@ -138,7 +148,8 @@ test('store failures follow the plan policy and are never hits', async (t) => {
 test('a full store queue is a store failure at once; a late get is discarded and counted', async (t) => {
   let release;
   const held = new Promise((r) => { release = r; });
-  const st = scripted({ queueCapacity: 1, get: async (c) => { await held; return { bytes: null, generations: { namespace: 0, scope: 0 } }; } });
+  const signals = [];
+  const st = scripted({ queueCapacity: 1, get: async (c) => { signals.push(c.signal); await held; return { bytes: null, generations: { namespace: 0, scope: 0 } }; } });
   const { e, p } = await engine(t, st, { maxInFlight: 2 });
   const first = decide(p, 'first');
   await until('the held get', () => gauge(e).queueDepth === 1);
@@ -152,6 +163,7 @@ test('a full store queue is a store failure at once; a late get is discarded and
   const r = await first;
   assert.ok(diagnosed(r, 'store_failed'), JSON.stringify(r.evidence.requests.map((q) => q.optimization.diagnostics)));
   assert.ok(gauge(e).abandonedPending >= 1);
+  await until('the abort at the deadline (3.4.3)', () => signals.length > 0 && signals.every((x) => x.aborted));
   release();
   await until('the late discard', () => gauge(e).lateResolutionsDiscarded >= 1 && gauge(e).abandonedPending === 0);
 });
@@ -215,8 +227,93 @@ test('a store invalidation that throws leaves the selection pending; a later cal
   assert.ok(every(warm, 'hit'), outcomes(warm));
 });
 
+test('a store call made for a decision carries its remaining time and its terms; an invalidation carries none', async (t) => {
+  const inner = new ValkeyStore(new ValkeyCluster(), contract);
+  const seen = { get: [], put: [], invalidate: [] };
+  const recorded = (m) => (c) => { seen[m].push(c); return inner[m](c); };
+  const { p } = await engine(t, scripted({ get: recorded('get'), put: recorded('put'), invalidate: recorded('invalidate') }));
+  await decide(p, 'cold');
+  await p.invalidate();
+  assert.deepEqual([seen.get.length, seen.put.length, seen.invalidate.length], [3, 3, 1]);
+  // 3.4.3: until the decision's deadline (2,000 ms, no time has passed),
+  // absent for a call made for no decision.
+  for (const c of [...seen.get, ...seen.put]) assert.equal(c.remainingMs, 2000);
+  assert.equal(seen.invalidate[0].remainingMs, undefined);
+  // 3.6.2: the plan's budgets, and expiry as an evaluation time.
+  for (const { terms } of seen.put) {
+    assert.deepEqual([terms.maxScopeBytes, terms.maxNamespaceBytes, terms.expiresMs], [1_000_000, 10_000_000, NOW + 60_000]);
+  }
+});
+
+test('every put answer keeps its name in the record', async (t) => {
+  for (const answer of ['generation_advanced', 'over_budget', 'conflict']) {
+    const r = await decide((await engine(t, scripted({ put: async () => answer }))).p, 'answered');
+    const seen = JSON.stringify(r.evidence.requests.map((q) => q.optimization.diagnostics));
+    assert.ok(every(r, 'miss') && diagnosed(r, answer), `${answer}: ${seen}`);
+  }
+});
+
+test('invalidating one principal selects that scope alone', async (t) => {
+  const inner = new ValkeyStore(new ValkeyCluster(), contract);
+  const scopes = {};
+  const selectors = [];
+  let who;
+  const { p } = await engine(t, scripted({
+    get: (c) => { (scopes[who] ??= new Set()).add(c.scope); return inner.get(c); },
+    put: (c) => inner.put(c),
+    invalidate: (c) => { selectors.push(c.selector); return inner.invalidate(c); },
+  }));
+  const as = (tenant, id) => { who = tenant; return decide(p, id, NOW, { principalHandle: Buffer.from(tenant) }); };
+  await as('tenant-a', 'a/1');
+  await as('tenant-b', 'b/1');
+  assert.deepEqual([scopes['tenant-a'].size, scopes['tenant-b'].size], [1, 1]);
+  const inv = await p.invalidate({ principalHandle: Buffer.from('tenant-a') });
+  assert.deepEqual(selectors, [{ scope: [...scopes['tenant-a']][0] }]);
+  assert.deepEqual([inv.persistent, inv.complete], [{ generation: 1, removed: 3 }, true]);
+  const b = await as('tenant-b', 'b/2');
+  assert.ok(every(b, 'hit'), outcomes(b));
+  const a = await as('tenant-a', 'a/2');
+  assert.ok(every(a, 'miss'), outcomes(a));
+  await p.invalidate();
+  assert.equal(selectors[1], 'namespace');
+});
+
+test('an invalidate answer out of bounds is a failure, never a completed invalidation', async (t) => {
+  for (const answer of [undefined, {}, { generation: 1 }, { generation: 2 ** 53, removed: 0 }, { generation: 0.5, removed: 0 }, { generation: 1, removed: -1 }]) {
+    const { p } = await engine(t, scripted({ invalidate: async () => answer }));
+    const r = await p.invalidate();
+    assert.deepEqual([r.persistent, r.complete], ['pending', false], JSON.stringify(answer));
+  }
+});
+
+test('timeoutMs defaults to 30,000', async (t) => {
+  const { e, p } = await engine(t, scripted({ invalidate: never }));
+  const pending = p.invalidate();
+  await until('the default timer', () => e.clockDelays().length > 0);
+  const delays = e.clockDelays();
+  // Settled before the assertion, so a failure does not hold the process.
+  e.advanceClock(Math.max(...delays));
+  assert.equal((await pending).persistent, 'pending');
+  assert.deepEqual(delays, [30_000]);
+});
+
+test('a plan with a memory tier alone reports what it removed and no persistent tier', async (t) => {
+  const { e } = await engine(t, undefined, { plan: 'support.plan.json' });
+  const source = JSON.parse(fx('store', 'store.plan.json'));
+  const policy = source.execution.declared.policy;
+  delete policy.optimization.persistent_cache;
+  policy.optimization.memory_cache = { ttl_ms: 60000, max_entries: 100, max_bytes: 1000000, max_entry_bytes: 16384, max_scope_bytes: 1000000, eviction: 'fifo' };
+  const p = await e.compile({ definition: source.definition, execution: policy, descriptors, calibrations: [fx('runtime', 'topic.calibration.json')] });
+  await decide(p, 'cold');
+  const r = await p.invalidate();
+  assert.equal(r.removedEntries, 3);
+  assert.ok(Number.isSafeInteger(r.removedBytes) && r.removedBytes > 0, String(r.removedBytes));
+  assert.deepEqual([r.persistent, r.complete], [null, true]);
+});
+
 test('shutdown reports a pending store callback abandoned', async (t) => {
-  const st = scripted({ get: never });
+  const signals = [];
+  const st = scripted({ get: (c) => { signals.push(c.signal); return never(); } });
   const { e, p } = await engine(t, st, { shutdown: false });
   const r = decide(p, 'stuck').catch((err) => err);
   // One get per request, in parallel.
@@ -225,6 +322,7 @@ test('shutdown reports a pending store callback abandoned', async (t) => {
   assert.equal(s.cancelled, 1);
   assert.equal(s.abandonedPending, 3);
   assert.equal(gauge(e).queueDepth, 0, 'no slot held');
+  await until('the aborts (3.4.4)', () => signals.every((x) => x.aborted));
   await r;
 });
 

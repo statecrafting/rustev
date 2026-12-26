@@ -57,6 +57,9 @@ test('invalid capture refuses before context fetch or admission without echoing 
     [{ scope: { ...scope, principal_scope: '' } }, 'invalid_scope'],
     [{ scope: { ...scope, credential: 'SECRET' } }, 'invalid_scope'],
     [{ createdAtMs: 253402300799999 }, 'out_of_range'], [{ maxBytes: 1.5 }, 'out_of_range'],
+    [{ hostCapMs: 2592000001 }, 'out_of_range'], [{ hostCapMs: 0 }, 'out_of_range'],
+    [{ lifetimeMs: 0 }, 'out_of_range'], [{ createdAtMs: undefined }, 'out_of_range'],
+    [{ retain: 'embeded' }, 'out_of_range'],
   ]) {
     await assert.rejects(p.decide({ ...request(), snapshot: undefined }, { capture: { ...capture, ...edit } }), e => {
       assert.ok(e instanceof rustev.CaptureConfigRefused); assert.equal(e.code, code);
@@ -85,6 +88,29 @@ for (const retain of ['digest_only', 'embedded', 'external']) test(`${retain}: r
     assert.equal(missing.status, 'incomparable'); assert.match(JSON.stringify(missing), /snapshot/);
   }
   assert.equal(calls.backend, before, 'offline replay calls no backend');
+});
+test('the caller\'s own lifetime and host cap are the bundle\'s', async t => {
+  const { p } = await setup(t);
+  for (const terms of [{ lifetimeMs: 1000 }, { lifetimeMs: 2592000000 }, { lifetimeMs: 5000, hostCapMs: 5000 }]) {
+    const r = await p.decide(request(), { capture: { ...capture, ...terms } });
+    const bundle = JSON.parse(Buffer.from(r.capture.bundle));
+    assert.equal(bundle.created_at_ms, now);
+    assert.equal(bundle.expires_at_ms - bundle.created_at_ms, terms.lifetimeMs);
+  }
+});
+test('a decision cancelled after dispatch is captured as cancelled', async t => {
+  const controller = new AbortController();
+  let dispatched;
+  const called = new Promise(res => { dispatched = res; });
+  const { p } = await setup(t, { backends: [{ descriptor: fx('synthetic-linear-head.descriptor.json'), costModel: 'bounded',
+    costBound: { bounded: { max_units: 5 } }, maxConcurrency: 1, queueCapacity: 8,
+    infer: () => { dispatched(); return new Promise(() => {}); } }] });
+  const pending = p.decide(request(), { capture, signal: controller.signal });
+  await called;
+  controller.abort();
+  const r = await pending;
+  assert.equal(r.completion, 'cancelled');
+  assert.equal(r.capture.status, 'cancelled');
 });
 test('snapshot canary survives capture and telemetry redaction; principal stays out', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'rustev-capture-'));

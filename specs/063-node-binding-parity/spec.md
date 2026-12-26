@@ -964,6 +964,17 @@ per call that never settles. No native code changed. `test/source.test.mjs`
 and `test/store.test.mjs` no longer keep their never-settling Promises, and
 force collection both while the runtime waits and after it stopped.
 
+**2026-12-26, test only (no claim of this spec changes).** Rules no test
+held are now tested: invalidation of one principal's scope, answers out of
+bounds from `get` and `invalidate`, the store call's remaining time, terms
+and abort, the default `timeoutMs`, and a memory tier alone (3.4, 3.6); the
+source call's `traceparent`, cost bounds, cancellation answers and unreadable
+answers, `denied` from a backend, and a sink that does not accept
+`rustev.run/3` (3.5); the caller's own lifetime and cap, a misspelled
+`retain`, a cancelled capture, a refused assembly, and a captured decision
+compiled from a definition with its sources (3.8); and the held-out usage
+rules (3.9.2).
+
 ## Decisions at approval
 
 Decided in this text, with reasons: a separate `acquisitionSources` seam,

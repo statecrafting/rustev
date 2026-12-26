@@ -252,3 +252,64 @@ impl AcquisitionSource for HostSource {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn failure(cancel: Option<&str>) -> std::result::Result<SourceAnswer, String> {
+        Ok(SourceAnswer {
+            page: None,
+            charge: Some(r#"{"observed":{"units":2}}"#.into()),
+            failure: Some("transient".into()),
+            detail: Some("no".into()),
+            cancel: cancel.map(str::to_string),
+        })
+    }
+
+    /// 3.4.4, 3.5.5: a cancellation answer is kept only when the signal was
+    /// raised, and never claims a stop the host did not name.
+    #[test]
+    fn a_cancel_answer_counts_only_after_the_signal() {
+        for (cancel, raised, want) in [
+            (Some("stopped"), true, CancelAck::Stopped),
+            (Some("unconfirmed"), true, CancelAck::Unconfirmed),
+            (None, true, CancelAck::NotRequested),
+            (Some("stopped"), false, CancelAck::NotRequested),
+            (Some("unconfirmed"), false, CancelAck::NotRequested),
+            (None, false, CancelAck::NotRequested),
+        ] {
+            let r = report(failure(cancel), raised);
+            assert_eq!(r.cancel, want, "{cancel:?}, raised {raised}");
+            assert_eq!(
+                r.result,
+                Err((AcquisitionFailure::Transient, "no".to_string()))
+            );
+            assert_eq!(r.charge, Charge::Observed { units: 2 });
+        }
+    }
+
+    /// 3.5.5: any other throw, and any answer the seam cannot read, is
+    /// `permanent` with an unknown charge.
+    #[test]
+    fn a_plain_throw_or_an_unreadable_answer_is_permanent_and_unknown() {
+        for (raised, want) in [
+            (false, CancelAck::NotRequested),
+            (true, CancelAck::Unconfirmed),
+        ] {
+            let mut unreadable = vec![Err("boom".to_string())];
+            if raised {
+                unreadable.push(failure(Some("perhaps")));
+            }
+            let mut unnamed = failure(None).unwrap();
+            unnamed.failure = Some("odd".into());
+            unreadable.push(Ok(unnamed));
+            for answer in unreadable {
+                let r = report(answer, raised);
+                assert!(matches!(r.result, Err((AcquisitionFailure::Permanent, _))));
+                assert_eq!(r.charge, Charge::Unknown);
+                assert_eq!(r.cancel, want, "raised {raised}");
+            }
+        }
+    }
+}
