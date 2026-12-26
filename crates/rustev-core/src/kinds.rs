@@ -410,6 +410,10 @@ mod tests {
             .unwrap();
         assert_eq!(d.masses(), &[0.25, 0.75]);
         assert_eq!(d.top(), ("b", 0.75));
+        // Masses inside the tolerance are not renormalized (3.5.2).
+        let near = map(&[("a", 0.5), ("b", 0.5000005)]);
+        let d = Distribution::new(&opts(&["a", "b"]), &near, tol()).unwrap();
+        assert_eq!(d.masses(), &[0.5, 0.5000005]);
     }
 
     #[test]
@@ -491,5 +495,47 @@ mod tests {
         assert_eq!(a.cmp_within(&b), Ok(Ordering::Less));
         assert_eq!(a.cmp_within(&c), Err(ScopeMismatch));
         assert!(ModelScore::new(a.scope().clone(), "z".into(), f64::NAN).is_err());
+        // The scope is the plan, the step and the instance (3.5.3).
+        let mut plan = a.scope().clone();
+        plan.plan = PlanId::parse(&format!("sha256:{}", "1".repeat(64))).unwrap();
+        let mut instance = a.scope().clone();
+        instance.instance = vec!["i".into()];
+        for scope in [plan, instance] {
+            let d = ModelScore::new(scope, "x".into(), 1.0).unwrap();
+            assert_eq!(a.cmp_within(&d), Err(ScopeMismatch));
+        }
+    }
+
+    /// `Probe::<A, B>::CONVERTS` is the inherent `true` when `A: Into<B>`,
+    /// else the trait's `false`.
+    struct Probe<A, B>(std::marker::PhantomData<(A, B)>);
+    impl<A: Into<B>, B> Probe<A, B> {
+        const CONVERTS: bool = true;
+    }
+    trait NoConversion {
+        const CONVERTS: bool = false;
+    }
+    impl<A, B> NoConversion for Probe<A, B> {}
+
+    #[test]
+    fn no_value_kind_converts_into_another() {
+        // Spec 002, 3.5.1: every ordered pair of the six kinds.
+        macro_rules! row {
+            ($a:ident: $($b:ident)*) => {
+                [$((stringify!($a), stringify!($b), Probe::<$a, $b>::CONVERTS)),*]
+            };
+        }
+        macro_rules! table {
+            ($($a:ident)*; $all:tt) => { [$(table!(@ $a $all)),*] };
+            (@ $a:ident ($($b:ident)*)) => { row!($a: $($b)*) };
+        }
+        let rows = table!(
+            ModelScore Distribution CalibratedProbability SelectedLabel OrdinalLevel RankPosition;
+            (ModelScore Distribution CalibratedProbability SelectedLabel OrdinalLevel RankPosition)
+        );
+        for (a, b, converts) in rows.into_iter().flatten() {
+            // Every type converts into itself, which shows the probe works.
+            assert_eq!(converts, a == b, "{a} into {b}");
+        }
     }
 }

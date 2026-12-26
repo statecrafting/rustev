@@ -7,10 +7,11 @@ use common::*;
 use rustev_contract::calibration::CalibrationArtifact;
 use rustev_contract::decimal::Decimal;
 use rustev_contract::definition::{
-    Cond, Freshness, HandlerAction, Operation, ProvenanceClass as P, ReasonSet, RequiredKind,
-    TypeDecl,
+    Cond, ForEach, Freshness, HandlerAction, ItemSource, Operation, ProvenanceClass as P,
+    ReasonSet, RequiredKind, TypeDecl,
 };
-use rustev_contract::judgment::{Derivation, OutValue, Outcome};
+use rustev_contract::evidence::StepStatus;
+use rustev_contract::judgment::{Derivation, OutValue, Outcome, Unresolved};
 use rustev_contract::{Identified, schema};
 use rustev_core::builder::{DefinitionBuilder, out, ty};
 use rustev_core::evaluate::{Evaluation, Supplied};
@@ -351,5 +352,67 @@ fn an_eligible_id_missing_from_the_list_is_invalid_input() {
             Outcome::Unresolved(rustev_contract::judgment::Unresolved::InvalidInput { .. })
         ),
         "{o:?}"
+    );
+}
+
+#[test]
+fn an_instance_whose_bound_item_is_missing_is_invalid_input() {
+    // Spec 002, 3.10.2: ids come from `a`, items from `b`, which lacks "y".
+    let list = || ty::list(ty::record(&[("id", ty::text(8))]), 4);
+    let mut classify = semantic(
+        Operation::Classify,
+        "t",
+        "q",
+        &["x", "y"],
+        RequiredKind::Distribution,
+        &["bind:i"],
+    );
+    classify.for_each = vec![ForEach {
+        over: "step:ids".into(),
+        bind: "i".into(),
+        items: ItemSource::List {
+            list: "input:b".into(),
+            id_field: "id".into(),
+        },
+    }];
+    let def = DefinitionBuilder::new("bound", "0.1.0", "tests")
+        .input("a", list(), &[P::UserSupplied], Freshness::NotRequired)
+        .input("b", list(), &[P::UserSupplied], Freshness::NotRequired)
+        .exact(
+            "ids",
+            OpArgs::FilterWithReasons(FilterWithReasons {
+                list: "input:a".into(),
+                id_field: "id".into(),
+                rules: vec![],
+            }),
+        )
+        .semantic("c", classify)
+        .rule("r", Cond::Always, out::propose("p", &[]))
+        .limits(limits(4))
+        .build()
+        .unwrap();
+    let c = compile(&def, &descriptors(), &[]).unwrap_or_else(|r| panic!("{r}"));
+    let s = snapshot(vec![
+        entry("a", json!([{"id": "x"}, {"id": "y"}]), P::UserSupplied, NOW),
+        entry("b", json!([{"id": "x"}]), P::UserSupplied, NOW),
+    ]);
+    let mut ev = Evaluation::start(&c, &s, ts(NOW)).unwrap();
+    let pending: Vec<_> = ev.pending().iter().map(|r| r.instance.clone()).collect();
+    assert_eq!(pending, [["x"]], "no request carries an absent item");
+    ev.supply(
+        "c",
+        &["x".into()],
+        Supplied::Output(logits(&[("x", 1.0), ("y", 0.0)])),
+    )
+    .unwrap();
+    let (_, evidence) = ev.finish("d").unwrap();
+    let y = evidence.steps.iter().find(|s| s.instance == ["y"]).unwrap();
+    assert!(
+        matches!(
+            &y.status,
+            StepStatus::Unresolved(Unresolved::InvalidInput { fields, .. }) if fields == &["b"]
+        ),
+        "{:?}",
+        y.status
     );
 }

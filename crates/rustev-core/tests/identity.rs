@@ -5,6 +5,7 @@ mod common;
 
 use common::*;
 use rustev_contract::definition::{Cond, StepBody, UncalibratedThreshold};
+use rustev_contract::plan::PlanStepDetail;
 use rustev_contract::{Document, Identified};
 use rustev_core::builder::e;
 use rustev_core::compile;
@@ -136,4 +137,25 @@ fn canonical_bytes_round_trip_through_the_parser() {
     let c = compile(&lodging(), &descriptors(), &[]).unwrap();
     let parsed = rustev_contract::plan::Plan::parse(&c.canonical()).unwrap();
     assert_eq!(parsed.id().unwrap(), c.id);
+}
+
+#[test]
+fn of_two_capable_backends_the_first_by_id_is_bound() {
+    // Spec 002, 3.9.4 (f): `backend_id` byte order, whatever the caller's.
+    let [a, b] = [
+        [linear_head(), linear_head_replica()],
+        [linear_head_replica(), linear_head()],
+    ]
+    .map(|descs| compile(&lodging(), &descs, &[]).unwrap());
+    assert_eq!(a.id, b.id);
+    let bound: Vec<_> = b
+        .plan
+        .steps
+        .iter()
+        .filter_map(|s| match &s.detail {
+            PlanStepDetail::Semantic(d) => Some(d.backend_id.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(bound, ["synthetic-linear-head"; 3]);
 }
