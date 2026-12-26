@@ -340,6 +340,14 @@ Delivered 2026-09-26 as a separate reviewable change.
   result. No file under `crates/` changed, so this delivery changes no core
   behavior.
 
+**2026-12-26, test only (no claim of this spec changes).** Rules no test
+held are now tested. The step-free and availability constraints each exclude
+with their reason, an excluded candidate reaches neither the shortlist nor a
+backend, and a missing step-free requirement is `missing_evidence` (3.2,
+4.1). A host's backend constraints, binding and calibration reference reach
+the definition on the task they name and nowhere else, and so does each
+component weight (3.1, section 7).
+
 ## Verification
 
 Run by `make verify` (008 is in `VERIFIED_SPECS`).
