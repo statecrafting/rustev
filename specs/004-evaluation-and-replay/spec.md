@@ -774,6 +774,14 @@ unknown-charge attempts and liability are reported, and queueing longer than
 the elapsed time leaves the latency unknown (3.5). Fitting: an infinite loss
 never wins the grid (3.6.2).
 
+**2026-12-26, liability follows the comparability declaration (3.5.7).** The
+owner decided that liability is held to the same declaration as the rest of
+the cost. When attempts name more than one backend and the evaluator does not
+declare their units comparable, the report gives `cost_liability_units` as
+unknown, with the reason it already gives for observed and estimated units.
+With one backend, or with the declaration, the figure is what it was.
+`CostSeries.liability_units` stays the plain sum, and no public type changes.
+
 ## Tooling compatibility record (2026-10-02)
 
 Mutation seed copies exclude the managed `.bin` engine directory introduced

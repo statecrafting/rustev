@@ -929,7 +929,16 @@ fn evaluate_source(
             "cost_unknown_attempts",
             count(cost.unknown_attempts),
         ));
-        ms.push(metric("cost_liability_units", count(cost.liability_units)));
+        // Liability is held in the backends' units like the rest of the cost,
+        // so it is totalled only where observed and estimated spend are.
+        let liability = if cost.backends.len() > 1 && !config.cost_units_comparable {
+            Measure::Unknown {
+                reason: metrics::NOT_COMPARABLE.into(),
+            }
+        } else {
+            count(cost.liability_units)
+        };
+        ms.push(metric("cost_liability_units", liability));
     }
     // Candidate comparison does not execute generation; historical text is
     // never attributed to a candidate plan.
