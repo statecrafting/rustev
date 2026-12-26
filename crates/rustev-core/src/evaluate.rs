@@ -1060,18 +1060,26 @@ impl<'c> Evaluation<'c> {
         }
     }
 
-    /// The first failed request, in step and instance order, whose reason
-    /// is `u`'s kind (3.5.6).
+    /// The failed request that produced `u`, the first in step and instance
+    /// order when several did (3.5.6); when none holds `u` itself, the first
+    /// whose reason is of its kind.
     fn failed_request(&self, u: &Unresolved) -> Option<(String, Vec<String>)> {
+        self.first_failed(|x| x == u)
+            .or_else(|| self.first_failed(|x| x.kind() == u.kind()))
+    }
+
+    /// The first failed request, in step and instance order, whose reason
+    /// satisfies `matches`.
+    fn first_failed(&self, matches: impl Fn(&Unresolved) -> bool) -> Option<(String, Vec<String>)> {
         self.compiled
             .info
             .step_ids
             .iter()
             .find_map(|id| match self.semantic.get(id) {
-                Some(SemState::Unresolved(x)) if x.kind() == u.kind() => Some((id.clone(), vec![])),
+                Some(SemState::Unresolved(x)) if matches(x) => Some((id.clone(), vec![])),
                 Some(SemState::Instances { values, .. }) => values
                     .iter()
-                    .find(|(_, v)| matches!(v, Err(x) if x.kind() == u.kind()))
+                    .find(|(_, v)| v.as_ref().is_err_and(&matches))
                     .map(|(k, _)| (id.clone(), k.clone())),
                 _ => None,
             })
