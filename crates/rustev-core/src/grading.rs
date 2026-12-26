@@ -866,6 +866,15 @@ mod tests {
             Err(Unresolved::insufficient(["input:x".to_string()])),
             "ungraded never meets a requirement"
         );
+        // An estimated value is aged as a cached one is.
+        let r = read(Some(Grade::Estimated), AgeLimit::Ms(100), false);
+        for (at, want) in [
+            (900, Ok(())),
+            (899, Err(Unresolved::stale(["input:x".to_string()]))),
+        ] {
+            let m = meta(Grade::Estimated, Some(at));
+            assert_eq!(check_read(&r, &graded, &m, now), want, "as of {at}");
+        }
         // A hard gate over a graded value requires `estimated` implicitly; an
         // ungraded ceiling carries no requirement.
         let gate = read(None, AgeLimit::NotRequired, true);

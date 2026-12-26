@@ -720,6 +720,16 @@ optional members are absent from canonical bytes and each version parses
 (`crates/rustev-contract/tests/track_versions.rs`); every existing golden
 is unchanged.
 
+**2026-12-26, test only (no claim of this spec changes).** Rules that no test
+held are now tested: claims, deeper declarations and caps never raise a grade
+(3.3.2, 3.3.3, 3.3.5); every hard gate refuses a hint, at compile and at
+evaluation (3.9.2); the grade of a semantic step (3.2.3); reads of an
+estimated value by age (3.9.1); corroboration modes, `on_false`, ungraded
+reads and a model-derived claim (3.7); each disagreement rule, its used entry
+and its freshness (3.8); a present overlay (3.6); `top_k@1` over a null key
+(3.4.4); the paths of a fact (3.3.1, 3.3.4); and the total evidence bound
+(3.10.4).
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child

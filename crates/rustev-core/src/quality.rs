@@ -1736,6 +1736,31 @@ mod tests {
         assert_eq!(ungraded.at(&path("*/price")).own, ValueGrade::Ungraded);
     }
 
+    /// A deeper declaration or cap only lowers (3.3.2 and 3.3.3): the lowest
+    /// on the path and its ancestors holds, whichever is deepest.
+    #[test]
+    fn a_deeper_declaration_or_cap_never_raises() {
+        let decls = |d: &[(&str, Grade)]| -> Declarations {
+            d.iter().map(|(p, g)| (path(p), *g)).collect()
+        };
+        let ceiling = |sources: &[(&str, Grade)], caps: &[(&str, Grade)]| {
+            let g = Grading {
+                sources: vec![("s".into(), ProvenanceClass::ThirdParty, decls(sources))],
+                caps: decls(caps),
+                disagreement: Disagreement::RequireAgreement,
+            };
+            let def = def(&base());
+            input_tree(&def.inputs[0].ty, Some(&g), None)
+                .at(&path("*/price"))
+                .own
+        };
+        let (a, c, e) = (Grade::Authoritative, Grade::Cached, Grade::Estimated);
+        assert_eq!(ceiling(&[("", c), ("*/price", a)], &[]), c.into());
+        assert_eq!(ceiling(&[("", e), ("*", a), ("*/price", c)], &[]), e.into());
+        assert_eq!(ceiling(&[("", a)], &[("", e), ("*/price", c)]), e.into());
+        assert_eq!(ceiling(&[("", a)], &[("*/price", c), ("", a)]), c.into());
+    }
+
     #[test]
     fn requirements_and_gates_are_judged_against_the_static_ceiling() {
         let read = |p: &str, require: Option<Grade>, gate: bool, mode: Mode| Read {
