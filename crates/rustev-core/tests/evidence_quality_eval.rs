@@ -1430,3 +1430,120 @@ fn top_k_excludes_an_item_whose_key_is_null() {
     assert_eq!(best.excluded[0].id, "r2");
     assert_eq!(best.excluded[0].reasons, ["missing:rate"]);
 }
+
+/// A join item with no entry is excluded `unmatched` whether or not another
+/// item matched, also under an explicit requirement, and any other operator
+/// reads it as missing evidence (spec 032, 3.4.4 and 3.5.4). The result still
+/// has the weakest grade the join read.
+#[test]
+fn a_join_without_any_entry_excludes_every_item_as_unmatched() {
+    let mut v = base();
+    push_step(
+        &mut v,
+        json!({"id": "live", "body": {"exact": {"op": "filter_with_reasons", "version": 1,
+            "args": {"list": "step:joined", "id_field": "id", "rules": [
+                {"name": "under_budget", "predicate": {"cmp": {
+                    "left": {"graded": {"ref": "item:match/price",
+                        "require": {"min": "authoritative", "max_age_ms": {"ms": 1000}}}},
+                    "op": "le", "right": {"lit": {"decimal": "200"}}}}}]}}}}),
+    );
+    push_step(
+        &mut v,
+        json!({"id": "count", "body": {"exact": {"op": "count_where", "version": 1,
+            "args": {"list": "step:joined", "predicate": decimal_le("item:match/price", "200")}}}}),
+    );
+    let c = compiled(&v);
+    for (claim, grade) in [(None, ValueGrade::Cached), (Some("hint"), ValueGrade::Hint)] {
+        let mut es = all_entries();
+        es[1]["value"] = json!({});
+        if let Some(g) = claim {
+            es[1] = claimed(es[1].clone(), g);
+        }
+        let s = snapshot(schema::SNAPSHOT_V2, es);
+        let e = Evaluation::start(&c, &s, Timestamp::from_ms(NOW).unwrap()).unwrap();
+        for id in ["affordable", "live"] {
+            let Some(V::Filtered(list)) = e.exact_value(id) else {
+                panic!("{id}: {:?}", e.status_of(&format!("step:{id}")))
+            };
+            assert!(list.eligible.is_empty(), "{id}");
+            let excluded: Vec<_> = list
+                .excluded
+                .iter()
+                .map(|x| (x.id.as_str(), x.reasons.clone()))
+                .collect();
+            let unmatched = || vec!["unmatched".to_string()];
+            assert_eq!(
+                excluded,
+                [
+                    ("h1", unmatched()),
+                    ("h2", unmatched()),
+                    ("h3", unmatched())
+                ],
+                "{id}"
+            );
+        }
+        let (_, ev) = e.finish("d").unwrap();
+        assert_eq!(
+            step(&ev, "affordable").meta.as_ref().unwrap().grade,
+            grade,
+            "{claim:?}"
+        );
+        assert_eq!(
+            unresolved(step(&ev, "count")),
+            &Unresolved::missing(["joined/*".to_string()])
+        );
+    }
+}
+
+/// The plan states a corroboration step's derivation class as its claim's,
+/// the worst case over the classes its input accepts (spec 032, 2.1; spec
+/// 002, 3.12.3), and evidence agrees.
+#[test]
+fn a_corroboration_step_has_its_claims_derivation_in_plan_and_evidence() {
+    use rustev_contract::definition::ProvenanceClass;
+    use rustev_contract::evidence::StepStatus;
+    use rustev_contract::judgment::Derivation;
+    for (accepted, attested, want) in [
+        (
+            json!(["third-party"]),
+            ProvenanceClass::ThirdParty,
+            Derivation::ExactDerived,
+        ),
+        (
+            json!(["model-derived"]),
+            ProvenanceClass::ModelDerived,
+            Derivation::ModelDerived,
+        ),
+        (
+            json!(["model-derived", "third-party"]),
+            ProvenanceClass::ModelDerived,
+            Derivation::ModelDerived,
+        ),
+    ] {
+        let mut v = base();
+        v["inputs"][2]["provenance"] = accepted.clone();
+        push_step(&mut v, corroborate("authoritative", "conflict"));
+        // A step computed from the corroborated value is mixed.
+        push_step(&mut v, is_centre());
+        let mut srcs = sources();
+        srcs[2].facts.as_mut().unwrap()[0].provenance = attested;
+        let c = compile_with_sources(&def(&v), &[], &[], &srcs, None).unwrap();
+        let planned = |id: &str| c.plan.steps.iter().find(|s| s.id == id).unwrap().derivation;
+        assert_eq!(planned("district_ok"), want, "{accepted}");
+        let read = if want == Derivation::ExactDerived {
+            Derivation::ExactDerived
+        } else {
+            Derivation::MixedDerived
+        };
+        assert_eq!(planned("is_centre"), read, "{accepted}");
+        let mut es = all_entries();
+        es[2]["provenance"] = json!(attested);
+        let (_, ev) = finish(&c, &snapshot(schema::SNAPSHOT_V2, es));
+        for id in ["district_ok", "is_centre"] {
+            let StepStatus::Resolved { derivation, .. } = &step(&ev, id).status else {
+                panic!("{id} resolves")
+            };
+            assert_eq!(*derivation, planned(id), "{id} {accepted}");
+        }
+    }
+}

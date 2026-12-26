@@ -730,6 +730,15 @@ and its freshness (3.8); a present overlay (3.6); `top_k@1` over a null key
 (3.4.4); the paths of a fact (3.3.1, 3.3.4); and the total evidence bound
 (3.10.4).
 
+**2026-12-26, code only (no claim of this spec changes).** A joined list with
+items but no entry for any of them has no matched value to judge, so a filter
+excludes each item as `unmatched` (3.4.4) and another reader reports
+`missing_evidence`. The plan gives a corroboration step the derivation class
+of its claim (2.1; spec 002, 3.12.3). A bound source whose version or note is
+not in the form of 3.3.1 is refused with category 1, as other malformed
+descriptors are. Tests: `crates/rustev-core/tests/evidence_quality_eval.rs`,
+`evidence_quality_compile.rs` and `acquisition_compile.rs`.
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child

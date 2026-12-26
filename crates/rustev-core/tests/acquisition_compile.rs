@@ -771,3 +771,25 @@ fn unpaged_operations_and_ceilings_match_the_steps() {
     d.limits.acquisition = None;
     run(&d).unwrap();
 }
+
+/// A source bound only by an acquisition has a `MAJOR.MINOR.PATCH` version
+/// too (spec 032, 3.3.1); one that is not bound changes nothing.
+#[test]
+fn an_acquisition_source_has_a_version_in_form() {
+    let compile = |catalog: &str, other: &str| {
+        let mut sources = [source("catalog"), source("other")];
+        sources[0].version = catalog.into();
+        sources[1].version = other.into();
+        compile_with_sources(&base(false), &[], &[], &sources, None).map(|c| c.plan)
+    };
+    let plan = compile("1.0.0", "1.0.0").unwrap();
+    assert_eq!(compile("1.0.0", "latest").unwrap(), plan);
+    for version in ["latest", "1.0", "01.0.0"] {
+        let r = compile(version, "1.0.0").expect_err("refused");
+        assert_eq!(
+            (r.category, r.subject.as_str()),
+            (Category::Parse, "step:lookup")
+        );
+        assert!(r.detail.contains("MAJOR.MINOR.PATCH"), "{}", r.detail);
+    }
+}

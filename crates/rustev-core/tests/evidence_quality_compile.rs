@@ -632,3 +632,57 @@ fn evidence_records_are_bounded_in_total() {
         "evidence-bound: worst-case value metadata",
     );
 }
+
+/// A bound source descriptor has a `MAJOR.MINOR.PATCH` version and notes of
+/// 1 to 256 bytes (spec 032, 3.3.1); one that is not bound changes nothing.
+#[test]
+fn a_bound_source_has_a_version_and_notes_in_form() {
+    use rustev_contract::source::Reliability;
+    let with = |version: &str, note: &str| {
+        let mut srcs = sources();
+        let geocoder = &mut srcs[2];
+        geocoder.version = version.into();
+        geocoder.facts.as_mut().unwrap()[0].grades[1].reliability = Reliability::KnownUnreliable {
+            note: note.to_string(),
+        };
+        srcs
+    };
+    let compile = |v: &Value, srcs: &[SourceDescriptor]| {
+        compile_with_sources(&def(v), &[], &[], srcs, None).map(|c| c.plan)
+    };
+    let long = "n".repeat(256);
+    for (version, note) in [("0.0.1", "n"), ("10.20.30", long.as_str())] {
+        assert!(
+            compile(&base(), &with(version, note)).is_ok(),
+            "{version:?}"
+        );
+    }
+    let over = "n".repeat(257);
+    let mut unbound = base();
+    for i in [2, 3] {
+        unbound["inputs"][i]
+            .as_object_mut()
+            .unwrap()
+            .remove("evidence");
+    }
+    let plan = compile(&unbound, &sources()).unwrap();
+    for (version, note, detail) in [
+        ("latest", "n", "MAJOR.MINOR.PATCH"),
+        ("", "n", "MAJOR.MINOR.PATCH"),
+        ("1.0", "n", "MAJOR.MINOR.PATCH"),
+        ("1.0.0-rc.1", "n", "MAJOR.MINOR.PATCH"),
+        ("01.0.0", "n", "MAJOR.MINOR.PATCH"),
+        ("1.0.0", "", "1 to 256 bytes"),
+        ("1.0.0", over.as_str(), "1 to 256 bytes"),
+    ] {
+        let srcs = with(version, note);
+        let r = compile(&base(), &srcs).expect_err("refused");
+        assert_eq!(
+            (r.category, r.subject.as_str()),
+            (Category::Parse, "source:geocoder"),
+            "{version:?}"
+        );
+        assert!(r.detail.contains(detail), "{version:?}: {}", r.detail);
+        assert_eq!(compile(&unbound, &srcs).unwrap(), plan, "{version:?}");
+    }
+}
