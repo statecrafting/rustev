@@ -171,6 +171,8 @@ fn store_items_removed_altered_linked_or_expired_are_incomparable() {
         ("removed", "missing"),
         ("altered", "corrupt"),
         ("linked", "inaccessible"),
+        // Section 5: one byte past the 16 MiB per-case budget.
+        ("oversized", "oversized"),
     ]
     .into_iter()
     .enumerate()
@@ -196,6 +198,12 @@ fn store_items_removed_altered_linked_or_expired_are_incomparable() {
                 b.push(b' ');
                 std::fs::write(&target, b).unwrap();
             }
+            "oversized" => std::fs::File::options()
+                .write(true)
+                .open(&target)
+                .unwrap()
+                .set_len(rustev_contract::limits::REPLAY_V1.max_bytes as u64 + 1)
+                .unwrap(),
             _ => {
                 let copy = s.path("elsewhere.json");
                 std::fs::rename(&target, &copy).unwrap();
@@ -325,4 +333,112 @@ fn replay_usage_and_input_errors() {
     s.write("junk.bundle.json", b"{\"schema\":\"rustev.replay/1\"}");
     let r = replay(&s, "junk", &p, &[]);
     r.expect(4, "invalid_input");
+}
+
+/// 3.7.2 and 3.2: another judgment is `diverged`, exit 9, with the recorded
+/// judgment as `expected` and the reproduced one as `actual`.
+#[test]
+fn an_altered_recorded_judgment_is_diverged_with_both_judgments() {
+    let s = Scratch::new("replay-diverged");
+    run_inputs(&s);
+    let scope = principal("tenant-a", "rev-1", "scope-p");
+    let run = capture(&s, "support", "d", &scope, &["--retain", "embedded"]);
+    // Every item stays intact and bound: only the judgment differs.
+    let mut b = ReplayBundle::parse(&s.read("d.bundle.json")).unwrap();
+    let Retention::Retained { bytes, digest, .. } = &mut b.run.retention else {
+        panic!("the run record is not retained");
+    };
+    let mut record = RunRecord::parse(bytes.as_bytes()).unwrap();
+    let rustev_contract::run::CoreEvidence::Recorded(e) = &mut record.core else {
+        panic!("no evidence");
+    };
+    e.judgment.trace.push("SYNTHETIC altered".into());
+    let altered = serde_json::to_value(&e.judgment).unwrap();
+    *bytes = String::from_utf8(record.record_canonical().unwrap()).unwrap();
+    *digest = record.record_digest().unwrap();
+    s.write("d.bundle.json", &b.record_canonical().unwrap());
+    let j = replay(&s, "d", &scope, &[]).expect(9, "diverged");
+    assert_eq!(j["expected"], altered);
+    assert_eq!(j["actual"], run["judgment"]);
+}
+
+/// 3.6.1 and 3.6.2: `--capture-bytes` bounds the capture; what passes it is
+/// printed as `limit_exceeded` with no entry, and never replays.
+#[test]
+fn a_capture_past_its_bound_is_reported_and_not_replayed() {
+    let s = Scratch::new("replay-capture-bound");
+    run_inputs(&s);
+    let mut a = run_args("support", "small", "small.record.json");
+    let scope = principal("tenant-a", "rev-1", "scope-p");
+    a.extend(
+        [
+            "--capture-bytes",
+            "1",
+            "--bundle-out",
+            "small.bundle.json",
+            "--now-ms",
+            WALL_ARG,
+            "--retain",
+            "embedded",
+        ]
+        .map(String::from),
+    );
+    a.extend(scope.iter().cloned());
+    let j = s.rustev_owned(&a).expect(0, "judged");
+    assert_eq!(
+        j["capture"],
+        serde_json::json!({"status": "limit_exceeded", "entries": 0})
+    );
+    let r = replay(&s, "small", &scope, &[]);
+    assert_eq!(r.expect(10, "incomparable")["reason"], "capture-incomplete");
+}
+
+/// 3.6.3 and 3.7.1: the lifetime given is the one kept, and replay applies
+/// the host's cap to a bundle made without it.
+#[test]
+fn lifetime_and_host_cap_flags_are_applied() {
+    let s = Scratch::new("replay-lifetime");
+    run_inputs(&s);
+    let scope = principal("tenant-a", "rev-1", "scope-p");
+    let retain = ["--retain", "embedded", "--lifetime-ms", "1000"];
+    capture(&s, "support", "short", &scope, &retain);
+    let at = |ms: i64| (WALL + ms).to_string();
+    replay(&s, "short", &scope, &[&at(999)]).expect(0, "reproduced");
+    let r = replay(&s, "short", &scope, &[&at(1000)]);
+    assert_eq!(r.expect(10, "incomparable")["reason"], "expired");
+    for (cap, code, status) in [("1000", 0, "reproduced"), ("999", 10, "incomparable")] {
+        let r = replay(&s, "short", &scope, &[&at(1), "--host-cap-ms", cap]);
+        let j = r.expect(code, status);
+        assert!(code == 0 || j["reason"] == "invalid-bundle", "{j}");
+    }
+}
+
+/// 3.1.3: `--now-ms system` is the system clock in milliseconds.
+#[test]
+fn the_word_system_reads_the_clock_in_milliseconds() {
+    let s = Scratch::new("replay-clock");
+    run_inputs(&s);
+    let clock = || {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        i64::try_from(now.unwrap().as_millis()).unwrap()
+    };
+    let mut a = run_args("support", "clock", "clock.record.json");
+    a.extend(
+        [
+            "--capture-bytes",
+            "1024",
+            "--bundle-out",
+            "clock.bundle.json",
+            "--now-ms",
+            "system",
+        ]
+        .map(String::from),
+    );
+    a.extend(tenant_only("t", "r"));
+    let before = clock();
+    s.rustev_owned(&a).expect(0, "judged");
+    let after = clock();
+    let b: Json = serde_json::from_slice(&s.read("clock.bundle.json")).unwrap();
+    let created = b["created_at_ms"].as_i64().unwrap();
+    assert!((before..=after).contains(&created), "{created}");
 }

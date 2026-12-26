@@ -404,6 +404,76 @@ fn show_reports_load_diagnostics_and_never_prints_an_unreproducible_plan() {
     );
 }
 
+/// 3.4.4: `show` prints the policy id, each declared runtime fallback and
+/// whether a step took its capability fallback.
+#[test]
+fn show_prints_the_policy_and_both_kinds_of_fallback() {
+    use rustev_contract::Identified;
+    let s = Scratch::new("plan-show-fallbacks");
+    reference_inputs(&s);
+    let mut second: serde_json::Value =
+        serde_json::from_slice(&rules_fixture("support-routing.rules.json")).unwrap();
+    second["backend_id"] = "synthetic-rules-fallback".into();
+    s.write("second.rules.json", second.to_string().as_bytes());
+    let (mut def, _) = support_definition();
+    for step in ["topic", "frustration", "explicit_deadline"] {
+        semantic_mut(&mut def, step).backend.binding =
+            BindingChoice::Backend("synthetic-rules-support".into());
+    }
+    // The program offers no label, so this step binds with its fallback;
+    // nothing else reads the step.
+    def.policy.adjustments.clear();
+    def.policy
+        .on_unresolved
+        .retain(|h| h.target != "step:explicit_deadline");
+    let d = semantic_mut(&mut def, "explicit_deadline");
+    d.requires = RequiredKind::Label;
+    d.fallback = Fallback::Kind {
+        requires: RequiredKind::Distribution,
+        reason: "SYNTHETIC: a distribution is enough".into(),
+    };
+    s.write("fb.definition.json", &canonical(&def));
+    let policy = execution(
+        CostPolicy::Unlimited,
+        vec![step_exec(
+            "frustration",
+            1,
+            &[],
+            Delay::None,
+            &["synthetic-rules-fallback"],
+            &[FailureClass::Permanent],
+        )],
+    );
+    s.write("fb.execution.json", &canonical(&policy));
+    let deps = with(&SUPPORT_DEPS, &["--rules", "second.rules.json"]);
+    let head = [
+        "plan",
+        "compile",
+        "--definition",
+        "fb.definition.json",
+        "--execution",
+        "fb.execution.json",
+        "--out",
+        "fb.plan.json",
+    ];
+    s.rustev(&with(&head, &deps)).expect(0, "compiled");
+    let r = s.rustev(&with(&["plan", "show", "--plan", "fb.plan.json"], &deps));
+    let j = r.expect(0, "ok");
+    assert_eq!(j["execution"], policy.id().unwrap().to_string());
+    let fallbacks = j["fallbacks"].as_array().unwrap();
+    assert_eq!(fallbacks.len(), 1, "{j}");
+    assert_eq!(fallbacks[0]["step"], "frustration");
+    assert_eq!(fallbacks[0]["backend_id"], "synthetic-rules-fallback");
+    let taken: Vec<_> = j["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|x| x["detail"]["fallback_taken"] == true)
+        .map(|x| x["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(taken, ["explicit_deadline"]);
+}
+
 #[test]
 fn a_definition_one_byte_past_its_limit_is_a_parse_refusal() {
     let s = Scratch::new("plan-limit");
