@@ -15,7 +15,8 @@
       "/scripts/statecraft/gate.sh",
       "/scripts/statecraft/guard-policy-files.sh",
       "/scripts/statecraft/install-spec-spine.sh",
-      "/scripts/statecraft/verify-action-pins.sh"
+      "/scripts/statecraft/verify-action-pins.sh",
+      "/tools/rustev-release/bump-compare.py"
     ],
     "required": true
   },

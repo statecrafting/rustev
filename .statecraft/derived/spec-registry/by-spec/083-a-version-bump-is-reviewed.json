@@ -65,7 +65,7 @@
       }
     ],
     "sectionDigests": {
-      "083-a-version-bump-is-reviewed-amends-058": "0d1f2a8be4c1ac6ef7fcabed1e0761351b9b8ba904f029450cd2d946233d3550",
+      "083-a-version-bump-is-reviewed-amends-058": "bfb467a1c9386ca4867d921059d89075414821e5881db0959e70d1956ff10fdd",
       "1-purpose": "93253ccdf9ba197f1367e31c60dae69586bbe59ab666028c83f93c8b412a7313",
       "2-1-binding-principles": "6502d524afc2b87bb602b21469146e54c9f5f44fe7171ce874cee9688b3f760d",
       "2-territory": "e1eac42453b710c6ed33e70843266c3de49ad7eabe66f78cfa85efec24c68d2a",
@@ -78,7 +78,7 @@
       "5-observable-negative-cases": "86f9f10a66850f02916e011ff7c198721056a712755828bcec12da541b270a2b",
       "acceptance": "0f909d53df6640d455fa463bc213c9dc4ceb1437578c24349b7e57c80c8d99e7",
       "decisions-at-ratification": "bf6a3d349bc549db73e5c4fb6fa8c961b2d6c490d27ad25d832c5e09f34c3694",
-      "implementation-record": "e88d766c54337b71a0edce178ab82123657b4d979e5fe2c2d0d53c6960b67c89",
+      "implementation-record": "006cf9275525eba0f720f261741192e2ce57dcc227386225751dbbc79ebdaea9",
       "increments": "0d2850b93486f5a962e604e96d4d9be640f72bda1a297270c406bbbc77f4dbab",
       "verification": "7b798500a3990798098ecc544cb2e8cc19174e0c46ff6287e743f87088ee69b0"
     },
@@ -105,6 +105,6 @@
     "summary": "Ratified by the owner on 2026-12-25 (A-106). A version bump changes about 400 files, because the compiler's version is part of every plan, so the AI review skips it as oversized and the few files a person wrote go unread. This spec adds a read-only comparison tool that proves which files changed only at digests and at the version, says how a bump is reviewed with it now, and states what the Statecraft setup profile must do before the review job may use it to leave those files out. No product behavior, document, identity or release artifact changes.\n",
     "title": "A version bump is reviewed (amends 058)"
   },
-  "shardHash": "e6d00999d0ab776eb035f4d7ac175d5585a11d200493b30f0ba2a0dc6335d866",
+  "shardHash": "6197f16ff822edcdda4b6491cda91e81fc8180fcd87fdb234cf93115bc2ee11b",
   "specVersion": "1.11.0"
 }

@@ -14,3 +14,4 @@
 /Makefile @bartekus
 /.statecraft/setup/github-actions-rust.json @bartekus
 /.statecraft/setup/github-actions-rust.remote.json @bartekus
+/tools/rustev-release/bump-compare.py @bartekus

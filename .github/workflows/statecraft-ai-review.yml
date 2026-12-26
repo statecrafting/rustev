@@ -44,6 +44,22 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # Revision 51 (spec 196): the comparison tool review.bump_labels names,
+      # as the base has it, over a change of the workspace version. The step
+      # holds no credential, and the review checks everything it writes.
+      - name: Compare a version bump
+        id: bump
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          script="${RUNNER_TEMP}/statecraft-bump-labels.sh"
+          if ! git show "${BASE_SHA}:scripts/statecraft/ai-review.sh" > "$script" 2>/dev/null \
+            || ! grep -qxF '# statecraft-ai-review: bump-labels' "$script"; then
+            echo "ai-review.sh at the base predates revision 51: no version bump is compared"
+            exit 0
+          fi
+          bash "$script" bump-labels
       # Every value that carries contributor text is bound here, never spliced
       # into the script. The script is read from the base, as the gate's is.
       - name: Review
@@ -69,6 +85,7 @@ jobs:
           CLAUDE_CLI_VERSION: '2.1.116'
           PROFILE_IDENTITY: '832b33119b0193d584c5188042b8fa203e8303e9aee2353ce95b60fe66b5b723'
           REUSE_RECORDED: ${{ github.event.action == 'edited' }}
+          BUMP_LABELS: ${{ steps.bump.outputs.record }}
         run: |
           script="${RUNNER_TEMP}/statecraft-ai-review.sh"
           # Revision 12: only a readable base without the script is the

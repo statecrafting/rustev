@@ -48,8 +48,9 @@ obligations:
 # 083: A version bump is reviewed (amends 058)
 
 Approved: ratified by the owner on 2026-12-25 (A-106), accepting every
-recommendation the draft wrote. Increment 1 is built (see the implementation
-record); increment 2 waits for a statecraft-cli release.
+recommendation the draft wrote. Both increments are built (see the
+implementation record). The spec stays `in-progress` until the first version
+bump after increment 2 shows its last acceptance item.
 The approved text of 058 is not edited; this spec records what it adds to its
 3.8, step 1.
 
@@ -279,6 +280,24 @@ implementation, which is a statecraft-cli change.
   loaded far beyond its cores. Time grows linearly with the two trees: three
   planted fixtures of 40 MB each took 39 s of processor time and 1.3 GB of
   memory. It has not been measured on a CI runner.
+
+**2026-12-26. Increment 2: the review job uses the tool (3.4).**
+
+- **The profile move** is #695: setup profile revision 51, rendered by
+  statecraft-cli 0.4.0, whose spec 196 provides 3.4. This change declares the
+  parameter: `review.bump_labels` is `tools/rustev-release/bump-compare.py`.
+- **What it renders:** one step in the review job, which runs the base
+  commit's copy of the tool without credentials, and the tool's path in the
+  authority set and in `CODEOWNERS`. A change to the tool now needs the
+  owner's approval and signature.
+- **From when:** the parameter and the tool are read at the base, so this
+  change's own review does not use them. Every pull request after it does.
+- **Rehearsal:** revision 51's comparison step and its checks were run in a
+  local clone on #644 and #671, with the parameter and the tool added to each
+  base. Both lists were accepted: 384 of 409 and 388 of 416 files left out.
+  The reviewer was not called.
+- **Open:** the acceptance item for increment 2 needs a real version bump.
+  3.3 stays the method for any bump of which the review leaves nothing out.
 
 ## Verification
 

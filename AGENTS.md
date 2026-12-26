@@ -59,7 +59,9 @@ and re-rendering with `statecraft-cli init plan|apply`, never by hand; a move
 to a newer revision goes through `statecraft-cli env upgrade <path>`, then
 `env upgrade <path> --plan <identity>`. Any
 change under `.github/workflows/` or `scripts/statecraft/`, and to
-`scripts/check-authored-content.sh`, needs the owner's approval of the
+`scripts/check-authored-content.sh` or the version-bump comparison tool
+`tools/rustev-release/bump-compare.py` (`review.bump_labels`, spec 083 3.4),
+needs the owner's approval of the
 `statecraft-review-exception` Environment once and, from revision 37, the
 owner's SSH signature over the pull request's exact head, verified against
 `governance.owner_signers` (from revision 41 a required parameter, and a

@@ -99,7 +99,7 @@
       "role": "workflow"
     },
     {
-      "digest": "74da8aacfe3cd3a48331d755cbb1c449d4479929638bba7deff90a65048152a2",
+      "digest": "adf90a4c131eee81cbf5c5b3aeb7047ee8edacd4289d180bb0701b6c5df02e58",
       "path": ".github/workflows/statecraft-ai-review.yml",
       "role": "workflow"
     },
@@ -139,12 +139,12 @@
       "role": "guide"
     },
     {
-      "digest": "faa873c6897ecbfeee2cdcae307face6ee4d6e8c531474e5833254e5070a616c",
+      "digest": "5c70d8beb59b09c05753e0e479eb95c99df749f49f40d353570fe6710157b6a8",
       "path": ".github/CODEOWNERS",
       "role": "codeowners"
     },
     {
-      "digest": "530d390d164ea24fb00c0ec2b5b11a93184e57fabf780e4ffb608ee37a5ba32f",
+      "digest": "3763c933c39a37b0ca83abee6b2592da19c9ad74e692b0a4da162a67c938dd77",
       "path": ".statecraft/setup/github-actions-rust.remote.json",
       "role": "remote-state"
     }
@@ -256,6 +256,7 @@
   "parameters": {
     "authored_content": "scripts/check-authored-content.sh",
     "authored_content_text": true,
+    "bumpLabels": "tools/rustev-release/bump-compare.py",
     "code": {
       "kind": "rust"
     },
