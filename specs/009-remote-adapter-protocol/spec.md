@@ -623,6 +623,19 @@ workspace MSRV moved to 1.88 (spec 021's implementation record), so
 clippy's `collapsible_if` now proposes `let` chains; `cargo clippy --fix`
 collapsed the nested `if`s in integrations/rustev-remote-http/src/{client,server}.rs. Every test and golden is unchanged.
 
+**2026-12-26, test only (no claim of this spec changes).** Rules no test
+held are now tested. Client: the privacy options go out on every request, an
+answer that establishes no end is neither finished nor priced, a response of
+undeclared length stops at the negotiated maximum on a fresh and on a pooled
+connection, a cost is `bounded` only when the remote side enforces the
+maximum, unusable terms and a descriptor that does not hash to its stated
+identity are refused at setup, the binding holds the remote identity and the
+request limits, a request over the negotiated size is never sent, and the
+exchange record keeps the reported cost as reported. Server: no work starts
+for an expired budget, items that may not share a request are refused, a full
+idempotency memory refuses and forgets nothing, and a cancel is answered
+`stopped` only for a confirmed and priced stop.
+
 ## Verification
 
 Run by `make verify` (009 is in `VERIFIED_SPECS`).
