@@ -238,6 +238,11 @@ Delivered 2026-09-26 with spec 016's amendment.
   verdict; it is not a quality statement.
 - No file under `crates/` changed; increment 3's "no core change" holds.
 
+**2026-12-26, test only (no claim of this spec changes).** Two rules of 3.1.2
+that no test held are now tested: each task threshold reaches only its own
+condition, and an uncalibrated topic changes only the topic's requirement,
+its calibration and the `ambiguous` rule's declaration (spec 016, 3.1).
+
 ## Verification
 
 Run by `make verify` (007 is in `VERIFIED_SPECS`).
