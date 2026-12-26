@@ -1328,6 +1328,10 @@ against their schemas in their own contract tests.
   about 5 to 7 minutes per job can be saved are cached, an estimated 0.6 to
   1.2 GB; GitHub evicts the least recently used.
 
+**2026-12-26, test only (no claim of this spec changes).** The unit tests of
+`rustev-surface`'s task adapter cover the `text` and `integer` selectors and
+the exact bounds of its name, version and rules (spec 006, 3.8).
+
 ## Decisions at approval
 
 1. **npm package names and scope** (left to the implementer by #56; decided

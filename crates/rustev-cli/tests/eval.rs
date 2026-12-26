@@ -633,6 +633,34 @@ fn eval_input_errors_stop_the_command() {
             .unwrap()
             .contains("bundle file name")
     );
+    // 3.9.1: it starts with an alphanumeric and is at most 128 bytes.
+    let longest = "a".repeat(128);
+    let past = "a".repeat(129);
+    for id in [".s-1", "-s-1", "_s-1", past.as_str(), longest.as_str()] {
+        let mut m = manifest("shapes", "support-routing", &support_cases());
+        m.cases[0].id = id.into();
+        s.write("shapes.json", &canonical(&m));
+        let r = s.rustev_owned(&eval_args(
+            "shapes.json",
+            "final_test",
+            "support.config.json",
+            "support.adapter.json",
+            "o",
+        ));
+        // The longest valid id has no bundle, which is its case's to report.
+        if id == longest {
+            r.expect(0, "reported");
+            for name in ["report", "detail", "config", "adapter"] {
+                std::fs::remove_file(s.path(&format!("o/{name}.json"))).unwrap();
+            }
+            continue;
+        }
+        let j = r.expect(4, "invalid_input");
+        assert!(
+            j["detail"].as_str().unwrap().contains("bundle file name"),
+            "{id}: {j}"
+        );
+    }
     // Case ids equal ignoring case.
     let mut m = manifest("case ids", "support-routing", &support_cases());
     m.cases[1].id = "S-1".into();
@@ -1830,4 +1858,111 @@ fn the_scorer_fixture_reproduces() {
             "fixture {name}"
         );
     }
+}
+
+/// 3.10.1: cases reproduced under two plans are never fitted together.
+#[test]
+fn cases_of_different_plans_are_not_fitted_together() {
+    let s = Scratch::new("calibrate-plans");
+    support_setup(&s);
+    // One calibration case captured again under another calibration's plan.
+    let cal = compile_with_temperature(&s, "3", "other.plan.json");
+    let mut a: Vec<String> = [
+        "run",
+        "--plan",
+        "other.plan.json",
+        "--rules",
+        "support.rules.json",
+        "--calibration",
+        &cal,
+        "--snapshot",
+        "snap-s-7.json",
+        "--evaluation-time",
+        NOW_ARG,
+        "--decision-id",
+        "s-7",
+        "--record-out",
+        "other.record.json",
+        "--capture-bytes",
+        "16777216",
+        "--bundle-out",
+        "other.bundle.json",
+        "--now-ms",
+        "1800000000000",
+        "--retain",
+        "embedded",
+    ]
+    .map(String::from)
+    .to_vec();
+    a.extend(scope());
+    s.rustev_owned(&a).expect(0, "judged");
+    std::fs::rename(s.path("other.bundle.json"), s.path("bundles/s-7.json")).unwrap();
+    std::fs::create_dir(s.path("fit")).unwrap();
+    let mut a: Vec<String> = [
+        "calibrate",
+        "fit",
+        "--dataset",
+        "support.dataset.json",
+        "--config",
+        "support.config.json",
+        "--step",
+        "topic",
+        "--bundles",
+        "bundles",
+        "--now-ms",
+        LATER,
+        "--out",
+        "fit",
+    ]
+    .map(String::from)
+    .to_vec();
+    a.extend(scope());
+    let j = s.rustev_owned(&a).expect(4, "invalid_input");
+    assert!(
+        j["detail"].as_str().unwrap().contains("different plans"),
+        "{j}"
+    );
+    assert_eq!(std::fs::read_dir(s.path("fit")).unwrap().count(), 0);
+}
+
+/// 3.3.2 and spec 015, 3.3.2: one command reads at most 256 MiB, and an
+/// exhausted budget stops it instead of counting against a case.
+#[test]
+fn an_exhausted_read_budget_stops_the_command() {
+    let limit = rustev_contract::limits::REPLAY_V1.max_bytes;
+    let count = 256 * 1024 * 1024 / limit;
+    let s = Scratch::new("eval-budget");
+    s.write("support.adapter.json", SUPPORT_ADAPTER.as_bytes());
+    s.write(
+        "support.config.json",
+        &canonical(&config("support-routing", &["queue"], Some("topic"))),
+    );
+    std::fs::create_dir(s.path("bundles")).unwrap();
+    std::fs::create_dir(s.path("o")).unwrap();
+    let mut m = manifest("budget", "support-routing", &support_cases()[..1]);
+    let case = m.cases.remove(0);
+    for i in 0..count {
+        let id = format!("s-{i}");
+        // Sparse: each is read whole and is no bundle.
+        let f = std::fs::File::create(s.path(&format!("bundles/{id}.json"))).unwrap();
+        f.set_len(limit as u64).unwrap();
+        m.cases.push(DatasetCase { id, ..case.clone() });
+    }
+    s.write("support.dataset.json", &canonical(&m));
+    let a = eval_args(
+        "support.dataset.json",
+        "final_test",
+        "support.config.json",
+        "support.adapter.json",
+        "o",
+    );
+    // The bundles alone are the whole budget; the other inputs pass it.
+    let j = s.rustev_owned(&a).expect(3, "io_error");
+    assert_eq!(j["path"], format!("bundles/s-{}.json", count - 1));
+    assert!(j["detail"].as_str().unwrap().contains("budget"), "{j}");
+    assert_eq!(std::fs::read_dir(s.path("o")).unwrap().count(), 0);
+    // One bundle fewer fits: every case is read, and the library answers.
+    std::fs::remove_file(s.path("bundles/s-0.json")).unwrap();
+    let j = s.rustev_owned(&a).expect(4, "invalid_input");
+    assert_eq!(j["detail"], "EmptySplit", "no bundle is usable: {j}");
 }

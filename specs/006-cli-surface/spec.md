@@ -577,6 +577,20 @@ workspace MSRV moved to 1.88 (spec 021's implementation record), so
 clippy's `collapsible_if` now proposes `let` chains; `cargo clippy --fix`
 collapsed the nested `if`s in crates/rustev-cli/tests/plan.rs. Every test and golden is unchanged.
 
+**2026-12-26, test only (no claim of this spec changes).** Rules no test
+held are now tested. Run: an existing bundle path is refused before any
+decision, a bundle follows every completion and a sink failure, the exit
+status keeps its order, `--deadline-ms` only tightens the plan's deadline,
+and snapshots and plans are read to their own limits (3.2, 3.3, 3.5, 3.6).
+Replay: an altered judgment is `diverged` with both judgments, an oversized
+store item and a capture past its bound are reported, and `--lifetime-ms`,
+`--host-cap-ms` and `--now-ms system` take effect (3.1.3, 3.6, 3.7). Plans:
+`show` prints the policy and both kinds of fallback, and every `check_plan`
+mismatch is listed (3.4.4, 3.5.2). Evaluation: the shape of case ids, one
+read budget per command, and one plan per fit (3.3.2, 3.9.1, 3.10.1). Output
+sets are published all or none, and the task adapter's selectors and bounds
+are exact (3.8, 3.9.2, 3.10.2).
+
 ## Decision history
 
 - 2026-09-23: drafted with the increment 2 contracts, then aligned with the

@@ -232,9 +232,14 @@ fn a_template_definition_is_invalid_input_before_any_dependency_is_read() {
 
 #[test]
 fn more_than_4096_files_per_flag_is_an_io_error_before_any_read() {
-    // 3.2.1, amending 006 3.3.2.
+    // 3.2.1, amending 006 3.3.2, and 006 3.3.2 itself.
     let s = Scratch::new("xdoc-caps");
-    for flag in ["--extract-rules", "--template"] {
+    for flag in [
+        "--extract-rules",
+        "--template",
+        "--descriptor",
+        "--calibration",
+    ] {
         let mut args = vec!["plan", "check", "--definition", "missing.json"];
         for _ in 0..4097 {
             args.extend([flag, "missing.json"]);

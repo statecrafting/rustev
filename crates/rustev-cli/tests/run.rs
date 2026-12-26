@@ -181,10 +181,12 @@ fn setup_refusals_name_their_cause() {
 fn a_program_whose_task_differs_from_the_plan_is_refused_by_check_plan() {
     let s = Scratch::new("run-check-plan");
     reference_inputs(&s);
-    // Rename one task: the descriptor (operations and outputs) still serves
-    // the plan, but the program cannot answer the step.
+    // Rename two tasks: the descriptor (operations and outputs) still serves
+    // the plan, but the program cannot answer the steps.
     let text = String::from_utf8(rules_fixture("support-routing.rules.json")).unwrap();
-    let renamed = text.replacen("\"support.frustration\"", "\"support.anger\"", 1);
+    let renamed = text
+        .replacen("\"support.frustration\"", "\"support.anger\"", 1)
+        .replacen("\"support.deadline\"", "\"support.time_limit\"", 1);
     assert_ne!(text, renamed);
     s.write("renamed.rules.json", renamed.as_bytes());
     let b = rustev_backend_rules::RulesBackend::from_bytes(renamed.as_bytes()).unwrap();
@@ -227,8 +229,18 @@ fn a_program_whose_task_differs_from_the_plan_is_refused_by_check_plan() {
         "r.json",
     ]);
     let j = r.expect(5, "refused");
-    assert_eq!(j["check_plan"][0]["kind"], "no_task", "{j}");
-    assert_eq!(j["check_plan"][0]["step"], "frustration");
+    // 3.5.2: every mismatch is listed.
+    let listed: Vec<_> = j["check_plan"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| (m["step"].as_str().unwrap(), m["kind"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        listed,
+        [("frustration", "no_task"), ("explicit_deadline", "no_task")],
+        "{j}"
+    );
     assert!(!s.exists("r.json"));
 }
 
@@ -447,4 +459,168 @@ fn a_screen_program_registers_through_the_rules_flag() {
     let mut a = run_args("lodging", "lodging-screen", "screen.record.json");
     a.extend(["--rules".into(), "screen.rules.json".into()]);
     s.rustev_owned(&a).expect(0, "judged");
+}
+
+/// `run_args` for support with an embedded capture into `bundle`.
+fn capture_args(decision: &str, record: &str, bundle: &str) -> Vec<String> {
+    let mut a = run_args("support", decision, record);
+    a.extend(
+        [
+            "--capture-bytes",
+            "1048576",
+            "--bundle-out",
+            bundle,
+            "--now-ms",
+            "1800000000000",
+            "--tenant",
+            "t",
+            "--context-revision",
+            "r",
+            "--principal-scope",
+            "p",
+            "--retain",
+            "embedded",
+        ]
+        .map(String::from),
+    );
+    a
+}
+
+/// 3.2 and 3.6.2: the bundle is assembled whatever the completion and after
+/// a sink failure. The status is `evidence_not_delivered`, then a bundle
+/// failure, then `cancelled`.
+#[cfg(unix)]
+#[test]
+fn a_bundle_follows_every_decision_and_the_status_keeps_its_order() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = Scratch::new("run-precedence");
+    run_inputs(&s);
+    std::fs::create_dir(s.path("locked")).unwrap();
+    let mode = |m| {
+        std::fs::set_permissions(s.path("locked"), std::fs::Permissions::from_mode(m)).unwrap();
+    };
+    mode(0o555);
+    if std::fs::write(s.path("locked/probe"), b"").is_ok() {
+        eprintln!("skipped: the directory was writable (running as root?)");
+        return;
+    }
+    let mut seen = vec![];
+    for (i, (cancelled, record, bundle)) in [
+        (false, "locked/r.json", "b0.json"),
+        (false, "locked/r.json", "locked/b.json"),
+        (true, "r2.json", "b2.json"),
+        (true, "r3.json", "locked/b.json"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut a = capture_args(&format!("d-{i}"), record, bundle);
+        for x in a.iter_mut().filter(|x| x.ends_with(".json")) {
+            *x = s.path(x).to_string_lossy().into_owned();
+        }
+        let cancel = rustev_core::seams::CancelSignal::new();
+        if cancelled {
+            cancel.raise();
+        }
+        let e = execute(
+            &a,
+            &Context {
+                cancel,
+                handle_signals: false,
+            },
+        );
+        let j: Json = serde_json::from_slice(&e.stdout).unwrap();
+        seen.push((
+            e.code,
+            j["status"].as_str().unwrap().to_string(),
+            j["completion"].as_str().unwrap().to_string(),
+            j["bundle_error"]["status"].as_str().map(String::from),
+            j.get("run_record").is_some(),
+            s.exists(bundle),
+        ));
+    }
+    mode(0o755);
+    let row = |code: u8, status: &str, completion: &str, error: Option<&str>, embedded, bundle| {
+        (
+            code,
+            status.to_string(),
+            completion.to_string(),
+            error.map(String::from),
+            embedded,
+            bundle,
+        )
+    };
+    let (undelivered, io) = ("evidence_not_delivered", Some("io_error"));
+    assert_eq!(
+        seen,
+        [
+            row(8, undelivered, "judged", None, true, true),
+            row(8, undelivered, "judged", io, true, false),
+            row(7, "cancelled", "cancelled", None, false, true),
+            row(3, "io_error", "cancelled", io, false, false),
+        ]
+    );
+}
+
+/// 3.5.2: an existing bundle path is refused before any decision.
+#[test]
+fn an_existing_bundle_path_is_refused_before_any_decision() {
+    let s = Scratch::new("run-bundle-exists");
+    run_inputs(&s);
+    s.write("taken.json", b"keep me");
+    let r = s.rustev_owned(&capture_args("d", "r.json", "taken.json"));
+    let j = r.expect(3, "io_error");
+    assert_eq!(j["path"], "taken.json");
+    assert!(j.get("decision_id").is_none(), "{j}");
+    assert!(!s.exists("r.json"), "no decision ran");
+    assert_eq!(s.read("taken.json"), b"keep me");
+}
+
+/// 3.5.1: `--deadline-ms` tightens the plan's deadline and never extends it.
+#[test]
+fn a_deadline_only_tightens_the_plans() {
+    let s = Scratch::new("run-deadline");
+    run_inputs(&s);
+    let plan = limits(3).deadline_ms;
+    for (given, kept) in [(plan - 1, plan - 1), (plan + 1, plan)] {
+        let record = format!("{given}.record.json");
+        let mut a = run_args("support", "d", &record);
+        a.extend(["--deadline-ms".into(), given.to_string()]);
+        // Whether the decision meets its deadline is the machine's matter; it
+        // is recorded either way.
+        let r = s.rustev_owned(&a);
+        let shown = String::from_utf8_lossy(&r.stdout);
+        assert!(s.exists(&record), "no record: exit {:?}, {shown}", r.code);
+        let rec = RunRecord::parse(&s.read(&record)).unwrap();
+        assert_eq!(rec.timing.deadline_ms, kept, "{given}");
+    }
+}
+
+/// 3.3.1: a snapshot and a plan are read whole up to their own limits, and
+/// one byte past is that document's refusal.
+#[test]
+fn snapshots_and_plans_are_read_to_their_own_limits() {
+    use rustev_contract::limits::{PLAN_V1, SNAPSHOT_V1};
+    let s = Scratch::new("run-limits");
+    run_inputs(&s);
+    for (file, limit, code, status) in [
+        ("support.snapshot.json", SNAPSHOT_V1, 4, "invalid_input"),
+        ("support.plan.json", PLAN_V1, 5, "refused"),
+    ] {
+        let given = s.read(file);
+        for (len, code, status) in [
+            (limit.max_bytes, 0, "judged"),
+            (limit.max_bytes + 1, code, status),
+        ] {
+            let mut padded = given.clone();
+            padded.resize(len, b' ');
+            s.write(file, &padded);
+            let record = format!("{file}.{len}.record");
+            let r = s.rustev_owned(&run_args("support", "d", &record));
+            let j = r.expect(code, status);
+            let detail = j["detail"].as_str().unwrap_or_default();
+            assert!(code == 0 || detail.contains("limit"), "{j}");
+        }
+        s.write(file, &given);
+    }
 }

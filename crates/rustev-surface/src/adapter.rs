@@ -361,6 +361,52 @@ mod tests {
         assert!(a.check_label("x-1").is_err());
     }
 
+    /// Spec 006, 3.8.2: `text` and `integer` select their own type, an
+    /// integer as its decimal digits.
+    #[test]
+    fn text_and_integer_parameters_select_their_own_type() {
+        let mut a = support();
+        for (select, value, label, other) in [
+            (Select::Text, OutValue::Text("ab".into()), "ab", "a"),
+            (Select::Integer, OutValue::Integer(-10), "-10", "10"),
+        ] {
+            let Rule::Param(r) = &mut a.rules[0] else {
+                panic!()
+            };
+            (r.select, r.map, r.otherwise) = (select, BTreeMap::new(), None);
+            let q = params(&[("queue", value)]);
+            assert!(a.correct("route_ticket", &q, label), "{select:?}");
+            assert!(!a.correct("route_ticket", &q, other), "{select:?}");
+            let q = params(&[("queue", OutValue::Enum(label.into()))]);
+            assert!(!a.correct("route_ticket", &q, label), "{select:?}");
+        }
+    }
+
+    /// Spec 006, 3.8.1: 1 to 64 bytes of name and version, at most 64 rules.
+    #[test]
+    fn adapter_bounds_are_exact() {
+        for (n, ok) in [(0, false), (1, true), (64, true), (65, false)] {
+            let mut a = support();
+            a.name = "x".repeat(n);
+            assert_eq!(a.check().is_ok(), ok, "name of {n}");
+            let mut a = support();
+            a.version = "x".repeat(n);
+            assert_eq!(a.check().is_ok(), ok, "version of {n}");
+        }
+        for (n, ok) in [(64, true), (65, false)] {
+            let mut a = support();
+            a.rules = (0..n)
+                .map(|i| {
+                    Rule::Label(LabelRule {
+                        action: format!("a-{i}"),
+                        label: "other".into(),
+                    })
+                })
+                .collect();
+            assert_eq!(a.check().is_ok(), ok, "{n} rules");
+        }
+    }
+
     #[test]
     fn invalid_adapters_are_refused() {
         let mut a = support();

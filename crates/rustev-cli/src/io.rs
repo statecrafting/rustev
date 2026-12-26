@@ -308,6 +308,21 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    /// Spec 006, 3.9.2 and 3.10.2: a set of outputs is published all or none.
+    #[test]
+    fn a_set_that_fails_part_way_leaves_nothing_behind() {
+        use rustev_surface::host::Host;
+        let d = scratch("write-all");
+        let f = |name: &str| d.join(name).to_string_lossy().into_owned();
+        std::fs::write(f("taken"), b"keep").unwrap();
+        let files = ["a", "b", "taken", "c"].map(|n| (f(n), b"new".to_vec()));
+        let e = Reads::default().write_all(&files).unwrap_err();
+        assert_eq!(e.path, f("taken"));
+        assert_eq!(std::fs::read(f("taken")).unwrap(), b"keep");
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     /// Removes a scratch directory even when an assertion fails.
     struct Cleanup(std::path::PathBuf);
     impl Drop for Cleanup {
