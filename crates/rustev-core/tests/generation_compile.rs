@@ -815,3 +815,168 @@ fn output_screening_takes_no_fallback_and_checks_the_screener_it_binds() {
     };
     assert_eq!(g.output_screener.as_ref().unwrap().backend_id, b.backend_id);
 }
+
+/// Item text over `proposal:selected`, joined to `input:candidates`.
+fn over_candidates() -> (Definition, PromptTemplate, BackendDescriptor) {
+    let (mut d, p, b) = fixture();
+    d.limits.max_semantic_requests = 8;
+    let item = json!({"record":{"fields":[{"name":"id","type":{"text":{"max_bytes":8}}},{"name":"name","type":{"text":{"max_bytes":12}}}]}});
+    input(
+        &mut d,
+        "candidates",
+        json!({"list":{"item":item,"max_items":4}}),
+        false,
+    );
+    input(
+        &mut d,
+        "ids",
+        json!({"list":{"item":{"text":{"max_bytes":8}},"max_items":4}}),
+        false,
+    );
+    d.policy.rules[0].then = propose(
+        "recommend",
+        json!([{"name":"selected","value":{"ref":"input:ids"}}]),
+    );
+    edit(&mut d, |g| {
+        g["for_each"] = json!({"over":"proposal:selected","bind":"item","items":{"list":{"list":"input:candidates","id_field":"id"}},"max_items":{"literal":4}});
+        g["projection"] = json!(["bind:item/name"]);
+    });
+    (d, p, b)
+}
+fn propose(action: &str, params: Value) -> OutcomeDecl {
+    serde_json::from_value(json!({"propose":{"action":action,"params":params}})).unwrap()
+}
+
+/// Spec 037 3.2: `carry` copies exact references only.
+#[test]
+fn carry_refuses_a_model_derived_reference() {
+    let compile = |model| {
+        let (mut d, p, b) = fixture();
+        input(&mut d, "score", json!("integer"), model);
+        edit(&mut d, |g| g["carry"] = json!(["input:score"]));
+        run(&d, &p, &b)
+    };
+    assert!(compile(false).is_ok());
+    let e = compile(true).unwrap_err();
+    assert_eq!(e.category, C::InvalidGeneration, "{e}");
+    assert_eq!(e.detail, "carry input:score is not exact-derived");
+}
+
+/// Spec 037 3.9.1: with nothing carried, a generated field still may not take
+/// the name of an input, a step, a proposal parameter or a projected value.
+#[test]
+fn a_generated_field_may_not_reuse_an_owned_name() {
+    for (name, owned) in [
+        ("caption", false),
+        ("candidates", true),
+        ("first", true),
+        ("selected", true),
+        ("name", true),
+    ] {
+        let (mut d, p, b) = over_candidates();
+        d.steps.push(serde_json::from_value(json!({"id":"first","body":{"exact":{"op":"filter_with_reasons","version":1,"args":{"list":"input:candidates","id_field":"id","rules":[]}}}})).unwrap());
+        edit(&mut d, |g| {
+            g["output"]["fields"][0]["name"] = json!(name);
+            g["backstop"]["fields"] =
+                json!({name:{"text":"An option"},"why":{"text":"A useful choice."}});
+        });
+        let got = run(&d, &p, &b);
+        if owned {
+            let e = got.unwrap_err();
+            assert_eq!(e.category, C::InvalidGeneration, "{name}: {e}");
+            assert_eq!(e.detail, format!("field {name} collides with context"));
+        } else {
+            assert!(got.is_ok(), "{name}: {got:?}");
+        }
+    }
+}
+
+/// Spec 037 3.2: `proposal:<param>` is read only when every matching outcome
+/// has it. An outcome that does not match is free.
+#[test]
+fn an_iterated_parameter_is_in_every_matching_outcome() {
+    let with = json!([{"name":"selected","value":{"ref":"input:ids"}}]);
+    for (action, params, accepted) in [
+        ("recommend", with, true),
+        ("recommend", json!([]), false),
+        ("other", json!([]), true),
+    ] {
+        let (mut d, p, b) = over_candidates();
+        let mut last = d.policy.rules[0].clone();
+        last.id = "last".into();
+        last.then = propose(action, params);
+        d.policy.rules[0].when = Cond::Empty("input:ids".into());
+        d.policy.rules.push(last);
+        let got = run(&d, &p, &b);
+        if accepted {
+            assert!(got.is_ok(), "{action}: {got:?}");
+        } else {
+            let e = got.unwrap_err();
+            assert_eq!(e.category, C::InvalidGeneration, "{e}");
+            assert!(e.detail.contains("every matching outcome"), "{e}");
+        }
+    }
+}
+
+/// Spec 037 3.17.2: the backend meets the declared determinism and artifact.
+#[test]
+fn a_backend_below_the_declared_determinism_or_artifact_is_refused() {
+    let own = fixture().2.artifact;
+    for (key, wanted, short) in [
+        ("min_determinism", json!("tolerance"), None),
+        ("min_determinism", json!("bitwise"), Some("Determinism")),
+        ("artifact", json!({"pinned": own}), None),
+        (
+            "artifact",
+            json!({"pinned": common::artifact('b')}),
+            Some("ArtifactPin"),
+        ),
+    ] {
+        let (mut d, p, mut b) = fixture();
+        b.determinism = Determinism::Tolerance;
+        edit(&mut d, |g| g["backend"][key] = wanted.clone());
+        let got = run(&d, &p, &b);
+        let Some(short) = short else {
+            assert!(got.is_ok(), "{wanted}: {got:?}");
+            continue;
+        };
+        let e = got.unwrap_err();
+        assert_eq!(e.category, C::NoCapableBackend);
+        let reasons = &e.shortfalls[0].reasons;
+        assert_eq!(reasons.len(), 1, "{e:?}");
+        assert!(format!("{:?}", reasons[0]).starts_with(short), "{e:?}");
+    }
+}
+
+/// Spec 037 3.3.4: the bindings are exactly the template's parameters.
+#[test]
+fn missing_and_extra_template_bindings_are_refused() {
+    let style = json!({"literal":{"text":"brief"}});
+    for (declared, bound, accepted) in [
+        (true, json!({"style": style}), true),
+        (true, json!({}), false),
+        (true, json!({"style": style, "extra": style}), false),
+        (false, json!({"style": style}), false),
+        (false, json!({}), true),
+    ] {
+        let (mut d, mut p, b) = fixture();
+        if declared {
+            p.params = vec![PromptParam {
+                name: "style".into(),
+                ty: PromptParamType::Text { max_bytes: 30 },
+            }];
+        }
+        edit(&mut d, |g| {
+            g["template"]["digest"] = json!(p.id().unwrap());
+            g["template"]["params"] = bound.clone();
+        });
+        let got = run(&d, &p, &b);
+        if accepted {
+            assert!(got.is_ok(), "{bound}: {got:?}");
+        } else {
+            let e = got.unwrap_err();
+            assert_eq!(e.category, C::Template, "{bound}: {e}");
+            assert_eq!(e.detail, "missing or extra template parameters");
+        }
+    }
+}

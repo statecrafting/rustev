@@ -1017,3 +1017,157 @@ fn field_scoped_output_screener_names_the_field_and_bounds_it() {
             .contains("\"scope\"")
     );
 }
+
+fn verdict(categories: &[&str]) -> RawOutput {
+    RawOutput::Screen {
+        blocked: false,
+        categories: categories.iter().map(|c| (*c).into()).collect(),
+        units: rustev_contract::output::ScreenUnits::NotReported,
+    }
+}
+fn backstop(reason: TextReason) -> FieldOrigin {
+    FieldOrigin::Backstop { reason }
+}
+
+/// Spec 037 3.11.5: only a verdict the bound screener can give passes a
+/// field. Any other answer is an unavailable screener.
+#[test]
+fn an_invalid_output_screening_verdict_never_passes_a_field() {
+    for (raw, valid) in [
+        (verdict(&[]), true),
+        (verdict(&["injection"]), true),
+        (verdict(&["not-a-category"]), false),
+        (verdict(&["injection", "not-a-category"]), false),
+        (verdict(&["injection", "injection"]), false),
+        (RawOutput::Label("pass".into()), false),
+    ] {
+        let (mut d, p, mut b) = fixture();
+        output_screening::configure(&mut d, &mut b);
+        let c = compile(&d, &p, &b);
+        let mut s = stage(&c);
+        give(&mut s, output("Headline", "Reason"));
+        assert_eq!(s.pending().len(), 2);
+        let step = s.pending()[0].document.step.clone();
+        assert!(step.ends_with(":headline"));
+        assert_eq!(
+            s.check_output(&step, &[], &raw).unwrap().is_ok(),
+            valid,
+            "{raw:?}"
+        );
+        give(&mut s, Supplied::Output(raw.clone()));
+        give(&mut s, Supplied::Output(verdict(&[])));
+        let (_, e, t) = s.finish().unwrap();
+        let fields = &t.unwrap().steps[0].items[0].generated;
+        let expected = if valid {
+            FieldOrigin::Generated
+        } else {
+            backstop(TextReason::ScreenUnavailable)
+        };
+        assert_eq!(fields["headline"].origin, expected, "{raw:?}");
+        assert_eq!(fields["why"].origin, FieldOrigin::Generated);
+        let bytes = e.record_canonical().unwrap();
+        assert!(!String::from_utf8_lossy(&bytes).contains("not-a-category"));
+    }
+}
+
+/// Spec 037 3.1.2 and 3.10.3: under `truncate_visible` the requests of
+/// output screening, of a later step and of input screening all count
+/// against `max_semantic_requests`, and none is dispatched past it.
+#[test]
+fn every_request_kind_stops_at_the_request_budget() {
+    let limited = |d: &mut Definition, n| {
+        d.limits.max_semantic_requests = n;
+        d.limits.on_excess = ExcessPolicy::TruncateVisible;
+    };
+    // One request generates and one screens; the second field has none left.
+    let (mut d, p, mut b) = fixture();
+    output_screening::configure(&mut d, &mut b);
+    limited(&mut d, 2);
+    let c = compile(&d, &p, &b);
+    let mut s = stage(&c);
+    give(&mut s, output("Headline", "Reason"));
+    let pending = s.pending();
+    assert_eq!(pending.len(), 1);
+    assert!(pending[0].document.step.ends_with(":headline"));
+    give(&mut s, Supplied::Output(verdict(&[])));
+    let t = s.finish().unwrap().2.unwrap();
+    let fields = &t.steps[0].items[0].generated;
+    assert_eq!(fields["headline"].origin, FieldOrigin::Generated);
+    assert_eq!(
+        fields["why"].origin,
+        backstop(TextReason::ScreenUnavailable)
+    );
+
+    // The first step takes the only request.
+    let (mut d, p, b) = fixture();
+    let mut second = d.steps[0].clone();
+    second.id = "second_text".into();
+    d.steps.push(second);
+    limited(&mut d, 1);
+    let c = compile(&d, &p, &b);
+    let mut s = stage(&c);
+    assert_eq!(s.pending().len(), 1);
+    give(&mut s, output("Headline", "Reason"));
+    let t = s.finish().unwrap().2.unwrap();
+    let origin = |step: usize| &t.steps[step].items[0].generated["headline"].origin;
+    assert_eq!(origin(0), &FieldOrigin::Generated);
+    assert_eq!(origin(1), &backstop(TextReason::BudgetExhausted));
+
+    // Input screening was issued before the stage and counts too.
+    for (limit, pending) in [(1, 0), (2, 1)] {
+        let (mut d, p, b) = fixture();
+        let screen = generation_screening::configure(&mut d, &b, "fail_closed");
+        limited(&mut d, limit);
+        let c = compile_with_templates(&d, &[b, screen], &[], &[], None, &[p]).unwrap();
+        let snap = common::snapshot(vec![common::entry(
+            "message",
+            json!("Hello"),
+            ProvenanceClass::ThirdParty,
+            common::NOW,
+        )]);
+        let mut ev =
+            Evaluation::start(&c, &snap, Timestamp::from_ms(common::NOW).unwrap()).unwrap();
+        let request = ev.pending().remove(0);
+        ev.supply(
+            &request.step,
+            &request.instance,
+            Supplied::Output(verdict(&[])),
+        )
+        .unwrap();
+        let s = ev.begin_generation("d").unwrap();
+        assert_eq!(s.pending().len(), pending, "limit {limit}");
+    }
+}
+
+/// Spec 037 3.10.4: a step whose own source is unresolved is skipped with that
+/// reason, and the judgment stands.
+#[test]
+fn an_unresolved_source_skips_the_step_with_its_reason() {
+    let (mut d, p, b) = fixture();
+    d.inputs.push(serde_json::from_value(json!({"name":"price","type":"integer","provenance":["system-of-record"],"freshness":"not_required"})).unwrap());
+    change(&mut d, |g| g["carry"] = json!(["input:price"]));
+    let c = compile(&d, &p, &b);
+    let price = common::entry("price", json!(10), ProvenanceClass::SystemOfRecord, 0);
+    for entries in [vec![price], vec![]] {
+        let snap = common::snapshot(entries.clone());
+        let s = Evaluation::start(&c, &snap, Timestamp::from_ms(0).unwrap())
+            .unwrap()
+            .begin_generation("d")
+            .unwrap();
+        assert_eq!(s.pending().len(), entries.len());
+        if !entries.is_empty() {
+            continue;
+        }
+        let (j, _, t) = s.finish().unwrap();
+        assert!(matches!(j.outcome, Outcome::Propose { .. }));
+        let step = &t.unwrap().steps[0];
+        assert!(step.items.is_empty());
+        assert!(
+            matches!(&step.state, GenerationState::Skipped {
+                reason: GenerationSkipReason::SourceUnresolved(Unresolved::MissingEvidence { fields })
+            } if fields.len() == 1 && fields[0].ends_with("price")),
+            "{:?}",
+            step.state
+        );
+    }
+}
