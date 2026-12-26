@@ -154,6 +154,23 @@ test('a plain Error is permanent with an unknown charge and possibly continuing 
   assert.match(JSON.stringify(a.end), /permanent/);
 });
 
+test('denied from a backend maps as a plain throw: permanent, unknown charge, possibly continuing', async () => {
+  // Spec 063, 3.5.5: `denied` is an acquisition source's class alone.
+  const { p } = await engine({
+    infer: async (call) => {
+      if (task(call) === 'support.topic') {
+        throw new rustev.SeamFailure({ failureClass: 'denied', charge: { observed: { units: 0 } }, remote: 'finished', detail: 'no' });
+      }
+      return ok(call);
+    },
+  });
+  const r = await p.decide(request());
+  const a = r.evidence.requests.find((q) => q.step === 'topic').attempts[0];
+  assert.equal(a.cost.charge, 'unknown');
+  assert.equal(a.remote, 'possibly_continuing');
+  assert.match(JSON.stringify(a.end), /permanent/);
+});
+
 test('an output the core refuses is invalid backend output: a value, not an exception', async () => {
   const { p } = await engine({
     infer: async (call) =>

@@ -160,3 +160,57 @@ pub fn captured(outcome: &rustev_runtime::CaptureOutcome) -> Option<&Capture> {
         rustev_runtime::CaptureOutcome::NotAdmitted => None,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use rustev_contract::Identified;
+    use rustev_contract::plan::Plan;
+    use rustev_contract::run::RunRecord;
+    use rustev_contract::snapshot::Snapshot;
+
+    use super::*;
+
+    /// 3.8.5: an assembly refusal sets `error` and gives no bundle. A plan
+    /// handle's own plan always matches its decisions, so no `decide`
+    /// reaches this; the inputs here name two plans.
+    #[test]
+    fn an_assembly_refusal_is_named_without_a_bundle() {
+        let options = Options::parse(json!({
+            "scope": {"mode": "principal", "tenant": "tenant", "context_revision": "revision",
+                      "principal_scope": "scope"},
+            "maxBytes": 16_777_216,
+            "createdAtMs": 1_790_164_800_000_i64,
+            "retain": "external",
+        }))
+        .expect("capture options");
+        let run = RunRecord::parse(
+            include_bytes!("../../rustev-rahi/tests/fixtures/run.record.json").trim_ascii_end(),
+        )
+        .unwrap();
+        let plan = Plan::parse(include_bytes!(
+            "../../../tools/rustev-conformance/fixtures/store/store.plan.json"
+        ))
+        .unwrap();
+        let snapshot = Snapshot::parse(include_bytes!(
+            "../../../tools/rustev-conformance/fixtures/runtime/support.snapshot.json"
+        ))
+        .unwrap();
+        assert_ne!(run.plan_id, plan.id().unwrap());
+        let out = options.assemble(
+            &AssemblyInput {
+                capture: None,
+                scope: &options.config.scope,
+                plan: &plan,
+                descriptors: &[],
+                calibrations: &[],
+                snapshot: &snapshot,
+                run: &run,
+                evaluation_time: options.created,
+                created_at_ms: options.created,
+            },
+            &[],
+        );
+        assert_eq!(out.error, Some(json!({"code": "binding", "detail": null})));
+        assert!(out.bundle.is_none() && out.items.is_none());
+    }
+}

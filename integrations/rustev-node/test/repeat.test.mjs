@@ -84,6 +84,14 @@ test('evaluate with repeatConfig: usage rules throw, refusals are results', asyn
     engine.evaluate(inputs, { ...a, split: 'final_test', lineage: 'l', ledgerOut: 'l.json' }),
     usage('give exactly one of ledger and ledgerNew'),
   );
+  await assert.rejects(
+    engine.evaluate(inputs, { ...a, split: 'final_test', lineage: 'l', ledgerNew: true }),
+    usage('ledgerOut is required'),
+  );
+  await assert.rejects(
+    engine.evaluate(inputs, { ...a, split: 'final_test', ledgerOut: 'l.json', ledgerNew: true }),
+    usage('lineage is required'),
+  );
   // No captured runs: the live source stays refused, as in the CLI.
   const live = await engine.evaluate(inputs, { ...a, bundles: [] });
   assert.equal(live.code, 4);

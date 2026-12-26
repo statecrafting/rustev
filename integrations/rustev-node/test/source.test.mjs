@@ -89,14 +89,14 @@ test('an invalid source descriptor is InvalidDocument before compiling', async t
 
 // ---- the acquisition source seam (3.4, 3.5) and its host-seam cases (3.13.3)
 
-const catalog = (name = 'catalog') => ({
+const catalog = (name = 'catalog', operation = {}) => ({
   schema: 'rustev.source/1', name, version: '1.0.0',
   operations: [{ name: 'search', cancellation: 'acknowledges',
     request: [{ name: 'q', type: { text: { max_bytes: 512 } }, required: true }], max_request_bytes: 2048,
     item: [{ name: 'id', type: 'integer', provenance: 'system-of-record', max_grade: 'cached',
       reliability: 'reliable', freshness: 'not_required' }],
     max_page_items: 4, max_page_bytes: 1024, paging: 'offset',
-    cost: { bounded: { max_units: 3 } }, idempotent: true, cache: 'not_cacheable' }],
+    cost: { bounded: { max_units: 3 } }, idempotent: true, cache: 'not_cacheable', ...operation }],
 });
 const acquiring = (attempts = 1, retryOn = []) => ({
   schema: 'rustev.definition/2', name: 'acquiring', version: '0.1.0', package: 'synthetic', inputs: [],
@@ -126,16 +126,16 @@ async function until(what, cond) {
   throw new Error(`waited forever for ${what}`);
 }
 
-async function sourced(t, acquire, { queueCapacity = 8, maxConcurrency = 2, attempts = 1, retryOn = [], maxInFlight = 1, sources: extra } = {}) {
+async function sourced(t, acquire, { queueCapacity = 8, maxConcurrency = 2, attempts = 1, retryOn = [], maxInFlight = 1, sources: extra, operation } = {}) {
   const calls = [];
   const e = await rustev.Engine.create({
     clock: 'manual', runtime: { maxInFlight, maxQueued: 0, maxParallelRequests: 2, sinkTimeoutMs: 1000 },
     sink: { queueCapacity: 8, acceptsRun3: true, deliver: async () => 'ack' },
-    acquisitionSources: extra ?? [{ descriptor: catalog(), maxConcurrency, queueCapacity,
+    acquisitionSources: extra ?? [{ descriptor: catalog('catalog', operation), maxConcurrency, queueCapacity,
       acquire(call) { calls.push(call); return acquire(call, calls.length); } }],
   });
   t.after(() => e.shutdown({ drainMs: 1000 }));
-  const p = await e.compile({ definition: acquiring(attempts, retryOn), sources: [catalog()] });
+  const p = await e.compile({ definition: acquiring(attempts, retryOn), sources: [catalog('catalog', operation)] });
   return { e, p, calls };
 }
 const decideOne = (p, id = 'd1', opts = {}) =>
@@ -196,6 +196,46 @@ test('a named class retries; a synchronous throw is permanent; a non-Promise pag
     assert.deepEqual(ends(r), ['permanent']);
     assert.equal(JSON.stringify(acq(r).attempts[0].cost.charge), '"unknown"');
   }
+});
+
+test('the traceparent reaches the source and enters no record', async t => {
+  const traceparent = '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01';
+  const { p, calls } = await sourced(t, call => ({ page: pageFor(call), charge: charged }));
+  const r = await decideOne(p, 'traced', { traceparent });
+  assert.equal(calls[0].traceparent, traceparent);
+  assert.ok(!Buffer.from(r.raw.evidence).toString().includes(traceparent));
+  await decideOne(p, 'untraced');
+  assert.equal(calls[1].traceparent, undefined);
+});
+
+test('a declared cost bounds the attempt; an estimated or unknown one leaves the bound unknown', async t => {
+  for (const [cost, bound] of [
+    [{ bounded: { max_units: 3 } }, { bounded: { max_units: 3 } }], ['estimated', 'unknown'], ['unknown', 'unknown'],
+  ]) {
+    const { p } = await sourced(t, call => ({ page: pageFor(call), charge: charged }), { operation: { cost } });
+    assert.deepEqual(acq(await decideOne(p)).attempts[0].cost.bound, bound, JSON.stringify(cost));
+  }
+});
+
+test('a sink that does not accept rustev.run/3 refuses an acquiring plan at prepare', async t => {
+  const e = await rustev.Engine.create({
+    clock: 'manual', runtime: { maxInFlight: 1, maxQueued: 0, maxParallelRequests: 1, sinkTimeoutMs: 1000 },
+    sink: { queueCapacity: 1, deliver: async () => 'ack' },
+    acquisitionSources: [{ descriptor: catalog(), maxConcurrency: 1, queueCapacity: 1, acquire: async () => ({}) }],
+  });
+  t.after(() => e.shutdown({ drainMs: 1000 }));
+  await assert.rejects(e.compile({ definition: acquiring(), sources: [catalog()] }),
+    err => err instanceof rustev.PlanPrepareRefused && err.code === 'sink_version_unsupported');
+});
+
+test('a captured decision compiled from a definition assembles with its sources and replays', async t => {
+  const { e, p, calls } = await sourced(t, call => ({ page: pageFor(call), charge: charged }));
+  const scope = { mode: 'principal', tenant: 'tenant', context_revision: 'revision', principal_scope: 'scope' };
+  const { capture } = await decideOne(p, 'captured', { capture: { scope, maxBytes: 16777216, createdAtMs: 1000, retain: 'embedded' } });
+  assert.deepEqual([capture.status, capture.error], ['complete', undefined]);
+  const r = await e.replay({ 'b.json': capture.bundle }, { bundle: 'b.json', scope, nowMs: 1000 });
+  assert.equal(JSON.parse(Buffer.from(r.out)).status, 'reproduced');
+  assert.equal(calls.length, 1, 'replay calls no source');
 });
 
 test('an invalid page, or one over 4 MiB, is invalid_page', async t => {
