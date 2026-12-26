@@ -282,6 +282,28 @@ test('a never-settling Promise ends at the window, is aborted and counted abando
   assert.equal(g.abandonedPending, 0);
 });
 
+test('the window closing aborts the call whatever cancellation the operation declares', async t => {
+  for (const cancellation of ['none', 'acknowledges']) {
+    const { e, p, calls } = await sourced(t, never, { operation: { cancellation } });
+    const r = decideOne(p);
+    await until('the call', () => calls.length === 1);
+    await until('the window timer', () => e.clockDelays().includes(20));
+    assert.equal(calls[0].signal.aborted, false, cancellation);
+    e.advanceClock(20);
+    assert.deepEqual(ends(await r), ['deadline'], cancellation);
+    await until(`the abort under ${cancellation}`, () => calls[0].signal.aborted);
+  }
+});
+
+test('a settled call is never aborted', async t => {
+  const { e, p, calls } = await sourced(t, call => ({ page: pageFor(call), charge: charged }),
+    { operation: { cancellation: 'none' } });
+  await decideOne(p);
+  await e.shutdown({ drainMs: 1000 });
+  for (let i = 0; i < 20; i++) await tick();
+  assert.equal(calls[0].signal.aborted, false);
+});
+
 // A thenable that drops its callbacks can never settle either.
 for (const [what, dropped] of [['Promise', never], ['thenable', () => ({ then() {} })]]) {
   test(`a dropped ${what} collected while the runtime waits still ends at the window, abandoned`, async t => {
@@ -335,6 +357,14 @@ test('sources: repeated names and bad bounds refuse before any thread; an uninst
   for (const over of [{ queueCapacity: 0 }, { maxConcurrency: 65537 }]) {
     await assert.rejects(rustev.Engine.create({ ...base, acquisitionSources: [src(over)] }),
       err => err instanceof rustev.ConfigRefused && err.code === 'out_of_range');
+  }
+  for (const field of ['queueCapacity', 'maxConcurrency']) {
+    for (const value of [undefined, null, '4', NaN, 1.5, -1, 65_537, 2 ** 32 + 1]) {
+      await assert.rejects(rustev.Engine.create({ ...base, acquisitionSources: [src({ [field]: value })] }),
+        err => err instanceof rustev.ConfigRefused && err.code === 'out_of_range'
+          && err.detail.field === `acquisitionSource.${field}` && err.detail.min === 1 && err.detail.max === 65_536,
+        `${field}: ${value}`);
+    }
   }
   const bare = await rustev.Engine.create(base);
   t.after(() => bare.shutdown({ drainMs: 1000 }));

@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use napi::bindgen_prelude::*;
-use napi::threadsafe_function::ThreadsafeFunction;
+use napi::threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode};
 use napi_derive::napi;
 use rustev_contract::Document;
 use rustev_contract::canonical::record_canonical_bytes;
@@ -162,6 +162,42 @@ pub(crate) struct Slot(Arc<SeamStats>);
 impl Drop for Slot {
     fn drop(&mut self) {
         self.0.depth.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Aborts a host call's signal once, unless the call settled first: when
+/// asked, or when the runtime stops waiting on the call (spec 063, 3.4.3,
+/// 3.4.4, 3.6.4). Advisory to the host, never awaited.
+pub(crate) struct AbortOnDrop {
+    abort: Arc<ThreadsafeFunction<String, (), String, napi::Status, false, true>>,
+    id: Option<String>,
+}
+
+impl AbortOnDrop {
+    pub(crate) fn new(
+        abort: Arc<ThreadsafeFunction<String, (), String, napi::Status, false, true>>,
+        id: String,
+    ) -> Self {
+        AbortOnDrop {
+            abort,
+            id: Some(id),
+        }
+    }
+
+    pub(crate) fn abort(&mut self) {
+        if let Some(id) = self.id.take() {
+            let _ = self.abort.call(id, ThreadsafeFunctionCallMode::NonBlocking);
+        }
+    }
+
+    pub(crate) fn settled(&mut self) {
+        self.id = None;
+    }
+}
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.abort();
     }
 }
 

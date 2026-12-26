@@ -75,8 +75,12 @@ test('the store contract is checked before any thread; prepare keeps store_missi
     await assert.rejects(rustev.Engine.create({ ...base, store: { ...scripted(), contract: c } }),
       (err) => err instanceof rustev.ConfigRefused && err.code === 'invalid_store_contract', JSON.stringify(c));
   }
-  await assert.rejects(rustev.Engine.create({ ...base, store: { ...scripted(), queueCapacity: 0 } }),
-    (err) => err instanceof rustev.ConfigRefused && err.code === 'out_of_range');
+  for (const queueCapacity of [0, undefined, null, '4', NaN, 1.5, -1, 65_537, 2 ** 32 + 1]) {
+    await assert.rejects(rustev.Engine.create({ ...base, store: { ...scripted(), queueCapacity } }),
+      (err) => err instanceof rustev.ConfigRefused && err.code === 'out_of_range'
+        && err.detail.field === 'store.queueCapacity' && err.detail.min === 1 && err.detail.max === 65_536,
+      String(queueCapacity));
+  }
   await assert.rejects(engine(t, undefined), (err) => err instanceof rustev.PlanPrepareRefused && err.code === 'store_missing');
   await assert.rejects(engine(t, { ...scripted(), contract: { ...contract, conflict: 'last writer wins' } }),
     (err) => err instanceof rustev.PlanPrepareRefused && err.code === 'store_contract_mismatch');
@@ -243,6 +247,28 @@ test('a store call made for a decision carries its remaining time and its terms;
   for (const { terms } of seen.put) {
     assert.deepEqual([terms.maxScopeBytes, terms.maxNamespaceBytes, terms.expiresMs], [1_000_000, 10_000_000, NOW + 60_000]);
   }
+});
+
+test('a store call made for a decision carries its traceparent; other calls and the record carry none', async (t) => {
+  const inner = new ValkeyStore(new ValkeyCluster(), contract);
+  const seen = [];
+  const over = {};
+  for (const m of ['get', 'put', 'invalidate']) over[m] = (c) => { seen.push([m, c.traceparent]); return inner[m](c); };
+  const { p } = await engine(t, scripted(over), { maxInFlight: 2 });
+  const trace = (n) => `00-4bf92f3577b34da6a3ce929d0e0e473${n}-00f067aa0ba902b7-01`;
+  const r = await decide(p, 'traced', NOW, { traceparent: trace(6) });
+  assert.deepEqual(seen.map(([m]) => m).sort(), ['get', 'get', 'get', 'put', 'put', 'put']);
+  assert.ok(seen.every(([, tp]) => tp === trace(6)), JSON.stringify(seen));
+  assert.ok(!Buffer.from(r.raw.evidence).toString().includes(trace(6)));
+  // Two at once: each decision's calls carry its own.
+  seen.length = 0;
+  await Promise.all([7, 8].map((n) => decide(p, `traced/${n}`, NOW, { traceparent: trace(n) })));
+  for (const n of [7, 8]) assert.equal(seen.filter(([m, tp]) => m === 'get' && tp === trace(n)).length, 3, JSON.stringify(seen));
+  seen.length = 0;
+  await decide(p, 'untraced');
+  await p.invalidate();
+  assert.equal(seen.length, 4);
+  assert.ok(seen.every(([, tp]) => tp === undefined), JSON.stringify(seen));
 });
 
 test('every put answer keeps its name in the record', async (t) => {

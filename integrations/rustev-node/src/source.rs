@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use napi::bindgen_prelude::*;
-use napi::threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode};
+use napi::threadsafe_function::ThreadsafeFunction;
 use napi_derive::napi;
 use rustev_contract::Document;
 use rustev_contract::acquisition::{AcquisitionRequest, OperationCost};
@@ -19,7 +19,7 @@ use rustev_core::seams::{
 
 use crate::callback::{self, HostFn};
 use crate::errors::fail;
-use crate::seams::{SeamStats, Traces, capacity, trace_of};
+use crate::seams::{AbortOnDrop, SeamStats, Traces, capacity, trace_of};
 
 /// Parse the `sources` a compile or load names (3.5.2), each with the
 /// bounded `rustev.source/1` parser. Sources are never taken from the
@@ -233,17 +233,17 @@ impl AcquisitionSource for HostSource {
         };
         let mut pending = callback::call(&self.acquire, js, slot, &self.stats);
         let signal = call.cancel.clone();
-        let abort = self.abort.clone();
+        // Dropped unsettled at the end of its window or attempt timeout, the
+        // call's signal is aborted whatever the operation's `cancellation`.
+        let mut abort = AbortOnDrop::new(self.abort.clone(), id);
         Box::pin(async move {
-            let mut aborted = false;
             let r = std::future::poll_fn(|cx| {
                 if let std::task::Poll::Ready(r) = std::pin::Pin::new(&mut pending).poll(cx) {
+                    abort.settled();
                     return std::task::Poll::Ready(r);
                 }
-                if !aborted && signal.poll_raised(cx).is_ready() {
-                    aborted = true;
-                    // 3.4.4: advisory to the host, never awaited.
-                    let _ = abort.call(id.clone(), ThreadsafeFunctionCallMode::NonBlocking);
+                if signal.poll_raised(cx).is_ready() {
+                    abort.abort();
                 }
                 std::task::Poll::Pending
             })

@@ -1046,7 +1046,8 @@ impl PlanHandle {
             .as_ref()
             .map(|_| (self.descriptors.clone(), self.calibrations.clone()));
         let sources = self.sources.clone();
-        let task = self.engine.rt.spawn(async move {
+        let traceparent = request.traceparent.clone();
+        let work = async move {
             let _counted = counted;
             // 049 3.4: begin immediately before admission; abandon on every exit.
             let (begun, _context) = guard(|| {
@@ -1128,8 +1129,11 @@ impl PlanHandle {
                 );
                 Ok(result)
             })
-        });
-        task.await
+        };
+        self.engine
+            .rt
+            .spawn(store::DECISION_TRACEPARENT.scope(traceparent, work))
+            .await
             .map_err(|e| fail("InternalError", "internal", e.to_string()))?
     }
 }
