@@ -636,6 +636,17 @@ for an expired budget, items that may not share a request are refused, a full
 idempotency memory refuses and forgets nothing, and a cancel is answered
 `stopped` only for a confirmed and priced stop.
 
+**2026-12-26, a result determined before the signal (3.4.3, 3.4.4).** The
+owner decided that these rules stand and the client follows them. When the
+exchange has already determined a member's result, a signal or an expired
+budget does not replace it: the attempt returns that result, with the charge
+the record lists, once the sink has the record (spec 003, 3.3.4). When the
+caller stops waiting before that, the result is never supplied and its final
+charge is offered for reconciliation. An attempt called directly, not
+through the runtime, can so return after its budget by the time the sink
+takes. No document, schema or public type changes. Tests:
+`tests/remote_rules.rs`.
+
 ## Verification
 
 Run by `make verify` (009 is in `VERIFIED_SPECS`).
