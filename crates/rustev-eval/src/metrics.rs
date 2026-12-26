@@ -372,9 +372,13 @@ pub struct CostSeries {
     pub estimated_units: Measure,
     /// Attempts whose cost is unknown, and units kept as liability.
     pub unknown_attempts: u64,
+    /// The plain sum: a report totals it only where units are comparable.
     pub liability_units: u64,
     pub backends: Vec<String>,
 }
+
+/// Why units of several backends have no total (spec 004, 3.5.7).
+pub(crate) const NOT_COMPARABLE: &str = "units of different backends are not declared comparable";
 
 pub fn cost(runs: &[&RunRecord], units_comparable: bool) -> CostSeries {
     let mut backends: Vec<String> = runs
@@ -400,7 +404,7 @@ pub fn cost(runs: &[&RunRecord], units_comparable: bool) -> CostSeries {
         }
         if backends.len() > 1 && !units_comparable {
             return Measure::Unknown {
-                reason: "units of different backends are not declared comparable".into(),
+                reason: NOT_COMPARABLE.into(),
             };
         }
         let sum: u128 = runs.iter().map(|r| u128::from(f(r))).sum();

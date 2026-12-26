@@ -500,3 +500,57 @@ async fn observed_cases_reconcile_and_live_reports_enter_downstream_consumers() 
         rustev_eval::selection::Verdict::Qualifies
     );
 }
+
+/// 3.5.7: the units of different backends are totalled only when the
+/// evaluator declares them comparable, liability as much as observed spend.
+#[tokio::test]
+async fn liability_of_different_backends_needs_the_comparability_declaration() {
+    use rustev_contract::eval_report::MetricValue;
+    let (manifest, _, mut observations) = fixture().await;
+    let plan = plan(&observations);
+    let report = |observations: &_, cost_units_comparable| {
+        let config = EvaluatorConfig {
+            cost_units_comparable,
+            ..config()
+        };
+        let e = evaluate_observed(&ObservedInputs {
+            manifest: &manifest,
+            split: Split::FinalTest,
+            config: &config,
+            adapter: &Support,
+            observations,
+            plan: &plan,
+        })
+        .unwrap();
+        ["cost_observed_units", "cost_liability_units"].map(|n| {
+            let m = e.report.metrics.iter().find(|m| m.name == n).unwrap();
+            m.value.clone()
+        })
+    };
+    let mut completed = 0;
+    for obs in observations.values_mut() {
+        if let Observation::Completed { run, .. } = obs {
+            run.cost.liability = 7;
+            completed += 1;
+        }
+    }
+    assert!(completed > 1);
+    let total = 7.0 * completed as f64;
+    let is_total =
+        |v: &MetricValue| matches!(v, MetricValue::Measured { value, .. } if *value == total);
+    // One backend: its units add up without a declaration.
+    let [_, liability] = report(&observations, false);
+    assert!(is_total(&liability), "{liability:?}");
+    for (id, obs) in observations.iter_mut() {
+        if let Observation::Completed { run, .. } = obs {
+            for a in run.requests.iter_mut().flat_map(|q| &mut q.attempts) {
+                a.backend_id = format!("backend-{id}");
+            }
+        }
+    }
+    let [observed, liability] = report(&observations, false);
+    assert!(matches!(observed, MetricValue::Unknown { .. }));
+    assert_eq!(liability, observed, "unknown, for the same reason");
+    let [_, liability] = report(&observations, true);
+    assert!(is_total(&liability), "{liability:?}");
+}
