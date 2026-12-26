@@ -755,6 +755,13 @@ fn fitting_uses_the_calibration_split_and_qualification_needs_lineage() {
     let j = s.rustev_owned(&c).expect(0, "fitted");
     assert_eq!(j["fitted"], 2, "{j}");
     assert_eq!(j["skipped"]["bundle-corrupt"], 1, "{j}");
+    // A bundle of another snapshot is no sample of the case (3.10.1).
+    s.write("bundles/s-7.json", &s.read("bundles/s-1.json"));
+    std::fs::create_dir(s.path("fit-other")).unwrap();
+    c[at] = "fit-other".into();
+    let j = s.rustev_owned(&c).expect(0, "fitted");
+    assert_eq!(j["fitted"], 2, "{j}");
+    assert_eq!(j["skipped"]["dataset-mismatch"], 1, "{j}");
     s.write("bundles/s-7.json", &kept);
     let j = s.rustev_owned(&a).expect(0, "fitted");
     assert_eq!(j["fitted"], 3, "{j}");

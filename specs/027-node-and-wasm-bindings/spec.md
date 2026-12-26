@@ -1332,6 +1332,9 @@ against their schemas in their own contract tests.
 `rustev-surface`'s task adapter cover the `text` and `integer` selectors and
 the exact bounds of its name, version and rules (spec 006, 3.8).
 
+**2026-12-26, code only (no claim of this spec changes).** The shared
+`calibrate fit` skips a bundle of another snapshot (spec 006, 3.10.1).
+
 ## Decisions at approval
 
 1. **npm package names and scope** (left to the implementer by #56; decided
