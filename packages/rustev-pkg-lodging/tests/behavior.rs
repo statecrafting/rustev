@@ -189,6 +189,7 @@ fn missing_stale_and_empty_evidence_do_not_become_default_candidates() {
 fn step_free_and_availability_are_never_relaxed() {
     // Spec 008, 3.2: both constraints exclude with their reason, and an
     // excluded candidate reaches neither the shortlist nor a backend.
+    // Reasons come in rule order (spec 002, 3.8, `filter_with_reasons@1`).
     let compiled = plan(&pkg::Params::reference());
     let (check_in, check_out) = (NOW + 2 * DAY, NOW + 5 * DAY);
     let hotel = |id: &str, step_free: bool, from: i64, to: i64| {
