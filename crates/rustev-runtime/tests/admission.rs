@@ -6,7 +6,12 @@ mod common;
 use std::sync::Arc;
 
 use common::*;
+use rustev_contract::execution::CostPolicy;
 use rustev_contract::judgment::Unresolved;
+use rustev_contract::optimization::{
+    BatchChargeAllocation, BatchPolicy, ExpiryBasis, OptimizationAdmission, OptimizationPolicy,
+    SharedCallPolicy, SharedChargeAllocation,
+};
 use rustev_contract::run::{RequestResult, Termination};
 use rustev_core::evaluate::{Evaluation, Supplied};
 use rustev_core::seams::CancelSignal;
@@ -140,6 +145,9 @@ async fn invalid_requests_are_rejected_before_admission() {
         let r = done(start_req(&rig, &plan, request(&id), &none)).await;
         assert!(matches!(rejected(r), Rejection::InvalidRequest(_)));
     }
+    // 256 bytes is the longest id accepted (3.9.2).
+    decided(done(start_req(&rig, &plan, request(&"x".repeat(256)), &none)).await);
+    let (dispatched, delivered) = (head.dispatched().len(), rig.sink.received().len());
     let mut req = request("d1");
     req.snapshot.entries.push(entry(
         "not.declared",
@@ -149,9 +157,10 @@ async fn invalid_requests_are_rejected_before_admission() {
     ));
     let r = done(start_req(&rig, &plan, req, &none)).await;
     assert!(matches!(rejected(r), Rejection::InvalidRequest(_)));
-    assert!(head.dispatched().is_empty());
-    assert!(
-        rig.sink.received().is_empty(),
+    assert_eq!(head.dispatched().len(), dispatched);
+    assert_eq!(
+        rig.sink.received().len(),
+        delivered,
         "no run record for a rejection"
     );
 }
@@ -287,4 +296,92 @@ async fn dropping_a_queued_decision_counts_it_abandoned() {
     release_all(&head);
     decided(done(d1).await);
     assert_eq!(rig.rt.gauges().abandoned, 1);
+}
+
+/// 3.3.2, 3.9.1 and 3.2.6: queue waiting counts against the deadline, is
+/// recorded, and shortens the time each attempt is told it has, whether it is
+/// dispatched alone, in a batch or as a shared call.
+#[tokio::test(flavor = "current_thread")]
+async fn queue_waiting_counts_against_the_deadline_on_every_dispatch_path() {
+    for path in ["alone", "batch", "shared"] {
+        let mut policy = execution(CostPolicy::Hard { max_units: 100 }, vec![]);
+        policy.optimization = (path != "alone").then(|| OptimizationPolicy {
+            key_schema_version: 1,
+            cache_namespace_version: 1,
+            admission: OptimizationAdmission::Refuse,
+            expiry: ExpiryBasis::InjectedRuntimeTime,
+            batch: (path == "batch").then_some(BatchPolicy {
+                max_members: 3,
+                max_canonical_bytes: 100_000,
+                max_members_per_scope: 3,
+                max_queue_delay_ms: 0,
+                max_backend_work: 3,
+                allocation: BatchChargeAllocation::EvenRemainderByMemberIndex,
+            }),
+            memory_cache: None,
+            shared_calls: (path == "shared").then_some(SharedCallPolicy {
+                max_shared_calls: 8,
+                max_waiters_per_call: 4,
+                allocation: SharedChargeAllocation::FinalOwner,
+            }),
+            persistent_cache: None,
+            decision_cache: None,
+        });
+        let head = gate_all(linear_head()).with_batch();
+        let rig = rig(config(1, 1, 3), &[(head.clone(), 8)]);
+        let plan = Arc::new(rig.rt.prepare(support_compiled(Some(&policy))).unwrap());
+        let none = CancelSignal::new();
+        let d1 = start(&rig, &plan, "d1", &none);
+        until(|| head.gated().len() == 3).await;
+        let d2 = start(&rig, &plan, "d2", &none);
+        until(|| rig.rt.gauges().queued == 1).await;
+        rig.clock.advance(1_500);
+        assert_eq!(release_all(&head), 3);
+        decided(done(d1).await);
+        until(|| head.gated().len() == 3).await;
+        let batches = |e: &Event| matches!(e, Event::BatchDispatched(..));
+        assert_eq!(head.events().iter().any(batches), path == "batch");
+        let told: Vec<u64> = head
+            .remaining()
+            .into_iter()
+            .filter(|(id, _)| id.starts_with("d2/"))
+            .map(|(_, ms)| ms)
+            .collect();
+        assert_eq!(told, vec![500; 3], "{path}");
+        rig.clock.advance(500);
+        let d = decided(done(d2).await);
+        assert_eq!(
+            (d.record.timing.queued_ms, d.record.timing.elapsed_ms),
+            (1_500, 2_000),
+            "{path}"
+        );
+        for r in &d.record.requests {
+            assert_eq!(
+                r.result,
+                RequestResult::Failed(Unresolved::DeadlineExceeded),
+                "{path}"
+            );
+        }
+    }
+}
+
+/// 3.4.1: a permit that frees exactly at the queued decision's deadline comes
+/// too late.
+#[tokio::test(flavor = "current_thread")]
+async fn a_permit_freed_at_the_deadline_does_not_admit() {
+    let head = gate_all(linear_head());
+    let rig = rig(config(1, 1, 3), &[(head.clone(), 8)]);
+    let plan = Arc::new(rig.rt.prepare(support_compiled(None)).unwrap());
+    let none = CancelSignal::new();
+    let d1 = start(&rig, &plan, "d1", &none);
+    until(|| head.gated().len() == 3).await;
+    let mut req = request("d2");
+    req.deadline_ms = Some(500);
+    let d2 = start_req(&rig, &plan, req, &none);
+    until(|| rig.rt.gauges().queued == 1).await;
+    // d1 is woken first, so its permit is free when d2 is polled at 500 ms.
+    assert_eq!(release_all(&head), 3);
+    rig.clock.advance(500);
+    decided(done(d1).await);
+    assert_eq!(rejected(done(d2).await), Rejection::QueueDeadline);
 }

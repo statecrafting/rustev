@@ -13,8 +13,8 @@ use rustev_contract::output::RawOutput;
 use rustev_contract::run::{Charge, CostBound, CostModel, RunRecord};
 use rustev_core::seams::{
     AdapterFailure, AttemptCall, AttemptReport, BatchAttemptCall, BatchAttemptReport,
-    BatchCapability, BatchMemberReport, BoxFuture, CancelAck, DecisionBackend, EvidenceSink,
-    RemoteEnd,
+    BatchCapability, BatchMemberReport, BoxFuture, CallContext, CancelAck, DecisionBackend,
+    EvidenceSink, RemoteEnd,
 };
 use serde_json::Value as Json;
 use tokio::sync::oneshot;
@@ -40,6 +40,9 @@ pub enum OnCancel {
     Ignore,
     /// Return a late screening output after observing cancellation.
     LateScreen,
+    /// Return a valid topic answer after observing cancellation, without
+    /// acknowledging it.
+    LateOutput,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,6 +83,8 @@ pub struct Scripted {
     events: Mutex<Vec<Event>>,
     /// The principal handle each dispatched attempt was called with.
     principals: Mutex<Vec<Vec<u8>>>,
+    /// The attempt id and `remaining_ms` of each dispatched attempt.
+    remaining: Mutex<Vec<(String, u64)>>,
     gates: Mutex<BTreeMap<String, oneshot::Sender<Answer>>>,
     batch_enabled: Mutex<bool>,
     text_counts: Mutex<Vec<usize>>,
@@ -104,6 +109,7 @@ impl Scripted {
             answer: Box::new(answer),
             events: Mutex::new(vec![]),
             principals: Mutex::new(vec![]),
+            remaining: Mutex::new(vec![]),
             gates: Mutex::new(BTreeMap::new()),
             batch_enabled: Mutex::new(false),
             text_counts: Mutex::new(vec![]),
@@ -155,6 +161,10 @@ impl Scripted {
 
     pub fn principals(&self) -> Vec<Vec<u8>> {
         self.principals.lock().unwrap().clone()
+    }
+
+    pub fn remaining(&self) -> Vec<(String, u64)> {
+        self.remaining.lock().unwrap().clone()
     }
 
     pub fn text_counts(&self) -> Vec<usize> {
@@ -255,7 +265,7 @@ impl DecisionBackend for Handle {
             .unwrap()
             .push(text_count(call.projection));
         s.push(Event::Dispatched(id.clone()));
-        let answer = s.call(&id, call.projection, &call.cx.principal_handle);
+        let answer = s.call(&id, call.projection, call.cx);
         answer_future(s, id, call.cancel.clone(), answer)
     }
 
@@ -300,11 +310,7 @@ impl DecisionBackend for Handle {
                     .as_str()
                     .unwrap_or_default()
                     .to_string();
-            let answer = s.call(
-                &member.attempt_id,
-                &member.projection,
-                &member.cx.principal_handle,
-            );
+            let answer = s.call(&member.attempt_id, &member.projection, &member.cx);
             members.push((
                 member.attempt_id.clone(),
                 omit.as_deref() == Some(task.as_str()),
@@ -373,7 +379,7 @@ impl DecisionBackend for Handle {
 }
 
 impl Scripted {
-    fn call(&self, id: &str, projection: &[u8], principal: &[u8]) -> Answer {
+    fn call(&self, id: &str, projection: &[u8], cx: &CallContext) -> Answer {
         let n = id
             .rsplit('/')
             .next()
@@ -381,7 +387,14 @@ impl Scripted {
             .and_then(|x| x.trim_start_matches('r').parse().ok())
             .unwrap_or(0);
         let projection: Json = serde_json::from_slice(projection).unwrap_or(Json::Null);
-        self.principals.lock().unwrap().push(principal.to_vec());
+        self.principals
+            .lock()
+            .unwrap()
+            .push(cx.principal_handle.clone());
+        self.remaining
+            .lock()
+            .unwrap()
+            .push((id.to_string(), cx.remaining_ms.0));
         (self.answer)(&Call {
             attempt_id: id.to_string(),
             n,
@@ -461,6 +474,23 @@ fn answer_future(
                                     cancel: CancelAck::Unconfirmed,
                                     remote: RemoteEnd::Finished,
                                 };
+                            }
+                            OnCancel::LateOutput => {
+                                watch.armed = false;
+                                s.push(Event::Finished(id.clone()));
+                                return report(
+                                    Ok(RawOutput::Logits(BTreeMap::from(
+                                        [
+                                            ("billing", 4.0),
+                                            ("integration_defect", 0.0),
+                                            ("account_access", 0.0),
+                                            ("other", 0.0),
+                                        ]
+                                        .map(|(k, v)| (k.to_string(), v)),
+                                    ))),
+                                    Charge::Observed { units: 1 },
+                                    *s.remote.lock().unwrap(),
+                                );
                             }
                             OnCancel::Ignore => std::future::pending::<Answer>().await,
                         }

@@ -14,7 +14,7 @@ use rustev_contract::run::{
     Termination, Transition,
 };
 use rustev_core::seams::{AdapterFailure, CancelSignal};
-use rustev_runtime::Completion;
+use rustev_runtime::{Completion, DecideError, Rejection};
 
 fn req<'a>(d: &'a rustev_runtime::Decided, step: &str) -> &'a rustev_contract::run::RequestRecord {
     d.record.requests.iter().find(|r| r.step == step).unwrap()
@@ -118,7 +118,16 @@ async fn a_completion_ready_with_cancellation_is_recorded_and_the_decision_is_ca
         d.record.core,
         rustev_contract::run::CoreEvidence::NotProduced
     );
-    assert_eq!(req(&d, "topic").result, RequestResult::Output { target: 0 });
+    let topic = req(&d, "topic");
+    assert_eq!(topic.result, RequestResult::Output { target: 0 });
+    // The adapter finished without acknowledging a stop (3.7.3).
+    assert_eq!(
+        topic.attempts[0].cancellation,
+        Cancellation::Requested {
+            answer: CancelAnswer::Unconfirmed
+        }
+    );
+    assert_eq!(topic.attempts[0].remote, RemoteState::Finished);
     for step in ["frustration", "explicit_deadline"] {
         let r = req(&d, step);
         assert_eq!(r.result, RequestResult::NotSupplied);
@@ -288,4 +297,145 @@ async fn a_slow_cost_disclosure_cannot_carry_dispatch_past_the_deadline() {
         d.record.cost.liability, 0,
         "an undispatched reservation is released"
     );
+}
+
+/// 3.3.4 and 3.7.3: an output that answers the signal raised at a deadline or
+/// timeout is never supplied; its charge is kept and no stop is claimed.
+#[tokio::test(flavor = "current_thread")]
+async fn an_output_after_a_recorded_expiry_is_never_supplied() {
+    for timeout in [false, true] {
+        let head = gate_all(linear_head()).with_on_cancel(OnCancel::LateOutput);
+        let mut s = step_exec("topic", 1, &[], Delay::None, &[], &[]);
+        if timeout {
+            s.attempt_timeout = AttemptTimeout::Ms(100);
+        }
+        let policy = execution(CostPolicy::Unlimited, vec![s]);
+        let rig = rig(config(1, 0, 3), &[(head.clone(), 8)]);
+        let plan = Arc::new(rig.rt.prepare(support_compiled(Some(&policy))).unwrap());
+        let d1 = start(&rig, &plan, "d1", &CancelSignal::new());
+        until(|| head.gated().len() == 3).await;
+        rig.clock.advance(if timeout { 100 } else { 2_000 });
+        settle().await;
+        release_all(&head);
+        let d = decided(done(d1).await);
+        let topic = req(&d, "topic");
+        let a = &topic.attempts[0];
+        if timeout {
+            assert!(matches!(
+                a.end,
+                AttemptEnd::Failed {
+                    class: F::TimedOut,
+                    ..
+                }
+            ));
+            assert!(matches!(
+                topic.result,
+                RequestResult::Failed(Unresolved::BackendUnavailable { .. })
+            ));
+        } else {
+            assert_eq!(a.end, AttemptEnd::Deadline);
+            assert_eq!(
+                topic.result,
+                RequestResult::Failed(Unresolved::DeadlineExceeded)
+            );
+        }
+        assert_eq!(
+            a.cancellation,
+            Cancellation::Requested {
+                answer: CancelAnswer::Unconfirmed
+            }
+        );
+        assert_eq!(a.remote, RemoteState::Finished);
+        assert_eq!(a.cost.charge, Charge::Observed { units: 1 });
+    }
+}
+
+/// 3.3.4: cancellation is polled before the deadline, queued or in flight.
+#[tokio::test(flavor = "current_thread")]
+async fn cancellation_wins_a_same_poll_race_with_the_deadline() {
+    let head = gate_all(linear_head());
+    let rig = rig(config(1, 1, 3), &[(head.clone(), 8)]);
+    let plan = Arc::new(rig.rt.prepare(support_compiled(None)).unwrap());
+    let (c1, c2) = (CancelSignal::new(), CancelSignal::new());
+    let d1 = start(&rig, &plan, "d1", &c1);
+    until(|| head.gated().len() == 3).await;
+    let mut queued = request("d2");
+    queued.deadline_ms = Some(500);
+    let d2 = start_req(&rig, &plan, queued, &c2);
+    until(|| rig.rt.gauges().queued == 1).await;
+    // Both become ready before each decision's task runs again.
+    c2.raise();
+    rig.clock.advance(500);
+    assert!(matches!(
+        done(d2).await,
+        Err(DecideError::Rejected(Rejection::Cancelled))
+    ));
+    c1.raise();
+    rig.clock.advance(1_500);
+    let d = decided(done(d1).await);
+    assert_eq!(d.completion, Completion::Cancelled);
+    for r in &d.record.requests {
+        assert_eq!(r.attempts[0].end, AttemptEnd::Cancelled);
+    }
+}
+
+/// 3.6.3: a retry whose delay reaches the deadline, exactly or past it, is
+/// not attempted; a declared trigger falls back and otherwise the last
+/// failure stands.
+#[tokio::test(flavor = "current_thread")]
+async fn a_retry_that_does_not_fit_falls_back_or_keeps_the_last_failure() {
+    const REPLICA: &str = "synthetic-linear-head-replica";
+    for (delay, fall_back) in [(1_500, true), (1_000, false)] {
+        let head = Scripted::new(linear_head(), |c| match c.task() {
+            "support.topic" => Answer::Fail(
+                AdapterFailure::Transient,
+                "flaky".into(),
+                Charge::Observed { units: 1 },
+            ),
+            task => ok(task, 1),
+        });
+        let replica = answering(linear_head_replica());
+        let (to, on): (&[&str], &[F]) = if fall_back {
+            (&[REPLICA], &[F::Transient])
+        } else {
+            (&[], &[])
+        };
+        let step = step_exec(
+            "topic",
+            5,
+            &[F::Transient],
+            Delay::Fixed { ms: delay },
+            to,
+            on,
+        );
+        let policy = execution(CostPolicy::Unlimited, vec![step]);
+        let rig = rig(config(1, 0, 3), &[(head.clone(), 8), (replica, 8)]);
+        let plan = Arc::new(rig.rt.prepare(support_compiled(Some(&policy))).unwrap());
+        let d1 = start(&rig, &plan, "d1", &CancelSignal::new());
+        until(|| rig.clock.sleepers() > 0 && head.dispatched().len() == 3).await;
+        rig.clock.advance(delay);
+        let d = decided(done(d1).await);
+        let t = req(&d, "topic");
+        assert_eq!(t.transitions.len(), 2);
+        if fall_back {
+            assert!(matches!(
+                t.transitions[1],
+                Transition::Fallback {
+                    after: 2,
+                    to: 1,
+                    ..
+                }
+            ));
+            assert_eq!(t.result, RequestResult::Output { target: 1 });
+        } else {
+            assert!(matches!(
+                t.transitions[1],
+                Transition::Stop { after: 2, .. }
+            ));
+            assert!(matches!(
+                t.result,
+                RequestResult::Failed(Unresolved::BackendUnavailable { .. })
+            ));
+        }
+    }
 }
