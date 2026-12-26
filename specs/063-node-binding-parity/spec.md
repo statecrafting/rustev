@@ -975,6 +975,19 @@ answers, `denied` from a backend, and a sink that does not accept
 compiled from a definition with its sources (3.8); and the held-out usage
 rules (3.9.2).
 
+**Fix, 2026-12-26 (3.4.3, 3.5.1, 3.6).** The owner decided that these rules
+stand and the binding follows them. A source call's signal is aborted when its
+window or attempt timeout ends, whatever `cancellation` its operation
+declares; the runtime then drops the call, and the drop raises the abort, as
+it already did for the store. `StoreCall.traceparent` is the decision's own,
+on every store call made for a decision, and absent for `plan.invalidate`; it
+enters no record. A source's `queueCapacity` and `maxConcurrency` and the
+store's `queueCapacity` are integers from 1 to 65,536: any other value,
+fractions, larger numbers and an absent member included, is `ConfigRefused`
+(`out_of_range`), naming the field. A host that gave such a value and was
+accepted is now refused at `Engine.create`. No Rust API, document or
+declaration changes.
+
 ## Decisions at approval
 
 Decided in this text, with reasons: a separate `acquisitionSources` seam,

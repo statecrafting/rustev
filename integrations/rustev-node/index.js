@@ -148,6 +148,16 @@ function bytes(doc) {
 
 // ---- seams (3.6) ---------------------------------------------------------
 
+/** A bound of 1 to 65,536 (spec 063, 3.5.1 and 3.6). Checked here because a
+ * number that is no 32-bit integer changes when it crosses to the native
+ * layer; that layer checks the range again. */
+function bound(field, value) {
+  if (!Number.isInteger(value) || value < 1 || value > 65_536) {
+    throw new classes.ConfigRefused('out_of_range', { field, min: 1, max: 65_536, value });
+  }
+  return value;
+}
+
 function sinkSeam(sink) {
   return {
     queueCapacity: sink.queueCapacity,
@@ -286,8 +296,8 @@ function sourceSeam(s) {
   const calls = aborts();
   return {
     descriptor: bytes(s.descriptor),
-    maxConcurrency: s.maxConcurrency,
-    queueCapacity: s.queueCapacity,
+    maxConcurrency: bound('acquisitionSource.maxConcurrency', s.maxConcurrency),
+    queueCapacity: bound('acquisitionSource.queueCapacity', s.queueCapacity),
     acquire: held(async (call) => {
       const signal = calls.start(call.attemptId);
       try {
@@ -333,7 +343,11 @@ function storeSeam(st) {
   const method = (fn) => held(async (call) => {
     const signal = calls.start(call.callId);
     try {
-      return await fn(call, { remainingMs: call.remainingMs ?? undefined, signal });
+      return await fn(call, {
+        remainingMs: call.remainingMs ?? undefined,
+        signal,
+        traceparent: call.traceparent ?? undefined,
+      });
     } finally {
       calls.end(call.callId);
     }
@@ -345,7 +359,7 @@ function storeSeam(st) {
   };
   return {
     contract: JSON.stringify(st.contract ?? null),
-    queueCapacity: st.queueCapacity,
+    queueCapacity: bound('store.queueCapacity', st.queueCapacity),
     get: method(async (c, base) => {
       const a = await st.get({ ...base, namespace: c.namespace, scope: c.scope, keyId: c.keyId });
       return {

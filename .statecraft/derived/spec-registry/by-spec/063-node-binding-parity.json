@@ -125,7 +125,7 @@
       }
     ],
     "sectionDigests": {
-      "063-node-binding-parity-acquisition-source-profiles-and-variants-store-seam-capture-repeatability-commands-amends-027-029-034-036-and-044": "8c291c698ed8ff1eac8e32715bdfff28f05753b447c841d14c338f663d894968",
+      "063-node-binding-parity-acquisition-source-profiles-and-variants-store-seam-capture-repeatability-commands-amends-027-029-034-036-and-044": "1a17df68bd49701e6d990ab57e99399db33b276ad86e1814fa9fb86a86f81edd",
       "1-purpose": "d79ee35c9bdf4438636611ea104b6fb87ffd76f404a8e8fe1f729d7a1ca9cc7d",
       "2-1-binding-principles": "d5b27b6ecd77b6f971c8b9478f6afd4f67110c300d61c402950db609edd6c798",
       "2-territory": "2767765aad52000db13c436fd756856f2621d560b07fcb9bbfdd2166b1f5b918",
@@ -149,7 +149,7 @@
       "5-observable-negative-cases": "0ef1cf41ef49df27f73c9e7c4393ad54da69574fa42190c0e6b0b88ac2d6492c",
       "acceptance": "71e67e924bd8ca75042bc1780c9fc7384bdc43422ed21ea72a6a9b10a6dca525",
       "decisions-at-approval": "3d5fdf05abdc538b1d881bb831cd92dcd142af63b0267f79522f9a897701153f",
-      "implementation-record": "c1e607a50dff9fd733f27a0ed52e93b728797a937ac9d36f8c7a0e2ee8df84d8",
+      "implementation-record": "91a779e2c8a330737a4832d53404dac9d8f3d869bd380f4f27fe236d81ed0fa4",
       "planned-increments": "cefa7862e3fe85b451ab56e54ebb18b503b952d1a548fa1a655e9bf8f73e3f09",
       "verification": "7240a3b6fd512f5146bf8faa60bca799d057fd4afbb297079b4781add414db61"
     },
@@ -187,6 +187,6 @@
     "summary": "An amendment of approved spec 027, closing the Node exposure that specs 029, 034, 036 and 044 left out of scope (#56, with #62 and #73), for release 0.5.0. `@rustev/rustev` gains a host-implemented acquisition source for 036's `acquire` and `widen` steps; profile, variant and base-profile inputs on `compile`, with `profileCheck` and `planDiff`; a host `RuntimeStore` for 044's persistent tier, with a stated atomicity contract and invalidation; opt-in capture on `decide` that returns a replay bundle, because the evidence a host sink receives cannot replay a decision; and 029's repeatability commands with 061's host import, in process. Each uses 027's seam rules, the Rust API the CLI calls and the shared conformance suite; the WebAssembly package gains none. Ratified by the owner on 2026-11-03 (A-78).\n",
     "title": "Node binding parity: acquisition source, profiles and variants, store seam, capture, repeatability commands (amends 027, 029, 034, 036 and 044)"
   },
-  "shardHash": "ba94581ae3c00733e6dc28077fa2832aa836b694c88da872e8c3348055bb84e8",
+  "shardHash": "ef489c6009c5c5a731136d444d8f47a5fe025a7ecea90c20de3863847b08d0a4",
   "specVersion": "1.11.0"
 }

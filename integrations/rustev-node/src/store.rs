@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use napi::bindgen_prelude::*;
-use napi::threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode};
+use napi::threadsafe_function::ThreadsafeFunction;
 use napi_derive::napi;
 use rustev_contract::cache_entry::EntryGenerations;
 use rustev_contract::limits::RECORD_V1;
@@ -27,7 +27,7 @@ use rustev_runtime::{
 
 use crate::callback::{self, HostFn};
 use crate::errors::fail;
-use crate::seams::{SeamStats, capacity};
+use crate::seams::{AbortOnDrop, SeamStats, capacity};
 
 /// The largest safe integer (2^53 - 1): every generation, count and budget
 /// crosses as a JavaScript number no larger (3.6.3).
@@ -51,6 +51,8 @@ pub struct StoreCallJs {
     /// For `invalidate`: absent selects the namespace.
     pub selector_scope: Option<String>,
     pub remaining_ms: Option<f64>,
+    /// The decision's trace context; absent for `plan.invalidate`.
+    pub traceparent: Option<String>,
 }
 
 /// A store method's settlement as the JavaScript layer adapts it.
@@ -84,6 +86,10 @@ tokio::task_local! {
     /// The `timeoutMs` of the `plan.invalidate` running on this task (3.6.4):
     /// the store call it makes has no decision deadline.
     pub static INVALIDATE_TIMEOUT_MS: u64;
+
+    /// The `traceparent` of the decision running on this task, if it has
+    /// one: every store call of a decision is made on the decision's task.
+    pub static DECISION_TRACEPARENT: Option<String>;
 }
 
 pub struct HostStore {
@@ -149,6 +155,7 @@ impl HostStore {
             expires_ms: None,
             selector_scope: None,
             remaining_ms: call.remaining_ms.map(|m| m as f64),
+            traceparent: DECISION_TRACEPARENT.try_with(Clone::clone).ok().flatten(),
         }
     }
 
@@ -177,17 +184,12 @@ impl HostStore {
         let mut pending = callback::call(method, js, slot, &self.stats);
         let mut timer = deadline.map(|d| self.clock.sleep_until(d));
         let signal: CancelSignal = call.cancel;
-        let abort = AbortOnDrop {
-            abort: self.abort.clone(),
-            id,
-            armed: true,
-        };
+        let mut abort = AbortOnDrop::new(self.abort.clone(), id);
         Box::pin(async move {
-            let mut abort = abort;
             let r = std::future::poll_fn(|cx| {
                 if let std::task::Poll::Ready(r) = std::pin::Pin::new(&mut pending).poll(cx) {
                     // Settled, resolved or rejected: nothing left to abort.
-                    abort.armed = false;
+                    abort.settled();
                     return std::task::Poll::Ready(r.map_err(|e| failure(&e)));
                 }
                 if let Some(t) = timer.as_mut()
@@ -204,24 +206,6 @@ impl HostStore {
             // Unsettled at a timeout or cancellation: the drop aborts it.
             r
         })
-    }
-}
-
-/// Aborts the host call's signal unless it settled first (3.4.4, 3.6.4).
-struct AbortOnDrop {
-    abort: Arc<AbortFn>,
-    id: String,
-    armed: bool,
-}
-
-impl Drop for AbortOnDrop {
-    fn drop(&mut self) {
-        if self.armed {
-            let _ = self.abort.call(
-                std::mem::take(&mut self.id),
-                ThreadsafeFunctionCallMode::NonBlocking,
-            );
-        }
     }
 }
 
