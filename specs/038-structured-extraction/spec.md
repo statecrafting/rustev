@@ -1246,6 +1246,14 @@ stays absent `out_of_bounds` (3.4.4), and the additive
 `acceptance_failed{cause}` variant of spec 032's `AbsentReason`, with the
 regenerated evidence and run schemas, is accepted (3.8.4).
 
+**2026-12-26, test only (no claim of this spec changes).** Rules that no test
+held are now tested: a policy adjustment as an exact consumer (3.9.1); what
+`validate` may read (3.8.2); a predicate and `min_mass` together, model
+entries only, and the origin of an accepted value (3.8.3); the field and cause
+of an unresolved acceptance (3.8.4); worst-case request bytes (3.3.4);
+determinism and fallback logprobs (3.10.2, 3.11.1); list vocabulary bounds
+(3.3.2); and evidence and attribution of accepted inputs (3.12.2, 3.12.3).
+
 ## Decisions at approval
 
 Each is decided within this spec under the work order, inside the binding

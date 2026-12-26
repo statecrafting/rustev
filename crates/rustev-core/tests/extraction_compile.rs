@@ -1568,3 +1568,148 @@ fn version_2_binding_refusals_are_invalid_extraction_in_phase_c() {
         assert_eq!(refusal(&later, &[bad]).category, C::InvalidExtraction);
     }
 }
+
+/// Spec 038, 3.9.1: a policy adjustment is an exact consumer.
+#[test]
+fn an_adjustment_reading_an_unaccepted_model_value_is_refused() {
+    for r in ["input:count", "step:request_filters/party_size"] {
+        let mut d = acceptance_fixture();
+        let mut count = d.inputs[0].clone();
+        count.name = "count".into();
+        count.ty = TypeDecl::Integer;
+        count.provenance = vec![P::ModelDerived];
+        d.inputs.push(count);
+        acceptance(&mut d).field = r.into();
+        acceptance(&mut d).validate = rustev_contract::extraction::Validation::None;
+        let adjust = |d: &mut Definition, r: &str| {
+            d.policy = serde_json::from_value(json!({
+                "rules":[{"id":"default","when":"always","then":{"propose":{"action":"recommend",
+                    "params":[{"name":"priority","value":{"lit":{"enum":"normal"}}}]}}}],
+                "adjustments":[{"id":"raise","param":"priority","scale":["normal","high"],
+                    "when":{"exact":{"cmp":{"left":{"ref":r},"op":"gt","right":{"lit":{"integer":8}}}}}}],
+                "on_unresolved":[{"target":r,"reasons":"any","action":{"escalate":{"reason":"absent"}}}]
+            }))
+            .unwrap();
+        };
+        adjust(&mut d, r);
+        let e = compiled(&d, &prompt(), &descriptor(), &[]).unwrap_err();
+        assert_eq!(e.category, C::UnacceptedModelValue, "{e}");
+        assert_eq!(e.subject, "policy:raise");
+        assert!(e.detail.contains(r), "{e}");
+        adjust(&mut d, "step:window_ok");
+        compiled(&d, &prompt(), &descriptor(), &[]).unwrap();
+    }
+}
+
+/// Spec 038, 3.8.2: `validate` reads no model-derived input but its own field.
+#[test]
+fn acceptance_validation_refuses_another_model_derived_input() {
+    for (provenance, admitted) in [
+        (vec![P::SystemOfRecord], true),
+        (vec![P::ModelDerived], false),
+        (vec![P::SystemOfRecord, P::ModelDerived], false),
+    ] {
+        let mut d = acceptance_fixture();
+        let mut other = d.inputs[0].clone();
+        other.name = "other".into();
+        other.ty = TypeDecl::Integer;
+        other.provenance = provenance;
+        d.inputs.push(other);
+        acceptance(&mut d).validate = serde_json::from_value(json!({"predicate":{"cmp":{
+            "left":{"ref":"input:other"},"op":"gt","right":{"lit":{"integer":0}}}}}))
+        .unwrap();
+        let r = compiled(&d, &prompt(), &descriptor(), &[]);
+        if admitted {
+            r.unwrap();
+        } else {
+            let e = r.unwrap_err();
+            assert_eq!(e.category, C::InvalidAcceptance, "{e}");
+            assert!(e.detail.contains("input:other"), "{e}");
+        }
+    }
+}
+
+/// Spec 038, 3.3.4: the whole request counts, not only its projection.
+#[test]
+fn worst_case_request_bytes_count_against_the_projection_limit() {
+    let mut d = fixture();
+    let c = compiled(&d, &prompt(), &descriptor(), &[]).unwrap();
+    let rustev_contract::plan::PlanStepDetail::Extract(b) = &c.plan.steps[0].detail else {
+        panic!()
+    };
+    let bytes = b.worst_case_request_bytes;
+    d.limits.max_projection_bytes = bytes;
+    compiled(&d, &prompt(), &descriptor(), &[]).unwrap();
+    d.limits.max_projection_bytes = bytes - 1;
+    let e = compiled(&d, &prompt(), &descriptor(), &[]).unwrap_err();
+    assert_eq!(e.category, C::Budget, "{e}");
+    assert_eq!(e.subject, "step:request_filters");
+    assert!(e.detail.contains("extraction request exceeds"), "{e}");
+}
+
+/// Spec 038, 3.10.2 and 3.11.1: `min_determinism` binds the primary, and a
+/// threshold's `option_logprobs` binds an execution fallback too.
+#[test]
+fn determinism_and_fallback_logprobs_are_backend_shortfalls() {
+    use rustev_contract::{
+        definition::Determinism,
+        execution::{CostPolicy, Delay, FailureClass},
+    };
+    use rustev_core::compile::ShortfallReason;
+    let mut d = fixture();
+    for (required, admitted) in [
+        (Determinism::Tolerance, true),
+        (Determinism::Bitwise, false),
+    ] {
+        extract(&mut d).backend.min_determinism = required;
+        let r = compiled(&d, &prompt(), &descriptor(), &[]);
+        if admitted {
+            r.unwrap();
+        } else {
+            let e = r.unwrap_err();
+            assert_eq!(e.category, C::NoCapableBackend, "{e}");
+            assert!(matches!(
+                e.shortfalls[0].reasons[..],
+                [ShortfallReason::Determinism { .. }]
+            ));
+        }
+    }
+    let (mut d, primary) = distribution_fixture();
+    mass_condition(&mut d, "true");
+    let execution = common::execution(
+        CostPolicy::Unlimited,
+        vec![common::step_exec(
+            "request_filters",
+            1,
+            &[],
+            Delay::None,
+            &["zz-fallback"],
+            &[FailureClass::Permanent],
+        )],
+    );
+    for (mut target, admitted) in [(logprob_descriptor(), true), (descriptor(), false)] {
+        target.backend_id = "zz-fallback".into();
+        let r = compile_with_extraction_documents(
+            &d,
+            &[primary.clone(), target],
+            &[],
+            &[],
+            Some(&execution),
+            &[prompt()],
+            &[],
+        );
+        if admitted {
+            r.unwrap();
+        } else {
+            let e = r.unwrap_err();
+            assert_eq!(e.category, C::InvalidExecution, "{e}");
+            assert!(
+                e.shortfalls
+                    .iter()
+                    .flat_map(|s| &s.reasons)
+                    .any(|s| *s == ShortfallReason::OptionLogprobs),
+                "{e:?}"
+            );
+        }
+    }
+}

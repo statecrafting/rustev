@@ -1091,9 +1091,15 @@ fn screened_mixed_fallback_survives_acceptance_to_judgment() {
         &params["party"],
         OutValue::Attributed {
             derivation: Derivation::MixedDerived,
+            origin: AcceptedOrigin::Fallback,
             ..
         }
     ));
+    // Spec 038, 3.8.3: the accepted value keeps the origin `fallback`.
+    assert_eq!(
+        evidence.acceptance.unwrap()[0].origin,
+        Some(AcceptedOrigin::Fallback)
+    );
     assert!(j.lineage.inputs.contains(&"exact".into()));
     assert!(j.lineage.inputs.contains(&"message".into()));
     assert_eq!(
@@ -1172,5 +1178,358 @@ fn screening_covers_whole_records_and_accepted_input_field_paths() {
             assert_eq!(error.category, rustev_core::Category::UnscreenedText);
             assert!(error.detail.contains("input:message/other"));
         }
+    }
+}
+
+fn attributed(j: &rustev_contract::judgment::Judgment, name: &str) -> (AcceptedOrigin, Derivation) {
+    let Outcome::Propose { params, .. } = &j.outcome else {
+        panic!("{:?}", j.outcome)
+    };
+    let OutValue::Attributed {
+        origin, derivation, ..
+    } = &params[name]
+    else {
+        panic!("{params:?}")
+    };
+    (origin.clone(), *derivation)
+}
+/// Proposes `r` as the parameter `value`; an unresolved read propagates.
+fn propose(d: &mut Definition, r: &str) {
+    d.policy.rules[0].then = serde_json::from_value(json!({"propose":{"action":"recommend",
+        "params":[{"name":"value","value":{"ref":r}}]}}))
+    .unwrap();
+    d.policy.on_unresolved =
+        serde_json::from_value(json!([{"target":r,"reasons":"any","action":"propagate"}])).unwrap();
+}
+fn producer() -> rustev_contract::snapshot::Producer {
+    serde_json::from_value(
+        json!({"artifact_id":common::id('a'),"template_digest":"none","produced_at_ms":common::NOW}),
+    )
+    .unwrap()
+}
+
+/// Spec 038, 3.8.3: a predicate and `min_mass` declared together both apply.
+#[test]
+fn a_passing_predicate_does_not_replace_the_mass_threshold() {
+    let mut d = definition();
+    let a = accept(&mut d);
+    a.field = "step:request_filters/insufficient".into();
+    a.validate = serde_json::from_value(json!({"predicate":{"cmp":{
+        "left":{"ref":"step:request_filters/insufficient"},"op":"eq","right":{"lit":{"bool":true}}}}}))
+    .unwrap();
+    a.min_mass = serde_json::from_value(
+        json!({"option":"true","at_least":"0.5","basis":{"uncalibrated_threshold":"synthetic"}}),
+    )
+    .unwrap();
+    for (value, odds, validation, cause) in [
+        (true, 2.0, AcceptanceValidation::Passed, None),
+        (
+            true,
+            -2.0,
+            AcceptanceValidation::Passed,
+            Some(AcceptanceFailure::MinMassNotMet),
+        ),
+        (
+            false,
+            2.0,
+            AcceptanceValidation::Failed,
+            Some(AcceptanceFailure::ValidationFailed),
+        ),
+    ] {
+        let mut supplied = output(json!({"insufficient":value}));
+        let Supplied::Output(RawOutput::TypedRecord { logprobs, .. }) = &mut supplied else {
+            panic!()
+        };
+        *logprobs = serde_json::from_value(
+            json!([{"field":"insufficient","item":"none","values":{"false":0.0,"true":odds}}]),
+        )
+        .unwrap();
+        let a = run(&d, supplied).1.acceptance.unwrap().remove(0);
+        assert_eq!(a.validation, validation, "{value} {odds}");
+        assert_eq!(
+            a.outcome,
+            cause.map_or(AcceptanceOutcome::Accepted, |cause| {
+                AcceptanceOutcome::Dropped { cause }
+            }),
+            "{value} {odds}"
+        );
+    }
+}
+
+/// Spec 038, 3.8.3 and 3.12.3: only a model-derived entry is validated, and
+/// its origin names the producer.
+#[test]
+fn acceptance_judges_only_model_entries_and_names_their_producer() {
+    let mut d = definition();
+    d.steps.remove(0);
+    d.inputs[0].ty = rustev_contract::definition::TypeDecl::Integer;
+    d.inputs[0].provenance = vec![P::ModelDerived, P::SystemOfRecord];
+    let StepBody::AcceptModelDerived(a) = &mut d.steps[0].body else {
+        panic!()
+    };
+    a.field = "input:message".into();
+    a.validate = serde_json::from_value(json!({"predicate":{"cmp":{
+        "left":{"ref":"input:message"},"op":"lt","right":{"lit":{"integer":5}}}}}))
+    .unwrap();
+    propose(&mut d, "step:window_ok");
+    let c = compile(&d);
+    for (provenance, value, from, outcome) in [
+        (P::SystemOfRecord, 7, None, AcceptanceOutcome::PassedThrough),
+        (
+            P::ModelDerived,
+            3,
+            Some(producer()),
+            AcceptanceOutcome::Accepted,
+        ),
+        (P::ModelDerived, 3, None, AcceptanceOutcome::Accepted),
+        (
+            P::ModelDerived,
+            7,
+            Some(producer()),
+            AcceptanceOutcome::Dropped {
+                cause: AcceptanceFailure::ValidationFailed,
+            },
+        ),
+    ] {
+        let mut s = common::snapshot(vec![common::entry(
+            "message",
+            json!(value),
+            provenance,
+            common::NOW,
+        )]);
+        s.schema = "rustev.snapshot/2".into();
+        s.entries[0].producer = from.clone();
+        let e = Evaluation::start(&c, &s, common::ts(common::NOW)).unwrap();
+        let (j, e) = e.finish("input").unwrap();
+        let (origin, derivation) = if provenance == P::ModelDerived {
+            (
+                AcceptedOrigin::HostExtracted { producer: from },
+                Derivation::ModelDerived,
+            )
+        } else {
+            (AcceptedOrigin::Supplied, Derivation::ExactDerived)
+        };
+        let a = &e.acceptance.unwrap()[0];
+        assert_eq!(a.outcome, outcome, "{provenance:?} {value}");
+        assert_eq!(a.origin, Some(origin.clone()));
+        if !matches!(outcome, AcceptanceOutcome::Dropped { .. }) {
+            assert_eq!(attributed(&j, "value"), (origin, derivation));
+        }
+    }
+}
+
+/// Spec 038, 3.12.3: a parameter read from an input that a check accepted is
+/// attributed as an accepted value is.
+#[test]
+fn a_checked_input_parameter_is_attributed_with_its_producer() {
+    let mut d = definition();
+    let mut count = d.inputs[0].clone();
+    count.name = "count".into();
+    count.ty = rustev_contract::definition::TypeDecl::Integer;
+    count.provenance = vec![P::ModelDerived, P::SystemOfRecord];
+    d.inputs.push(count);
+    d.actionability = Some(
+        serde_json::from_value(
+            json!({"caller_controlled":[],"remediations":[],"questions":[],
+            "constraint_groups":[],"checks":[{"id":"guard","subject":"count",
+            "test":{"cmp":{"left":{"ref":"input:count"},"op":"gt","right":{"lit":{"integer":0}}}},
+            "on_fail":{"by_provenance":{"model-derived":"abstain"},"default":"abstain"}}]}),
+        )
+        .unwrap(),
+    );
+    propose(&mut d, "input:count");
+    let c = compile(&d);
+    for provenance in [P::ModelDerived, P::SystemOfRecord] {
+        let model = provenance == P::ModelDerived;
+        let mut s = snapshot();
+        s.schema = "rustev.snapshot/2".into();
+        s.entries
+            .push(common::entry("count", json!(4), provenance, common::NOW));
+        s.entries[1].producer = model.then(producer);
+        let mut e = Evaluation::start(&c, &s, common::ts(common::NOW)).unwrap();
+        e.supply("request_filters", &[], output(json!({}))).unwrap();
+        let (j, _) = e.finish("checked").unwrap();
+        assert_eq!(
+            attributed(&j, "value"),
+            if model {
+                (
+                    AcceptedOrigin::HostExtracted {
+                        producer: Some(producer()),
+                    },
+                    Derivation::ModelDerived,
+                )
+            } else {
+                (AcceptedOrigin::Supplied, Derivation::ExactDerived)
+            }
+        );
+    }
+}
+
+/// Spec 038, 3.8.4: `unresolved` names the extract field, and tells a failed
+/// check (`invalid_input`) from an absent source (`missing_evidence`).
+#[test]
+fn an_unresolved_acceptance_names_the_field_and_the_cause() {
+    let mut d = definition();
+    accept(&mut d).on_fail = OnFail::Unresolved;
+    propose(&mut d, "step:window_ok");
+    for (fields, detail) in [
+        (json!({}), None),
+        (
+            json!({"window":{"start":"2020-01-01","end":"2020-01-02"}}),
+            Some("validation_failed"),
+        ),
+    ] {
+        let (j, _) = run(&d, output(fields));
+        let Outcome::UnresolvedAction { reason, .. } = &j.outcome else {
+            panic!("{:?}", j.outcome)
+        };
+        let named = match (reason, detail) {
+            (Unresolved::MissingEvidence { fields }, None) => fields,
+            (Unresolved::InvalidInput { fields, detail }, Some(cause)) => {
+                assert!(detail.contains(cause), "{detail}");
+                fields
+            }
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(named, &["request_filters/window".to_string()]);
+    }
+}
+
+/// Spec 038, 3.12.2: text read from an input is recorded by digest only.
+/// 3.8.4: a null field fails as `missing`.
+#[test]
+fn an_accepted_input_field_keeps_text_out_of_evidence_and_drops_null() {
+    for (name, outcome) in [
+        ("note", AcceptanceOutcome::Accepted),
+        (
+            "count",
+            AcceptanceOutcome::Dropped {
+                cause: AcceptanceFailure::Absence(AbsenceReason::Missing),
+            },
+        ),
+    ] {
+        let mut d = definition();
+        d.steps.remove(0);
+        d.inputs[0].provenance = vec![P::ModelDerived];
+        d.inputs[0].ty = serde_json::from_value(json!({"record":{"fields":[
+            {"name":"note","type":{"text":{"max_bytes":64}}},
+            {"name":"count","type":{"nullable":{"type":"integer"}}}]}}))
+        .unwrap();
+        let StepBody::AcceptModelDerived(a) = &mut d.steps[0].body else {
+            panic!()
+        };
+        a.field = format!("input:message/{name}");
+        a.validate = Validation::None;
+        let c = compile(&d);
+        let s = common::snapshot(vec![common::entry(
+            "message",
+            json!({"note":"private text","count":null}),
+            P::ModelDerived,
+            common::NOW,
+        )]);
+        let (j, e) = Evaluation::start(&c, &s, common::ts(common::NOW))
+            .unwrap()
+            .finish("input-field")
+            .unwrap();
+        assert!(
+            !String::from_utf8(e.canonical().unwrap())
+                .unwrap()
+                .contains("private text")
+        );
+        let dropped = j
+            .notices
+            .iter()
+            .filter(|n| n.reason == "extracted_window_dropped")
+            .count();
+        let a = &e.acceptance.unwrap()[0];
+        assert_eq!(a.outcome, outcome);
+        if name == "note" {
+            assert_eq!(a.value_read.as_ref().unwrap().value(), None);
+            assert_eq!(dropped, 0);
+        } else {
+            assert_eq!(a.value_read, None);
+            assert_eq!(dropped, 1);
+        }
+    }
+}
+
+/// Spec 038, 3.3.2 and section 5: a list vocabulary outside its bounds makes
+/// every field using it absent; nothing is truncated or deduplicated.
+#[test]
+fn a_list_vocabulary_outside_its_bounds_is_unavailable() {
+    let mut d = definition();
+    let mut vocabulary = d.inputs[0].clone();
+    vocabulary.name = "vocabulary".into();
+    vocabulary.ty = serde_json::from_value(
+        json!({"list":{"item":{"text":{"max_bytes":128}},"max_items":5000}}),
+    )
+    .unwrap();
+    d.inputs.push(vocabulary);
+    d.limits.max_projection_bytes = 1 << 24;
+    extract(&mut d).vocabularies.insert(
+        "feature_vocabulary".into(),
+        ExtractionVocabulary::Input {
+            input: "input:vocabulary".into(),
+        },
+    );
+    let mut wide = backend();
+    wide.input_limit.max_bytes = 1 << 24;
+    let plan: Plan = serde_json::from_str(include_str!("golden/acceptance.plan.json")).unwrap();
+    let PlanStepDetail::Extract(b) = &plan.steps[0].detail else {
+        panic!()
+    };
+    let c = compile_with_extraction_documents(
+        &d,
+        &[wide],
+        &[],
+        &[],
+        None,
+        std::slice::from_ref(&b.template),
+        &[],
+    )
+    .unwrap();
+    let numbered = |n: usize| (0..n).map(|i| format!("v{i}")).collect::<Vec<_>>();
+    for (name, options, available) in [
+        ("4096 items", numbered(4096), true),
+        ("4097 items", numbered(4097), false),
+        ("64 bytes", vec!["x".repeat(64)], true),
+        ("65 bytes", vec!["x".repeat(65), "pool".into()], false),
+        ("empty item", vec!["pool".into(), String::new()], false),
+        ("repeated", vec!["pool".into(), "pool".into()], false),
+    ] {
+        let mut s = snapshot();
+        s.entries.push(common::entry(
+            "vocabulary",
+            json!(options),
+            P::SystemOfRecord,
+            common::NOW,
+        ));
+        let mut e = Evaluation::start(&c, &s, common::ts(common::NOW)).unwrap();
+        let listed = &e
+            .extraction_request("request_filters")
+            .unwrap()
+            .vocabularies;
+        assert_eq!(
+            listed.get("feature_vocabulary"),
+            available.then_some(&options),
+            "{name}"
+        );
+        e.supply(
+            "request_filters",
+            &[],
+            output(json!({"features":[options.last().unwrap()]})),
+        )
+        .unwrap();
+        assert_eq!(
+            e.finish("vocabulary").unwrap().1.extraction.unwrap()[0].fields[2].origin,
+            if available {
+                ExtractionOrigin::Extracted
+            } else {
+                ExtractionOrigin::Absent {
+                    reason: AbsenceReason::VocabularyUnavailable,
+                }
+            },
+            "{name}"
+        );
     }
 }
