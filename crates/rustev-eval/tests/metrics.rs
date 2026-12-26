@@ -209,6 +209,18 @@ fn cost_series_stay_separate_and_units_need_a_declaration() {
     assert!(matches!(mixed.estimated_units, Measure::Unknown { .. }));
     let declared = rustev_eval::metrics::cost(&[&a, &b], true);
     assert_eq!(value(declared.observed_units), (6.0, 2));
+    // An unknown charge and its kept liability are their own series.
+    assert_eq!(
+        (declared.unknown_attempts, declared.liability_units),
+        (0, 0)
+    );
+    let mut c = a.clone();
+    c.requests[0].attempts[0].cost.charge = rustev_contract::run::Charge::Unknown;
+    c.cost.liability = 7;
+    let open = rustev_eval::metrics::cost(&[&a, &c], false);
+    assert_eq!((open.unknown_attempts, open.liability_units), (1, 7));
+    assert_eq!(value(open.observed_units), (6.0, 2));
+    assert_eq!(value(open.estimated_units), (4.0, 2));
 }
 
 trait Example {
