@@ -18,9 +18,9 @@
         "kind": "template",
         "identity": "statecraft-setup:github-actions-rust@51"
       },
-      "digest": "faa873c6897ecbfeee2cdcae307face6ee4d6e8c531474e5833254e5070a616c",
-      "bytes": 823,
-      "written_at": "2026-12-26T06:25:57Z"
+      "digest": "5c70d8beb59b09c05753e0e479eb95c99df749f49f40d353570fe6710157b6a8",
+      "bytes": 871,
+      "written_at": "2026-12-26T09:45:18Z"
     },
     {
       "path": ".github/workflows/statecraft-ai-review.yml",
@@ -29,9 +29,9 @@
         "kind": "template",
         "identity": "statecraft-setup:github-actions-rust@51"
       },
-      "digest": "74da8aacfe3cd3a48331d755cbb1c449d4479929638bba7deff90a65048152a2",
-      "bytes": 5901,
-      "written_at": "2026-12-26T06:25:57Z"
+      "digest": "adf90a4c131eee81cbf5c5b3aeb7047ee8edacd4289d180bb0701b6c5df02e58",
+      "bytes": 6791,
+      "written_at": "2026-12-26T09:45:18Z"
     },
     {
       "path": ".github/workflows/statecraft-ci.yml",
@@ -73,9 +73,9 @@
         "kind": "template",
         "identity": "statecraft-setup:github-actions-rust@51"
       },
-      "digest": "f96501ae0c76a212ed9c1ba9b9b1f03ee358dfa7b3e3c00153de0813c8c1baf2",
-      "bytes": 47066,
-      "written_at": "2026-12-26T06:25:57Z"
+      "digest": "2cb411993b5b9c069cc8f16361d6a820e14d4a1beea5cc5859db7038edfdff29",
+      "bytes": 47124,
+      "written_at": "2026-12-26T09:45:18Z"
     },
     {
       "path": ".statecraft/setup/github-actions-rust.remote.json",
@@ -84,9 +84,9 @@
         "kind": "template",
         "identity": "statecraft-setup:github-actions-rust@51"
       },
-      "digest": "530d390d164ea24fb00c0ec2b5b11a93184e57fabf780e4ffb608ee37a5ba32f",
-      "bytes": 1981,
-      "written_at": "2026-12-26T06:25:57Z"
+      "digest": "3763c933c39a37b0ca83abee6b2592da19c9ad74e692b0a4da162a67c938dd77",
+      "bytes": 2028,
+      "written_at": "2026-12-26T09:45:18Z"
     },
     {
       "path": "scripts/statecraft/ai-review.sh",
@@ -264,6 +264,7 @@
           "merge_method": "squash",
           "required": true
         },
+        "review.bump_labels": "tools/rustev-release/bump-compare.py",
         "review.code_owners": [
           "@bartekus"
         ],
@@ -278,7 +279,7 @@
       },
       "remoteState": {
         "path": ".statecraft/setup/github-actions-rust.remote.json",
-        "digest": "530d390d164ea24fb00c0ec2b5b11a93184e57fabf780e4ffb608ee37a5ba32f",
+        "digest": "3763c933c39a37b0ca83abee6b2592da19c9ad74e692b0a4da162a67c938dd77",
         "schema": "statecraft/remote-desired-state/1"
       }
     }
