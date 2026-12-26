@@ -148,11 +148,12 @@ function bytes(doc) {
 
 // ---- seams (3.6) ---------------------------------------------------------
 
-/** A bound of 1 to 65,536 (spec 063, 3.5.1 and 3.6). A value that is no
- * 32-bit integer cannot cross to the native layer, which checks the range. */
+/** A bound of 1 to 65,536 (spec 063, 3.5.1 and 3.6). Checked here because a
+ * number that is no 32-bit integer changes when it crosses to the native
+ * layer; that layer checks the range again. */
 function bound(field, value) {
-  if (!Number.isInteger(value) || value < 0 || value > 0xffff_ffff) {
-    throw new classes.ConfigRefused('out_of_range', { field, min: 1, max: 65_536 });
+  if (!Number.isInteger(value) || value < 1 || value > 65_536) {
+    throw new classes.ConfigRefused('out_of_range', { field, min: 1, max: 65_536, value });
   }
   return value;
 }
