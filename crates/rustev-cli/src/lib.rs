@@ -101,7 +101,11 @@ fn usage_exit(u: args::Usage) -> Exit {
 
 fn dispatch(p: &Parsed, cx: &Context) -> Result<Done, args::Usage> {
     plan::validate(p)?;
-    if let Err(e) = deps::check_counts(p) {
+    // These commands' usage rules are all checked by now. The others count
+    // their files in `outputs::check`, after their own usage rules.
+    if matches!(p.spec.path[0], "plan" | "profile")
+        && let Err(e) = deps::check_counts(p)
+    {
         return Ok(Done::io(&p.name(), e));
     }
     let r = match p.spec.path {

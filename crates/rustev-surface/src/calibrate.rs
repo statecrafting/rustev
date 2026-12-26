@@ -107,6 +107,11 @@ pub fn fit(command: &str, host: &dyn Host, a: FitArgs<'_>, resolver: &dyn Resolv
                 }
                 Some(BundleInput::Loaded(b)) => b,
             };
+            // As `eval` does (spec 006, 3.10.1): a sample is its own case's.
+            if bundle.snapshot_id != case.snapshot {
+                bump(&mut skipped, "dataset-mismatch");
+                continue;
+            }
             let r = match reproduce(bundle, resolver, replay) {
                 ReplayOutcome::Reproduced(r) => r,
                 ReplayOutcome::Diverged { .. } => {

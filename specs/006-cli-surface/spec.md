@@ -591,6 +591,12 @@ read budget per command, and one plan per fit (3.3.2, 3.9.1, 3.10.1). Output
 sets are published all or none, and the task adapter's selectors and bounds
 are exact (3.8, 3.9.2, 3.10.2).
 
+**2026-12-26, code only (no claim of this spec changes).** `calibrate fit`
+takes a sample only from a bundle of the case's own snapshot, as `eval` does;
+another bundle is skipped as `dataset-mismatch` (3.10.1). Every usage rule of
+a command is checked before its files are counted, so a usage error keeps
+exit 2 (3.1.1). Tests: `crates/rustev-cli/tests/{eval,run}.rs`.
+
 ## Decision history
 
 - 2026-09-23: drafted with the increment 2 contracts, then aligned with the

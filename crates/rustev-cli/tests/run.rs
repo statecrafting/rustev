@@ -391,6 +391,9 @@ fn too_many_rules_files_are_refused_before_any_read() {
     let j = s.rustev_owned(&a).expect(3, "io_error");
     assert_eq!(j["path"], "--rules");
     assert!(j["detail"].as_str().unwrap().contains("65 files"), "{j}");
+    // Spec 006, 3.1.1: every usage rule comes before the count.
+    a.extend(["--capture-bytes".into(), "0".into()]);
+    assert_eq!(s.rustev_owned(&a).code, 2);
 }
 
 #[test]

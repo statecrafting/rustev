@@ -87,8 +87,10 @@ pub fn check_directory(dir: &str) -> Result<(), IoFail> {
     }
 }
 
-/// Check every output directory of `p`, refusing the first that fails.
+/// Check the file counts (spec 006, 3.3.2) and then every output directory
+/// of `p`, refusing the first that fails.
 pub fn check(p: &Parsed) -> Result<(), Done> {
+    crate::deps::check_counts(p).map_err(|e| Done::io(&p.name(), e))?;
     for dir in directories(p) {
         check_directory(dir).map_err(|e| Done::io(&p.name(), e))?;
     }
