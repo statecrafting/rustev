@@ -586,7 +586,11 @@ fn a_deadline_only_tightens_the_plans() {
         let record = format!("{given}.record.json");
         let mut a = run_args("support", "d", &record);
         a.extend(["--deadline-ms".into(), given.to_string()]);
-        s.rustev_owned(&a);
+        // Whether the decision meets its deadline is the machine's matter; it
+        // is recorded either way.
+        let r = s.rustev_owned(&a);
+        let shown = String::from_utf8_lossy(&r.stdout);
+        assert!(s.exists(&record), "no record: exit {:?}, {shown}", r.code);
         let rec = RunRecord::parse(&s.read(&record)).unwrap();
         assert_eq!(rec.timing.deadline_ms, kept, "{given}");
     }
