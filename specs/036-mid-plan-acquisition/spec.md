@@ -1211,6 +1211,15 @@ request cannot be built follows `on_tier_failure` (3.5.5, 3.5.7). Runtime:
 each step's window opens with its first page and ends no later than the
 decision, and a retry waits for its delay (3.13.3, 3.13.4).
 
+**2026-12-26, code only (no claim of this spec changes).** A guard asks only
+for the grades it requires itself: spec 032 3.9.2 does not list guards among
+the hard gates, so `present` over a composed key (3.5.1) no longer needs the
+grade `estimated`. In replay, once a page is missing, a later request that
+differs from the captured one is matched by its identity (3.15.4), so it is
+missing too and the case is `acquisition-not-captured` (3.15.5). Tests:
+`crates/rustev-core/tests/acquisition_eval.rs`,
+`crates/rustev-eval/tests/acquisition_replay.rs`.
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child

@@ -582,3 +582,56 @@ async fn paging_stop_reasons_and_truncation_reproduce_without_dispatch() {
         assert_eq!(c.source.calls.lock().unwrap().len(), calls);
     }
 }
+
+/// Spec 036, 3.15.4 and 3.15.5: a page is matched by its request identity, and
+/// evaluation continues to a judgment.
+#[tokio::test]
+async fn a_request_that_depends_on_a_removed_page_is_not_captured_either() {
+    let mut d = definition();
+    let mut limits = json!({"max_pages":1,"max_items":3,"max_attempts":1,"retry_on":[],"delay":"none","deadline_share":"0.1","as_of_skew_ms":100});
+    for s in &mut d.steps {
+        let StepBody::Acquire(a) = &mut s.body else {
+            panic!()
+        };
+        a.limits.deadline_share = serde_json::from_value(json!("0.1")).unwrap();
+    }
+    // The first tier waits for `lookup4`, so its item id is the sixth call or later.
+    let steps = json!([
+        {"id":"pool","body":{"widen":{"item":{"fields":[{"name":"id","type":"integer"}]},
+            "sources":[{"source":"catalog","operation":"search","map":{"id":"id"}}],
+            "base_request":{"q":{"lit":{"text":"ambiguous"}}},"groups":{"query":["q"]},"protected":[],
+            "tiers":[{"name":"first","source_index":0,"request_patch":{},"when":{"cmp":{"left":{"ref":"step:lookup4/truncated"},"op":"ge","right":{"lit":{"integer":0}}}},"relax":[]},
+                     {"name":"second","source_index":0,"request_patch":{"q":{"lit":{"text":"oversized"}}},"when":"always","relax":[]}],
+            "max_tiers":2,"dedupe_key":"id","order":"tier_then_source_rank",
+            "stop":{"unique_at_least":{"lit":{"integer":3}}},"on_tier_failure":"continue","limits":limits.clone()}}},
+        {"id":"key","body":{"exact":{"op":"compose_key","version":1,"args":{"parts":[
+            {"value":{"lit":{"text":"n"}},"normalize":"exact"},{"value":{"ref":"step:pool/truncated"},"normalize":"exact"}],"separator":":"}}}},
+        {"id":"after","body":{"acquire":{"source":"catalog","operation":"search","request":{"q":{"ref":"step:key"}},
+            "when":"always","limits":limits.take(),"stop":"none","on_failure":"unresolved"}}}]);
+    for s in steps.as_array().unwrap() {
+        d.steps.push(serde_json::from_value(s.clone()).unwrap());
+    }
+    d.limits.acquisition = Some(
+        serde_json::from_value(json!({"max_calls":20,"max_items":60,"max_bytes":32768})).unwrap(),
+    );
+    let c = capture(d, empty_snapshot(), false, 1_000_000).await;
+    reproduced(replay(&c.bundle));
+    let mut b = c.bundle.clone();
+    let pages = b.acquisition_pages.as_mut().unwrap();
+    let i = pages
+        .iter()
+        .position(|p| p.step == "pool" && p.tier == 0)
+        .unwrap();
+    pages.remove(i);
+    let b = ReplayBundle::parse(&b.record_canonical().unwrap()).unwrap();
+    let r = incomparable(replay(&b));
+    let Incomparable::AcquisitionNotCaptured { missing, judgment } = r else {
+        panic!("{}", r.code())
+    };
+    let at: Vec<_> = missing.iter().map(|m| (m.step.as_str(), m.tier)).collect();
+    assert_eq!(at, [("pool", 0), ("after", 0)]);
+    let retained = b.acquisition_pages.as_ref().unwrap();
+    let after = retained.iter().find(|p| p.step == "after").unwrap();
+    assert_ne!(missing[1].request, after.request);
+    assert!(judgment.record_canonical().is_ok());
+}

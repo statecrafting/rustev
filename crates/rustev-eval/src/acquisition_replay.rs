@@ -83,10 +83,16 @@ pub(crate) fn fill_missing(
     missing: &mut Vec<MissingAcquisition>,
 ) -> Result<(), Incomparable> {
     loop {
+        // Once a page is missing, a later request may differ from the captured
+        // one: its page has no matching entry either (spec 036, 3.15.4). With
+        // none missing, another identity is an inconsistent bundle.
         let absent = ev.pending_acquisitions().into_iter().find(|p| {
-            !entries
-                .iter()
-                .any(|e| e.step == p.step && e.tier == p.tier_index && e.page == p.page_index)
+            !entries.iter().any(|e| {
+                e.step == p.step
+                    && e.tier == p.tier_index
+                    && e.page == p.page_index
+                    && (missing.is_empty() || e.request == p.request_id)
+            })
         });
         let Some(p) = absent else {
             return Ok(());
