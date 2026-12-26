@@ -1222,6 +1222,16 @@ binds. Test:
 `generation_compile::output_screening_takes_no_fallback_and_checks_the_screener_it_binds`.
 No behavior changes.
 
+**2026-12-26, test only (no claim of this spec changes).** Rules that no test
+held are now tested. At compile: exact references in `carry` and an iterated
+parameter in every matching outcome (3.2), template bindings (3.3.4), the
+worst case of a template and raw options under `text` (3.4), owned names
+(3.9.1), and declared determinism and artifact (3.17.2). In the stage: the
+request budget for each kind of request (3.1.2, 3.10.3), an unresolved source
+(3.10.4), an invalid screening verdict (3.11.5), the stage deadline and item
+concurrency (3.12), and streaming: undeclared, superseded, retried and
+bounded (3.13).
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child

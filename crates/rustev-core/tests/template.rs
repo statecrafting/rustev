@@ -341,7 +341,10 @@ fn escapes_and_raw_option_validation() {
         .unwrap();
         assert_eq!(t.render(&v).unwrap().text, format!("literal\t{expected}"));
     }
-    for option in ["&", "<", ">", "\"", "'", "\u{80}", "\n"] {
+    // Spec 037 3.4.4: a control character is unsafe under either escape.
+    let html = ["&", "<", ">", "\"", "'", "\u{80}", "\n"].map(|s| (s, Escape::Html));
+    let text = ["\u{80}", "\n"].map(|s| (s, Escape::Text));
+    for (option, escape) in html.into_iter().chain(text) {
         let mut s = schema();
         if let Type::Record(r) = &mut s.get_mut("item").unwrap().kind {
             r.insert(
@@ -350,15 +353,7 @@ fn escapes_and_raw_option_validation() {
             );
         }
         assert_eq!(
-            Template::compile(
-                "{{{item.currency}}}",
-                s,
-                Options {
-                    escape: Escape::Html,
-                    ..opts()
-                }
-            )
-            .unwrap_err(),
+            Template::compile("{{{item.currency}}}", s, Options { escape, ..opts() }).unwrap_err(),
             Error::UnsafeRaw
         );
     }
@@ -787,4 +782,50 @@ fn required_truncation_refuses_potentially_empty_authored_entities() {
             .text,
         "&amp;abc"
     );
+}
+
+/// Spec 037 3.4.7: the worst case counts escaping, repeated sections and
+/// locale separators, so a template that compiles under `refuse` always fits.
+#[test]
+fn the_worst_case_covers_escapes_repeats_and_separators() {
+    let mut v = values();
+    set(&mut v, "name", Value::Text("\"".repeat(40)));
+    set(&mut v, "n", Value::Integer(i64::MIN));
+    set(
+        &mut v,
+        "list",
+        Value::List(vec![Value::Text("\"".repeat(10)); 3]),
+    );
+    for (source, escape, max) in [
+        ("{{item.name}}", Escape::Text, 40),
+        ("{{item.name}}", Escape::Html, 240),
+        ("{{#item.list}}{{this}},{{/item.list}}", Escape::Text, 33),
+        ("{{#item.list}}{{this}}{{/item.list}}", Escape::Html, 180),
+        // A sign, 19 digits and six three-byte group separators.
+        ("{{number item.n scale=0}}", Escape::Text, 38),
+        // Three items and two separators of at most five bytes.
+        ("{{list_join item.list}}", Escape::Text, 40),
+        ("{{list_join item.list}}", Escape::Html, 240),
+    ] {
+        let with = |max_bytes| {
+            Template::compile(
+                source,
+                schema(),
+                Options {
+                    locale: Locale::FrFr,
+                    escape,
+                    max_bytes,
+                    ..opts()
+                },
+            )
+        };
+        let t = with(max).unwrap();
+        assert_eq!(t.bounds().max, max, "{source}");
+        let text = t.render(&v).unwrap().text;
+        assert!(text.len() <= max, "{source}: {}", text.len());
+        if !source.contains("list_join") {
+            assert_eq!(text.len(), max, "{source}");
+        }
+        assert_eq!(with(max - 1).unwrap_err(), Error::OutputBound, "{source}");
+    }
 }

@@ -130,6 +130,17 @@ fn setup_with(
     {
         output_screening::configure(&mut d, &mut b);
     }
+    start_runtime((d, p, b), policy, f, stream, sink, config(4, 4, 4), 1)
+}
+fn start_runtime(
+    (d, p, b): (Definition, PromptTemplate, BackendDescriptor),
+    policy: Option<&ExecutionPolicy>,
+    f: impl Fn(&Call) -> Answer + Send + Sync + 'static,
+    stream: bool,
+    sink: Arc<dyn EvidenceSink>,
+    config: rustev_runtime::RuntimeConfig,
+    permits: usize,
+) -> Setup {
     let compiled =
         compile_with_templates(&d, std::slice::from_ref(&b), &[], &[], policy, &[p]).unwrap();
     let backend = Scripted::new(b, f);
@@ -140,8 +151,8 @@ fn setup_with(
         Arc::new(Handle(backend.clone()))
     };
     let rt = Arc::new(
-        Runtime::builder(Arc::new(clock.clone()), sink, config(4, 4, 4))
-            .backend(handle, 1)
+        Runtime::builder(Arc::new(clock.clone()), sink, config)
+            .backend(handle, permits)
             .build()
             .unwrap(),
     );
@@ -1391,5 +1402,228 @@ async fn a_generate_step_reading_a_volatile_input_is_refreshed() {
     let text = served.text_result.unwrap();
     for f in text.steps[0].items[0].generated.values() {
         assert_eq!(f.source, TextSource::Fresh);
+    }
+}
+
+/// Every event of one streamed decision, with its text result.
+async fn streamed(s: &Setup, id: &str) -> (Vec<GenerationEvent>, TextResult) {
+    let cancel = CancelSignal::new();
+    let (future, mut stream) = s.0.decide_streaming(&s.1, req(id), &cancel, 8).unwrap();
+    let text = future.await.unwrap().text_result.unwrap();
+    let mut events = vec![];
+    while let Some(event) = stream.recv().await {
+        events.push(event);
+    }
+    (events, text)
+}
+
+/// Spec 037 3.12.2: the stage ends `floor(deadline_share * deadline_ms)` after
+/// it starts, here 800 ms, before the 1500 ms item deadline. A decision that
+/// waited for its turn has the same share, counted from its own stage start.
+#[tokio::test]
+async fn the_stage_deadline_is_its_share_from_the_stage_start() {
+    let (rt, p, b, clock) = start_runtime(
+        fixture(),
+        None,
+        |_| Answer::Gate,
+        false,
+        Arc::new(Sink),
+        config(1, 4, 4),
+        1,
+    );
+    let start = |id| {
+        let (rt, p) = (rt.clone(), p.clone());
+        tokio::spawn(async move { rt.decide(&p, req(id), &CancelSignal::new()).await })
+    };
+    let first = start("first");
+    until(|| b.gated().len() == 1).await;
+    let second = start("second");
+    settle().await;
+    clock.advance(500);
+    b.release(&b.gated()[0], answer());
+    done(first).await.unwrap();
+    until(|| b.dispatched().len() == 2).await;
+    clock.advance(799);
+    settle().await;
+    assert!(!second.is_finished());
+    clock.advance(1);
+    let text = done(second).await.unwrap().text_result.unwrap();
+    assert_eq!(text.counts.reasons[&TextReason::Deadline], 3);
+}
+
+/// Spec 037 3.13.2: the host is told once, before `complete`, that a value it
+/// already received was blocked by output screening.
+#[tokio::test]
+async fn a_streamed_value_blocked_by_screening_is_superseded_once() {
+    let set = setup_with(
+        None,
+        |c| {
+            if c.task() == "rustev.screen/1" {
+                Answer::Output(
+                    RawOutput::Screen {
+                        blocked: c.projection.to_string().contains("Provisional"),
+                        categories: vec![],
+                        units: rustev_contract::output::ScreenUnits::NotReported,
+                    },
+                    Charge::Observed { units: 1 },
+                )
+            } else {
+                Answer::Output(output("Provisional", "Fine"), Charge::Observed { units: 1 })
+            }
+        },
+        true,
+        screen_output,
+        Arc::new(Sink),
+    );
+    let (events, text) = streamed(&set, "blocked-stream").await;
+    let origin = FieldOrigin::Backstop {
+        reason: TextReason::ScreenBlocked,
+    };
+    assert_eq!(text.steps[0].items[0].generated["headline"].origin, origin);
+    assert_eq!(events.len(), 4, "{events:?}");
+    for (event, name) in events.iter().zip(["headline", "tags"]) {
+        assert!(matches!(event, GenerationEvent::Field { field, .. } if field == name));
+    }
+    assert!(
+        matches!(&events[2], GenerationEvent::Superseded { field, origin: o, .. }
+            if field == "headline" && *o == origin)
+    );
+    assert!(matches!(events[3], GenerationEvent::Complete { .. }));
+}
+
+/// Spec 037 3.13.1: fields are sent only for a backend that declares
+/// `streaming: true`, whatever the adapter reports.
+#[tokio::test]
+async fn an_undeclared_streaming_backend_sends_no_fields() {
+    let (d, p, mut b) = fixture();
+    let OutputKind::TextRecord { streaming, .. } = &mut b.operations[0].output else {
+        panic!()
+    };
+    *streaming = false;
+    let set = start_runtime(
+        (d, p, b),
+        None,
+        |_| answer(),
+        true,
+        Arc::new(Sink),
+        config(4, 4, 4),
+        1,
+    );
+    let (events, text) = streamed(&set, "not-streaming").await;
+    assert_eq!(text.text_origin, TextOrigin::Generated);
+    assert_eq!(
+        events,
+        vec![GenerationEvent::Complete {
+            text_origin: TextOrigin::Generated
+        }]
+    );
+}
+
+/// Spec 037 3.13.3: a retried request sends each field at most once, so the
+/// events stay within the bound.
+#[tokio::test]
+async fn a_retried_request_streams_each_field_once() {
+    let policy = execution(
+        CostPolicy::Hard { max_units: 10 },
+        vec![step_exec(
+            "item_text",
+            2,
+            &[FailureClass::Transient],
+            Delay::None,
+            &[],
+            &[],
+        )],
+    );
+    let set = setup(
+        Some(&policy),
+        |c| {
+            if c.n == 1 {
+                let charge = Charge::Observed { units: 1 };
+                Answer::Fail(AdapterFailure::Transient, "again".into(), charge)
+            } else {
+                answer()
+            }
+        },
+        true,
+    );
+    let (events, text) = streamed(&set, "retry-stream").await;
+    assert_eq!(set.2.dispatched().len(), 2);
+    assert_eq!(text.text_origin, TextOrigin::Generated);
+    let sent: Vec<_> = events
+        .iter()
+        .filter_map(|e| match e {
+            GenerationEvent::Field { field, .. } => Some(field.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sent, ["headline", "tags"]);
+}
+
+/// Spec 037 3.13.3: the stream buffer is 1 to 4096 fields.
+#[tokio::test]
+async fn the_stream_buffer_is_bounded() {
+    let (rt, p, _, _) = setup(None, |_| answer(), true);
+    let cancel = CancelSignal::new();
+    for (buffer, accepted) in [(0, false), (1, true), (4096, true), (4097, false)] {
+        let got = rt.decide_streaming(&p, req("buffer"), &cancel, buffer);
+        assert_eq!(got.is_ok(), accepted, "{buffer}");
+    }
+}
+
+/// Spec 037 3.12.3: at most `concurrency` items of a step are in progress, and
+/// the next one starts in list order when one ends.
+#[tokio::test]
+async fn items_start_in_list_order_within_the_step_concurrency() {
+    for concurrency in [1, 2] {
+        let (mut d, p, b) = fixture();
+        for (name, item) in [
+            (
+                "candidates",
+                json!({"record":{"fields":[{"name":"id","type":{"text":{"max_bytes":8}}}]}}),
+            ),
+            ("ids", json!({"text":{"max_bytes":8}})),
+        ] {
+            d.inputs.push(serde_json::from_value(json!({"name":name,"type":{"list":{"item":item,"max_items":4}},"provenance":["system-of-record"],"freshness":"not_required"})).unwrap());
+            d.policy.on_unresolved.push(serde_json::from_value(json!({"target":format!("input:{name}"),"reasons":"any","action":{"escalate":{"reason":"missing"}}})).unwrap());
+        }
+        d.policy.rules[0].then = serde_json::from_value(json!({"propose":{"action":"recommend","params":[{"name":"selected","value":{"ref":"input:ids"}}]}})).unwrap();
+        d.limits.max_semantic_requests = 8;
+        let StepBody::Generate(g) = &mut d.steps[0].body else {
+            panic!()
+        };
+        g.for_each = serde_json::from_value(json!({"over":"proposal:selected","bind":"item","items":{"list":{"list":"input:candidates","id_field":"id"}},"max_items":{"literal":4}})).unwrap();
+        g.limits.concurrency = concurrency;
+        let (rt, p, b, _) = start_runtime(
+            (d, p, b),
+            None,
+            |_| Answer::Gate,
+            false,
+            Arc::new(Sink),
+            config(4, 4, 4),
+            4,
+        );
+        let source = ProvenanceClass::SystemOfRecord;
+        let mut r = req("items");
+        r.snapshot = snapshot(vec![
+            entry(
+                "candidates",
+                json!([{"id":"a"},{"id":"b"},{"id":"c"}]),
+                source,
+                0,
+            ),
+            entry("ids", json!(["c", "a", "b"]), source, 0),
+        ]);
+        let h = tokio::spawn(async move { rt.decide(&p, r, &CancelSignal::new()).await });
+        let order = ["c", "a", "b"].map(|id| format!("items/item_text/{id}/1"));
+        for ended in 0..3 {
+            settle().await;
+            let started = (ended + concurrency as usize).min(3);
+            assert_eq!(b.dispatched(), order[..started], "{concurrency}/{ended}");
+            assert!(b.release(&order[ended], answer()));
+        }
+        let text = done(h).await.unwrap().text_result.unwrap();
+        let ids: Vec<_> = text.steps[0].items.iter().map(|i| i.id.concat()).collect();
+        assert_eq!(ids, ["c", "a", "b"]);
+        assert_eq!(text.text_origin, TextOrigin::Generated);
     }
 }
