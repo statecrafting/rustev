@@ -544,3 +544,138 @@ fn documents_are_bounded_and_strict() {
     support_backend();
     lodging_backend();
 }
+
+#[test]
+fn the_limits_are_the_numbers_of_the_spec() {
+    // 3.3: constants of schema version 1. The other tests build their
+    // neighbours from these constants, so the numbers are fixed here.
+    use limits::*;
+    assert_eq!(MAX_PROJECTION_BYTES, 65_536);
+    for (what, limit, spec) in [
+        ("backend id bytes", BACKEND_ID_BYTES, 64),
+        ("tasks", TASKS, 32),
+        ("task bytes", TASK_BYTES, 256),
+        ("question bytes", QUESTION_BYTES, 4_096),
+        ("fewest options", OPTIONS_MIN, 2),
+        ("options", OPTIONS, 64),
+        ("option bytes", OPTION_BYTES, 256),
+        ("interpretation bytes", INTERPRETATION_BYTES, 1_024),
+        ("fields", FIELDS, 16),
+        ("field and rule name bytes", NAME_BYTES, 64),
+        ("rules", RULES, 128),
+        ("condition nodes", CONDITION_NODES, 32),
+        ("condition depth", CONDITION_DEPTH, 4),
+        ("condition members", CONDITION_MEMBERS, 16),
+        ("terms", TERMS, 32),
+        ("term bytes", TERM_BYTES, 64),
+        ("terms per task", TERMS_PER_TASK, 1_024),
+        ("contributions", CONTRIBUTIONS, 8),
+        ("lookup entries", LOOKUP_ENTRIES, 256),
+        ("lookup key bytes", LOOKUP_KEY_BYTES, 256),
+        ("lookup entries per task", LOOKUP_ENTRIES_PER_TASK, 1_024),
+    ] {
+        assert_eq!(limit, spec, "{what}");
+    }
+    // The accepted side the other tests leave out.
+    accepts(|p| task(p)["fields"][0]["name"] = json!(s(64)));
+    accepts(|p| task(p)["rules"][0]["name"] = json!(s(64)));
+    accepts(|p| p["backend_id"] = json!("a-b.c_9"));
+}
+
+#[test]
+fn every_object_refuses_an_unknown_member_and_a_missing_one() {
+    // 3.2, below the top level too.
+    let mut p = base();
+    p["tasks"][0]["rules"] = json!([
+        { "name": "e", "when": { "equals": { "field": "t", "value": "x" } }, "then": [
+            { "linear": { "field": "d", "coefficients": { "a": "1" } } },
+            { "lookup": { "field": "t", "entries": [{ "key": "k", "add": { "a": "1" } }], "on_missing": "skip" } }
+        ], "stop": false },
+        { "name": "c", "when": { "compare": { "field": "d", "op": "lt", "value": "1" } }, "then": [], "stop": false },
+        { "name": "t", "when": { "contains_any": { "field": "t", "terms": ["x"] } }, "then": [], "stop": true }
+    ]);
+    let load = |p: &Value| RulesBackend::from_bytes(&serde_json::to_vec(p).unwrap());
+    load(&p).unwrap();
+    for at in [
+        "",
+        "/limits",
+        "/cost",
+        "/tasks/0",
+        "/tasks/0/fields/0",
+        "/tasks/0/rules/0",
+        "/tasks/0/rules/0/when/equals",
+        "/tasks/0/rules/1/when/compare",
+        "/tasks/0/rules/2/when/contains_any",
+        "/tasks/0/rules/0/then/0/linear",
+        "/tasks/0/rules/0/then/1/lookup",
+        "/tasks/0/rules/0/then/1/lookup/entries/0",
+    ] {
+        let object = p.pointer(at).unwrap().as_object().unwrap();
+        let mut edits = vec![];
+        let mut unknown = object.clone();
+        unknown.insert("extra".into(), json!(1));
+        edits.push(("extra", unknown));
+        for name in object.keys() {
+            let mut missing = object.clone();
+            missing.remove(name);
+            edits.push((name, missing));
+        }
+        for (name, edited) in edits {
+            let mut q = p.clone();
+            *q.pointer_mut(at).unwrap() = Value::Object(edited);
+            let r = load(&q).map_err(|e| e.kind);
+            assert!(matches!(r, Err(K::Document(_))), "{at} {name}: {r:?}");
+        }
+    }
+}
+
+#[test]
+fn a_refusal_names_where_the_item_is() {
+    // 3.3: a typed error naming the task, rule or field.
+    type Edit = fn(&mut Value);
+    let cases: [(&str, Edit); 5] = [
+        ("tasks[1]", |p| {
+            let t = task(p).clone();
+            p["tasks"] = json!([t.clone(), t]);
+        }),
+        ("tasks[0].fields[1]", |p| {
+            task(p)["fields"][1]["name"] = json!("t")
+        }),
+        ("tasks[0].rules[0]", |p| {
+            task(p)["rules"][0]["name"] = json!("")
+        }),
+        ("tasks[0].rules[0].when", |p| {
+            task(p)["rules"][0]["when"] = json!({ "equals": { "field": "nope", "value": "x" } })
+        }),
+        ("tasks[0].rules[0].then[1]", |p| {
+            task(p)["rules"][0]["then"] = json!([{ "add": { "a": "1" } }, { "add": { "z": "1" } }])
+        }),
+    ];
+    for (at, edit) in cases {
+        let mut p = base();
+        edit(&mut p);
+        let e = RulesBackend::new(parse(&p)).unwrap_err();
+        assert_eq!(e.at, at, "{e}");
+    }
+}
+
+#[test]
+fn program_bytes_are_bounded_at_256_kib() {
+    // 3.2: `DESCRIPTOR_V1`, at its byte limit and one past it.
+    use rustev_contract::DocumentError;
+    use rustev_contract::bounded::{BoundError, ParseError};
+    let mut bytes = serde_json::to_vec(&base()).unwrap();
+    bytes.resize(256 * 1024, b' ');
+    RulesBackend::from_bytes(&bytes).unwrap();
+    bytes.push(b' ');
+    let e = RulesBackend::from_bytes(&bytes).unwrap_err();
+    assert_eq!(
+        e.kind,
+        K::Document(DocumentError::Parse(ParseError::Bound(
+            BoundError::TooLarge {
+                limit: 262_144,
+                actual: 262_145
+            }
+        )))
+    );
+}
