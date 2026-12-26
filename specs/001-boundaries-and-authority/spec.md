@@ -398,6 +398,16 @@ sh -c 'for d in crates tools; do [ -d "$d" ] || continue; if grep -rnE "(struct|
   reconciled again with the governed specs, 011, 017, 019 to 023, 026 and 044
   among them. Editorial only; no principle, boundary or check changed.
 
+- 2026-12-26, test only (no claim of this spec changes). Rules no test held
+  are now tested. `tools/rustev-boundaries/tests/rules.rs` checks every
+  family name of 3.5, written out, against 3.4.1 and 3.4.2, and reads the
+  Rust sources of all five crate directories for a type 3.2.1 forbids (the
+  acceptance `grep` reads two). `tests/command.rs` runs the command itself:
+  its exit status, the violations it names, the graph it asks `cargo tree`
+  for, the count of dismissed paths, and that a violation stands when that
+  graph cannot be read. Dropping a listed family, dismissing on an
+  unreadable graph or exiting zero each failed a new test.
+
 ## Profile upgrade record (2026-10-02)
 
 The Statecraft github-actions-rust profile moves to revision 13 before the
