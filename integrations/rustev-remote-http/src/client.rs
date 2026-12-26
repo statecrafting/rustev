@@ -1264,13 +1264,12 @@ async fn cancel_member(
     inner: &Arc<Inner>,
     ex: &Arc<Exchange>,
     attempt_id: &str,
-    mut rx: oneshot::Receiver<AttemptReport>,
+    rx: oneshot::Receiver<AttemptReport>,
     budget: Budget,
 ) -> AttemptReport {
     let support = inner.remote.terms.cancellation;
-    let sent;
-    let awaiting;
-    {
+    // `None`: the exchange already determined this member's result.
+    let left = {
         let mut st = lock(&ex.state);
         let phase = st.phase;
         let others_waiting = st
@@ -1281,41 +1280,45 @@ async fn cancel_member(
             return lost(ex.sent.may_have_sent());
         };
         if m.status == Status::Delivered {
-            // The result was ready first; it wins (spec 003, 3.3.4).
-            drop(st);
-            return rx
-                .try_recv()
-                .unwrap_or_else(|_| lost(ex.sent.may_have_sent()));
-        }
-        match phase {
-            Phase::Collecting => {
-                m.status = Status::Withdrawn;
-                m.settled = true;
-                m.tx = None;
-                drop(st);
-                // Withdrawn before the exchange closed: it is never sent and
-                // never in the exchange's record.
-                return stopped_unsent(inner, attempt_id, support);
-            }
-            Phase::Sending => {
-                m.status = Status::Abandoned;
-                m.tx = None;
-                // Only a lone member can stop the whole exchange from sending.
-                sent = bytes_may_leave(&ex.sent, others_waiting);
-                if !sent {
+            None
+        } else {
+            match phase {
+                Phase::Collecting => {
+                    m.status = Status::Withdrawn;
                     m.settled = true;
+                    m.tx = None;
+                    drop(st);
+                    // Withdrawn before the exchange closed: it is never sent and
+                    // never in the exchange's record.
+                    return stopped_unsent(inner, attempt_id, support);
                 }
-                // Waiting for a confirmation is only for a member alone in
-                // its exchange: with siblings, the exchange's charge is
-                // attributed to them instead.
-                awaiting = sent
-                    && !others_waiting
-                    && inner.config.await_cancel_confirmation
-                    && support == CancelSupport::Confirmed;
-                m.awaiting = awaiting;
+                Phase::Sending => {
+                    m.status = Status::Abandoned;
+                    m.tx = None;
+                    // Only a lone member can stop the whole exchange from sending.
+                    let sent = bytes_may_leave(&ex.sent, others_waiting);
+                    if !sent {
+                        m.settled = true;
+                    }
+                    // Waiting for a confirmation is only for a member alone in
+                    // its exchange: with siblings, the exchange's charge is
+                    // attributed to them instead.
+                    let awaiting = sent
+                        && !others_waiting
+                        && inner.config.await_cancel_confirmation
+                        && support == CancelSupport::Confirmed;
+                    m.awaiting = awaiting;
+                    Some((sent, awaiting))
+                }
             }
         }
-    }
+    };
+    let Some((sent, awaiting)) = left else {
+        // The result was ready first; it wins (spec 003, 3.3.4). It is sent
+        // once the sink has the record, so wait for it; if the caller stops
+        // waiting before that, `finish` offers its charge.
+        return rx.await.unwrap_or_else(|_| lost(ex.sent.may_have_sent()));
+    };
     if !sent {
         return stopped_unsent(inner, attempt_id, support);
     }
@@ -1880,8 +1883,20 @@ fn finish(
                 if waiting {
                     m.status = Status::Delivered;
                     m.settled = true;
+                    // A final charge the response carried, to offer if the
+                    // caller stops waiting before it has this report.
+                    let last = match (d.share, share) {
+                        (Some(_), Charge::Observed { units }) if response.is_some() => {
+                            Some(ReconciliationOffer {
+                                attempt_id: m.attempt_id.clone(),
+                                observed_units: units,
+                                binding: inner.binding.clone(),
+                            })
+                        }
+                        _ => None,
+                    };
                     if let Some(tx) = m.tx.take() {
-                        reports.push((tx, report));
+                        reports.push((tx, report, last));
                     }
                 } else if m.status == Status::Abandoned && !m.settled && response.is_some() {
                     // A charge learned after the member stopped waiting
@@ -1966,8 +1981,14 @@ fn finish(
             }
         }
     }
-    for (tx, report) in reports {
-        let _ = tx.send(report);
+    for (tx, report, last) in reports {
+        // No one waits for it any more: it is never supplied, and its final
+        // charge is offered (3.4.4).
+        if tx.send(report).is_err()
+            && let Some(offer) = last
+        {
+            inner.exchanges.offer(offer);
+        }
     }
 }
 

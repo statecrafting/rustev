@@ -5,23 +5,27 @@
 
 mod common;
 
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use common::*;
 use rustev_contract::Identified;
 use rustev_contract::remote::{
-    Batching, Disclosure, InferItem, InferRequest, InferResponse, ItemResult, RemoteCode,
-    RemoteTerms, ServedTerms,
+    Batching, Disclosure, ExchangeRecord, InferItem, InferRequest, InferResponse, ItemResult,
+    RemoteCode, RemoteTerms, ServedTerms,
 };
 use rustev_contract::run::{Charge, CostBound, CostModel};
 use rustev_contract::{Document, schema};
-use rustev_core::seams::{AdapterFailure, AttemptReport, CancelSignal, DecisionBackend, RemoteEnd};
+use rustev_core::seams::{
+    AdapterFailure, AttemptReport, CancelAck, CancelSignal, DecisionBackend, RemoteEnd,
+};
 use rustev_remote_http::budget::Budget;
 use rustev_remote_http::client::{RemoteClient, SetupError};
+use rustev_remote_http::exchange::{ExchangeSink, ReconciliationOffer, RetainedBytes};
 use rustev_remote_http::http::{Endpoint, HttpPool, HttpReply, HttpTransport};
 use rustev_remote_http::pool::{OnExhaustion, PoolPolicy};
-use rustev_remote_http::server::{INFER_PATH, ServerConfig};
+use rustev_remote_http::server::{INFER_PATH, ServerConfig, ServerHandle};
 use rustev_remote_http::taxonomy::code_of_detail;
 use rustev_remote_http::wire::SentTracker;
 use serde_json::{Value as Json, json};
@@ -392,4 +396,119 @@ async fn a_full_idempotency_memory_refuses_and_forgets_nothing() {
     assert_eq!(failure(&r).1, Some(RemoteCode::Overloaded));
     assert_eq!(topic_call(&again, "i/1").await.result, ran.result);
     assert_eq!(server.dispatched(), 1);
+}
+
+/// A sink that raises `signal` when a record arrives and holds the record
+/// until it is let go. It blocks its thread, so nothing here waits on a
+/// tokio timer while it holds one.
+#[derive(Default)]
+struct HoldingSink {
+    signal: CancelSignal,
+    entered: tokio::sync::Notify,
+    release: AtomicBool,
+    left: AtomicBool,
+    records: Mutex<Vec<ExchangeRecord>>,
+    offers: Mutex<Vec<ReconciliationOffer>>,
+}
+
+impl ExchangeSink for HoldingSink {
+    fn deliver(&self, r: &ExchangeRecord, _: Option<&RetainedBytes>) -> Result<(), String> {
+        self.records.lock().unwrap().push(r.clone());
+        self.signal.raise();
+        self.entered.notify_one();
+        let until = std::time::Instant::now() + LONG / 2;
+        while !self.release.load(Ordering::SeqCst) {
+            assert!(std::time::Instant::now() < until, "never let go");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        self.left.store(true, Ordering::SeqCst);
+        Ok(())
+    }
+
+    fn offer(&self, o: &ReconciliationOffer) -> Result<(), String> {
+        self.offers.lock().unwrap().push(o.clone());
+        Ok(())
+    }
+}
+
+/// A client with `sink` over a hosted head that charges 1 unit; the handle
+/// keeps the server up.
+async fn held(sink: &Arc<HoldingSink>) -> (ServerHandle, RemoteClient) {
+    let s = scripted_head(|c| ok(c.task(), 1));
+    let (_, h) = serve(ServerConfig::default(), vec![hosted(Handle(s))]).await;
+    let c = RemoteClient::connect(
+        client_config(&h.url(), "synthetic-linear-head"),
+        sink.clone(),
+    )
+    .await
+    .unwrap();
+    (h, c)
+}
+
+/// A result determined before the signal is the attempt's result (spec 003,
+/// 3.3.4): the attempt supplies it, with the charge its record lists, once
+/// the sink has the record.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_result_ready_before_the_signal_is_supplied_as_recorded() {
+    let sink = Arc::new(HoldingSink::default());
+    let (_server, c) = held(&sink).await;
+    let holding = sink.clone();
+    // The signal is up for a while before the sink lets the record go.
+    let letting_go = std::thread::spawn(move || {
+        while !holding.signal.is_raised() {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        holding.release.store(true, Ordering::SeqCst);
+    });
+    let r = call(&c, "ready/1", &topic_projection(), 20_000, &sink.signal).await;
+    let after_the_sink = sink.left.load(Ordering::SeqCst);
+    letting_go.join().unwrap();
+    assert!(r.result.is_ok(), "{r:?}");
+    assert_eq!(
+        (r.charge, r.cancel, r.remote),
+        (O1, CancelAck::NotRequested, RemoteEnd::Finished)
+    );
+    assert!(after_the_sink, "answered before the sink");
+    let recorded = sink.records.lock().unwrap()[0].members[0].charge;
+    assert_eq!(recorded, r.charge);
+    assert!(
+        sink.offers.lock().unwrap().is_empty(),
+        "supplied, so not offered"
+    );
+}
+
+/// A caller that stops waiting while the record is on its way to the sink
+/// never receives the result; its final charge is offered (3.4.4).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_final_charge_no_caller_waits_for_is_offered() {
+    let sink = Arc::new(HoldingSink::default());
+    let (_server, c) = held(&sink).await;
+    let projection = topic_projection();
+    let early = {
+        let attempt = call(&c, "left/1", &projection, 20_000, &sink.signal);
+        tokio::pin!(attempt);
+        tokio::select! {
+            biased;
+            r = &mut attempt => Some(r),
+            _ = sink.entered.notified() => {
+                // As the runtime does: the signal is up, poll once more, and
+                // stop waiting.
+                tokio::select! {
+                    biased;
+                    r = &mut attempt => Some(r),
+                    _ = std::future::ready(()) => None,
+                }
+            }
+        }
+    };
+    sink.release.store(true, Ordering::SeqCst);
+    assert!(early.is_none(), "answered before the sink: {early:?}");
+    wait_until(|| !sink.offers.lock().unwrap().is_empty()).await;
+    let offers = sink.offers.lock().unwrap().clone();
+    assert_eq!(offers.len(), 1);
+    assert_eq!(
+        (offers[0].attempt_id.as_str(), offers[0].observed_units),
+        ("left/1", 1)
+    );
 }
