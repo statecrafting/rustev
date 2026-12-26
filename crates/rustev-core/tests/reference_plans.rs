@@ -6,10 +6,12 @@ mod common;
 
 use common::*;
 use rustev_contract::Document;
-use rustev_contract::definition::Definition;
-use rustev_contract::judgment::{Derivation, NoticeKind, OutValue, Outcome, Unresolved};
+use rustev_contract::definition::{Definition, OutcomeDecl, StepBody};
+use rustev_contract::judgment::{Derivation, NoticeKind, OutValue, Outcome, Ranking, Unresolved};
 use rustev_contract::plan::{Normalization, PlanStepDetail};
+use rustev_core::builder::out;
 use rustev_core::evaluate::{Evaluation, Supplied};
+use rustev_core::ops::{self, OpArgs, Source};
 use rustev_core::{Compiled, compile, compile_bytes};
 
 fn support_plan() -> Compiled {
@@ -621,4 +623,93 @@ fn a_distribution_supplied_to_a_logits_binding_is_invalid_output_and_excluded() 
             .iter()
             .all(|x| x.reasons[0].contains("invalid_backend_output"))
     );
+}
+
+/// The `ranking` parameter of a lodging decision.
+fn ranking_of(c: &Compiled, claims: Vec<serde_json::Value>, n: usize) -> Ranking {
+    let candidates = lodging_candidates().into_iter().take(n).collect();
+    let (j, _) = run_lodging(
+        c,
+        &lodging_snapshot(true, candidates, claims),
+        lodging_answers,
+    );
+    match param(&j, "ranking") {
+        OutValue::Ranking(r) => r.clone(),
+        o => panic!("{o:?}"),
+    }
+}
+
+#[test]
+fn a_claim_class_without_a_weight_excludes_the_candidate() {
+    // Spec 002, 3.8: the claim is not silently left out of the mean.
+    let mut def = lodging();
+    let step = def.steps.iter_mut().find(|s| s.id == "ranking").unwrap();
+    let StepBody::Exact(decl) = &mut step.body else {
+        panic!()
+    };
+    let Some(Ok(OpArgs::WeightedRank(mut args))) = ops::decode(&decl.op, 1, &decl.args) else {
+        panic!()
+    };
+    let Source::PropositionMean { weights, .. } = &mut args.components[0].source else {
+        panic!()
+    };
+    weights.table.retain(|w| w.class != "inferred");
+    decl.args = OpArgs::WeightedRank(args).to_json();
+    let c = compile(&def, &descriptors(), &[]).unwrap();
+    let r = ranking_of(&c, lodging_claims(), 3);
+    assert!(r.entries.is_empty(), "{:?}", r.entries);
+    assert_eq!(r.excluded.len(), 3);
+    for x in &r.excluded {
+        assert_eq!(x.reasons, ["preference:unweighted c-pool"], "{}", x.id);
+    }
+    // Neighbour: without the unweighted claim every candidate is ranked.
+    let weighted = lodging_claims()
+        .into_iter()
+        .filter(|c| c["id"] != "c-pool")
+        .collect();
+    assert_eq!(ranking_of(&c, weighted, 3).entries.len(), 3);
+}
+
+#[test]
+fn one_candidate_and_no_claims_have_declared_component_values() {
+    // Spec 002, 3.8: zero items give 0; the position is 1 when n = 1.
+    let r = ranking_of(&lodging_plan(), vec![], 1);
+    assert_eq!(r.entries.len(), 1, "{:?}", r.excluded);
+    assert_eq!(r.entries[0].components["preference"], 0.0);
+    assert_eq!(r.entries[0].components["price"], 1.0);
+}
+
+#[test]
+fn an_adjustment_moves_one_position_and_saturates_at_the_top() {
+    // Spec 002, 3.11.4.
+    for (start, expected) in [("normal", "high"), ("high", "urgent"), ("urgent", "urgent")] {
+        let mut def = support_routing();
+        for rule in &mut def.policy.rules {
+            if let OutcomeDecl::Propose { params, .. } = &mut rule.then {
+                params
+                    .iter_mut()
+                    .find(|p| p.name == "priority")
+                    .unwrap()
+                    .value = out::lit_enum(start);
+            }
+        }
+        let c = compile(&def, &descriptors(), &[topic_calibration("1.5")]).unwrap();
+        let s = support_snapshot("free", &[], 60_000);
+        let mut ev = Evaluation::start(&c, &s, ts(NOW)).unwrap();
+        let deadline = Supplied::Output(logits(&[("false", 0.0), ("true", 3.0)]));
+        for (step, value) in [
+            ("topic", billing()),
+            ("frustration", calm()),
+            ("explicit_deadline", deadline),
+        ] {
+            ev.supply(step, &[], value).unwrap();
+        }
+        let j = ev.finish("d").unwrap().0;
+        assert_eq!(
+            param(&j, "priority"),
+            &OutValue::Enum(expected.into()),
+            "from {start}"
+        );
+        assert!(j.trace.contains(&"adjustment:urgency".to_string()));
+    }
 }

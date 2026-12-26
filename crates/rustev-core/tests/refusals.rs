@@ -660,3 +660,53 @@ fn ranking_kinds_require_v2() {
         }
     }
 }
+
+#[test]
+fn category_3_the_policy_reads_only_single_semantic_values_and_exact_parameters() {
+    // Spec 002, 3.11.4: no fan-out step in a condition.
+    let reading = |step: &str, label: &str| {
+        let mut def = lodging();
+        let mut rule = def.policy.rules[0].clone();
+        rule.id = "reads".into();
+        rule.when = Cond::TopLabel {
+            step: step.into(),
+            label: label.into(),
+        };
+        def.policy.rules.insert(0, rule);
+        let mut handler = def.policy.on_unresolved[0].clone();
+        handler.target = format!("step:{step}");
+        def.policy.on_unresolved.push(handler);
+        compile(&def, &descriptors(), &[])
+    };
+    let r = reading("supports_preference", "true").unwrap_err();
+    assert_eq!(r.category, Category::KindMismatch, "{r}");
+    assert!(r.detail.contains("fans out"), "{r}");
+    assert!(reading("trip_intent", "business").is_ok());
+    // A parameter is an exact value or a literal, never a semantic value.
+    let mut def = support_routing();
+    def.policy.rules[2].then = out::propose("route", &[("topic", out::from("step:topic"))]);
+    let r = compile(&def, &descriptors(), &cal()).unwrap_err();
+    assert_eq!(r.category, Category::KindMismatch, "{r}");
+    assert!(r.detail.contains("is semantic"), "{r}");
+}
+
+#[test]
+fn category_5_a_backend_must_take_every_option() {
+    // Spec 002, 3.9.5: `topic` has four options.
+    let with_max = |max| {
+        let mut head = linear_head();
+        head.operations[0].max_options = max;
+        compile(&support_routing(), &[head], &cal())
+    };
+    let needed = TOPICS.len() as u64;
+    assert!(with_max(needed).is_ok());
+    let r = with_max(needed - 1).unwrap_err();
+    assert_eq!(r.category, Category::NoCapableBackend, "{r}");
+    assert_eq!(
+        r.shortfalls[0].reasons,
+        [ShortfallReason::Options {
+            max: needed - 1,
+            needed
+        }]
+    );
+}

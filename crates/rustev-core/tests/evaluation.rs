@@ -5,8 +5,8 @@ mod common;
 
 use common::*;
 use rustev_contract::definition::{
-    CmpOp, Cond, Definition, Freshness, HandlerAction, Operation, ProvenanceClass as P, ReasonKind,
-    ReasonSet, RequiredKind, TypeDecl,
+    CmpOp, Cond, Definition, Freshness, HandlerAction, Operation, OutcomeDecl,
+    ProvenanceClass as P, ReasonKind, ReasonSet, RequiredKind, TypeDecl,
 };
 use rustev_contract::descriptor::{InputExcess, InputLimit};
 use rustev_contract::judgment::{Derivation, OutValue, Outcome, Unresolved};
@@ -15,7 +15,7 @@ use rustev_contract::schema;
 use rustev_core::builder::{DefinitionBuilder, e, out, ty};
 use rustev_core::compile;
 use rustev_core::evaluate::{Evaluation, StartError, Supplied, SupplyError};
-use rustev_core::ops::{Arith, OpArgs};
+use rustev_core::ops::{Arith, FieldPresence, OpArgs};
 use serde_json::json;
 
 fn support() -> rustev_core::Compiled {
@@ -562,4 +562,113 @@ fn derivation_follows_input_provenance() {
     let j = run_arith("4", "2", P::ModelDerived);
     assert_eq!(j.derivation, Derivation::MixedDerived);
     assert_eq!(j.lineage.inputs, vec!["a".to_string(), "b".to_string()]);
+}
+
+#[test]
+fn input_checks_apply_in_order_and_the_newest_entry_sets_the_age() {
+    // Spec 002, 3.7.3: conflict, future, missing, type, then freshness.
+    let c = support();
+    let outcome = |entries: &[(&str, i64)]| {
+        let mut s = support_snapshot("pro", &[], 60_000);
+        s.entries.retain(|e| e.field != "account.tier");
+        for (v, at) in entries {
+            s.entries.push(entry(
+                "account.tier",
+                json!(v),
+                P::AuthenticatedAppField,
+                *at,
+            ));
+        }
+        finish_support(&c, &s).outcome
+    };
+    let old = NOW - DAY - 1;
+    for entries in [
+        [("pro", old), ("pro", NOW - HOUR)],
+        [("pro", NOW - HOUR), ("pro", old)],
+    ] {
+        let o = outcome(&entries);
+        assert!(matches!(o, Outcome::Propose { .. }), "{o:?}");
+    }
+    let o = outcome(&[("gold", old)]);
+    assert!(
+        matches!(o, Outcome::Unresolved(Unresolved::InvalidInput { .. })),
+        "ill-typed and stale: {o:?}"
+    );
+    let o = outcome(&[("pro", NOW - HOUR), ("enterprise", NOW + 1)]);
+    assert!(
+        matches!(o, Outcome::Unresolved(Unresolved::Conflict { .. })),
+        "conflicting and future: {o:?}"
+    );
+}
+
+#[test]
+fn supply_refuses_every_reason_the_runtime_cannot_report() {
+    // Spec 002, 3.10.1: the runtime reports four reasons; the others are
+    // findings of the core.
+    let c = support();
+    let mut ev = Evaluation::start(&c, &support_snapshot("pro", &[], 60_000), ts(NOW)).unwrap();
+    let fields = || vec!["x".to_string()];
+    for u in [
+        Unresolved::MissingEvidence { fields: fields() },
+        Unresolved::StaleEvidence { fields: fields() },
+        Unresolved::InvalidInput {
+            fields: fields(),
+            detail: "d".into(),
+        },
+        Unresolved::Abstained { rule: "r".into() },
+        Unresolved::Conflict { facts: fields() },
+        Unresolved::Unsupported {
+            capability: "c".into(),
+        },
+        Unresolved::InsufficientGrade { fields: fields() },
+        Unresolved::ScreenUnavailable { fields: fields() },
+    ] {
+        let kind = u.kind();
+        assert_eq!(
+            ev.supply("topic", &[], Supplied::Failed(u)),
+            Err(SupplyError::NotARuntimeReason(kind))
+        );
+    }
+    // A refused reason does not use up the request.
+    ev.supply("topic", &[], billing()).unwrap();
+}
+
+#[test]
+fn a_rule_whose_outcome_reads_an_as_unmet_value_does_not_match() {
+    // Spec 002, 3.11.1: the rule is passed over, not unresolved.
+    let action = |outcome: OutcomeDecl, handled: &str, age: i64| {
+        let def = DefinitionBuilder::new("unmet", "0.1.0", "tests")
+            .input(
+                "x",
+                TypeDecl::Integer,
+                &[P::UserSupplied],
+                Freshness::MaxAgeMs(10),
+            )
+            .exact(
+                "absent",
+                OpArgs::FieldPresence(FieldPresence {
+                    inputs: vec!["input:x".into()],
+                }),
+            )
+            .on_unresolved(handled, ReasonSet::Any, HandlerAction::AsUnmet)
+            .rule("reads", Cond::Always, outcome)
+            .rule("last", Cond::Always, out::propose("last", &[]))
+            .limits(limits(0))
+            .build()
+            .unwrap();
+        let c = compile(&def, &[], &[]).unwrap_or_else(|r| panic!("{r}"));
+        let s = snapshot(vec![entry("x", json!(1), P::UserSupplied, NOW - age)]);
+        let ev = Evaluation::start(&c, &s, ts(NOW)).unwrap();
+        match ev.finish("d").unwrap().0.outcome {
+            Outcome::Propose { action, .. } => action,
+            o => panic!("{o:?}"),
+        }
+    };
+    let reads = || out::propose("reads", &[("x", out::from("input:x"))]);
+    assert_eq!(action(reads(), "input:x", 10), "reads");
+    assert_eq!(action(reads(), "input:x", 11), "last");
+    let missing = OutcomeDecl::MissingEvidenceFrom {
+        step: "absent".into(),
+    };
+    assert_eq!(action(missing, "step:absent", 11), "last");
 }

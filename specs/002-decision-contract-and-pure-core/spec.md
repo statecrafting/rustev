@@ -546,6 +546,18 @@ embedded the support-routing definition and two contract step fixtures
 from outside the crate; it too embeds copies in `src/testdata/`, checked by
 the same test.
 
+**2026-12-26, test only (no claim of this spec changes).** Rules no test
+held are now tested: an item excluded because its rule or key cannot be
+evaluated, a claim class without a weight, the component values for one
+candidate and for no claims, and a missing or conflicting fx rate (3.8); a
+step's merged reason fields, the order of the input checks, the reasons a
+supplier may report, and an instance whose bound item is missing; a rule
+whose outcome reads an `as_unmet` value, what the policy may read, and an
+adjustment that saturates (3.11); a backend that lacks an option, and which
+of two capable backends is bound; and the value kinds: masses kept as
+supplied, scores compared only within their scope, and no conversion between
+any two kinds.
+
 ## Decision history
 
 - 2026-09-23: approved by the owner with bounded corrections (A-02 in

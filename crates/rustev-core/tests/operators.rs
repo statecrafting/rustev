@@ -6,15 +6,15 @@ mod common;
 use common::*;
 use rustev_contract::decimal::Decimal;
 use rustev_contract::definition::{
-    CmpOp, Cond, Freshness, HandlerAction, Literal, ProvenanceClass as P, ReasonSet, TypeDecl,
+    CmpOp, Cond, Expr, Freshness, HandlerAction, Literal, ProvenanceClass as P, ReasonSet, TypeDecl,
 };
-use rustev_contract::judgment::{OutValue, Outcome, Unresolved};
+use rustev_contract::judgment::{Excluded, Filtered, OutValue, Outcome, Shortlist, Unresolved};
 use rustev_core::builder::{DefinitionBuilder, e, out, ty};
 use rustev_core::compile;
 use rustev_core::evaluate::Evaluation;
 use rustev_core::ops::{
-    Component, CountWhere, Direction, Extremum, FieldPresence, FilterWithReasons, MemberOf,
-    NamedRule, OpArgs, Source, TimestampDiff, TopK, WeightedRank, Which, WindowFilter,
+    Arith, Component, CountWhere, Direction, Extremum, FieldPresence, FilterWithReasons, FxConvert,
+    MemberOf, NamedRule, OpArgs, Source, TimestampDiff, TopK, WeightedRank, Which, WindowFilter,
 };
 use serde_json::{Value as Json, json};
 
@@ -494,5 +494,153 @@ fn weighted_rank_ties_break_by_candidate_id() {
     assert_eq!(
         r.entries.iter().map(|x| x.position).collect::<Vec<_>>(),
         vec![1, 2]
+    );
+}
+
+fn binary(op: fn(Box<Expr>, Box<Expr>) -> Expr, left: &str, right: &str) -> Expr {
+    op(Box::new(e::r(left)), Box::new(e::r(right)))
+}
+
+/// `item:n * item:n`, which overflows for `i64::MAX`.
+fn square() -> Expr {
+    binary(|left, right| Expr::Mul { left, right }, "item:n", "item:n")
+}
+
+#[test]
+fn an_unevaluable_rule_or_key_excludes_the_item_with_its_reason() {
+    // Spec 002, 3.8: `unevaluable:<rule>`, never eligible and never dropped.
+    let filter = |rules| {
+        OpArgs::FilterWithReasons(FilterWithReasons {
+            list: "input:items".into(),
+            id_field: "id".into(),
+            rules,
+        })
+    };
+    let big = NamedRule {
+        name: "big".into(),
+        predicate: e::cmp(square(), CmpOp::Gt, e::int(0)),
+    };
+    let o = run(
+        vec![
+            ("kept", filter(vec![big])),
+            ("all", filter(vec![])),
+            (
+                "top",
+                OpArgs::TopK(TopK {
+                    list: "input:items".into(),
+                    id_field: "id".into(),
+                    among: "step:all".into(),
+                    key: square(),
+                    direction: Direction::Ascending,
+                    k: 5,
+                }),
+            ),
+        ],
+        json!([item("a", i64::MAX, NOW), item("b", 2, NOW)]),
+        vec![],
+    );
+    let excluded = |reason: &str| {
+        vec![Excluded {
+            id: "a".into(),
+            reasons: vec![reason.into()],
+        }]
+    };
+    assert_eq!(
+        params(&o)["kept"],
+        OutValue::Filtered(Filtered {
+            eligible: vec!["b".into()],
+            excluded: excluded("unevaluable:big"),
+            counts: [("unevaluable:big".to_string(), 1)].into(),
+        })
+    );
+    assert_eq!(
+        params(&o)["top"],
+        OutValue::Shortlist(Shortlist {
+            ids: vec!["b".into()],
+            truncated: 0,
+            excluded: excluded("unevaluable:key"),
+        })
+    );
+}
+
+#[test]
+fn a_step_takes_the_first_reason_and_merges_the_fields_of_that_reason() {
+    // Spec 002, 3.10.4, in argument order. An entry 11 ms old is stale.
+    let sum = |left: &str, right: &str, y: Json, y_at: i64| {
+        let input = |name, v, at| (name, TypeDecl::Integer, Freshness::MaxAgeMs(10), v, at);
+        run(
+            vec![(
+                "sum",
+                OpArgs::Arith(Arith {
+                    expr: binary(|left, right| Expr::Add { left, right }, left, right),
+                }),
+            )],
+            json!([]),
+            vec![input("x", json!(1), NOW - 11), input("y", y, y_at)],
+        )
+    };
+    let stale = |fields: &[&str]| {
+        Outcome::Unresolved(Unresolved::StaleEvidence {
+            fields: strings(fields),
+        })
+    };
+    assert_eq!(
+        sum("input:x", "input:y", json!(1), NOW - 11),
+        stale(&["x", "y"])
+    );
+    assert_eq!(sum("input:x", "input:y", json!("no"), NOW), stale(&["x"]));
+    let swapped = sum("input:y", "input:x", json!("no"), NOW);
+    assert!(
+        matches!(&swapped, Outcome::Unresolved(Unresolved::InvalidInput { fields, .. }) if fields == &["y"]),
+        "{swapped:?}"
+    );
+}
+
+#[test]
+fn fx_convert_reports_a_missing_rate_and_a_rate_conflict() {
+    // Spec 002, 3.8: the step's reason names the table and the currency.
+    let convert = |rates: Json| {
+        run(
+            vec![(
+                "eur",
+                OpArgs::FxConvert(FxConvert {
+                    amount: e::dec("10"),
+                    from: e::text("USD"),
+                    to: e::text("EUR"),
+                    rates: "input:fx".into(),
+                    scale: 2,
+                }),
+            )],
+            json!([]),
+            vec![(
+                "fx",
+                ty::list(
+                    ty::record(&[("currency", ty::text(3)), ("rate", TypeDecl::Decimal)]),
+                    4,
+                ),
+                Freshness::NotRequired,
+                rates,
+                NOW,
+            )],
+        )
+    };
+    let usd = json!({"currency": "USD", "rate": "1"});
+    let eur = |rate: &str| json!({"currency": "EUR", "rate": rate});
+    let o = convert(json!([usd, eur("0.8")]));
+    assert_eq!(
+        params(&o)["eur"],
+        OutValue::Decimal(Decimal::parse("8").unwrap())
+    );
+    assert_eq!(
+        convert(json!([usd])),
+        Outcome::Unresolved(Unresolved::MissingEvidence {
+            fields: vec!["fx.EUR".into()]
+        })
+    );
+    assert_eq!(
+        convert(json!([usd, eur("0.8"), eur("0.9")])),
+        Outcome::Unresolved(Unresolved::Conflict {
+            facts: vec!["fx.EUR".into()]
+        })
     );
 }
