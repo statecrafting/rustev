@@ -445,6 +445,41 @@ async fn a_bounded_projection_maps_values_conflicts_and_refusals() {
         .unwrap_err();
     assert_eq!(late, ReadError::Deadline.to_string());
 
+    // Bounded at the read's time: the claims were recorded at `at(3)`, so a
+    // read as of one second earlier knows none of them.
+    let earlier = ctx
+        .read(&fields(&["note"]), b"traveler", at(2))
+        .await
+        .unwrap();
+    assert_eq!(
+        earlier.fields["note"],
+        FieldOutcome::Missing(Missing::Absent)
+    );
+    assert!(earlier.snapshot.entries.is_empty());
+    // No usable host time, and a time past the year 9999, refuse the read.
+    for time in [None, Some(UnixSeconds::new(253_402_300_800))] {
+        let clockless = AicortexContext::new(
+            h.clone(),
+            ContextConfig {
+                bindings: vec![binding(
+                    "note",
+                    "account-1",
+                    "account.note",
+                    BoundKind::Text,
+                )],
+                page_rows: 500,
+            },
+            Arc::new(Principals),
+            Arc::new(move || time),
+        )
+        .unwrap();
+        let refused = clockless
+            .fetch(&fields(&["note"]), &call(b"traveler", 5_000))
+            .await
+            .unwrap_err();
+        assert_eq!(refused, ReadError::Clock.to_string(), "{time:?}");
+    }
+
     // A history that fills the page bound is refused whole.
     let small = context(&h, 2);
     assert_eq!(

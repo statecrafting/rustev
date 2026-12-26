@@ -691,4 +691,95 @@ mod tests {
         assert!(s.accepts(RUN) && s.accepts(RUN_V3));
         assert!(!s.accepts("rustev.run/2"));
     }
+
+    #[test]
+    fn a_receipt_names_the_durability_of_the_hosts_store_configuration() {
+        // 3.6.2, binding record item 6: a cluster syncs the log before it
+        // acknowledges, a single voter does not. Rahi reads no listed node
+        // as this node alone.
+        let store = |listed: u64| StoreConfig {
+            node_id: 1,
+            nodes: (1..=listed)
+                .map(|id| rahi_store::Peer {
+                    id,
+                    raft_addr: format!("127.0.0.1:{}", 7_000 + id),
+                    api_addr: format!("127.0.0.1:{}", 8_000 + id),
+                })
+                .collect(),
+            data_dir: "unused".into(),
+            raft_addr: "127.0.0.1:7001".parse().unwrap(),
+            api_addr: "127.0.0.1:8001".parse().unwrap(),
+            secrets: rahi_store::StoreSecrets {
+                secret_raft: "unused".into(),
+                secret_api: "unused".into(),
+                enc_keys: rahi_store::EncKeys {
+                    active: "unused".into(),
+                    keys: Vec::new(),
+                },
+            },
+            backup_keep_days: 1,
+            s3: None,
+        };
+        for (listed, name) in [
+            (0, "raft-log-async"),
+            (1, "raft-log-async"),
+            (2, "raft-log-synced"),
+            (3, "raft-log-synced"),
+        ] {
+            let mut c = config();
+            c.durability = Durability::of(&store(listed));
+            let port = Scripted::new(vec![Ok(Seen::First)], Some(Ok(())));
+            let s = RahiEvidenceSink::new(port, c).unwrap();
+            assert_eq!(
+                block(s.deliver(&record())).unwrap(),
+                format!("rahi:{name}:{}:{}", external_id(), digest()),
+                "{listed} listed nodes"
+            );
+        }
+    }
+
+    #[test]
+    fn every_other_transaction_error_is_acceptance_unknown() {
+        // 3.3.4, binding record item 5: only a refused batch is known to
+        // have been rolled back.
+        for e in [
+            Error::Upstream("e".into()),
+            Error::Io("e".into()),
+            Error::Stale("e".into()),
+            Error::Integrity("e".into()),
+            Error::Config("e".into()),
+            Error::Unauthorized("e".into()),
+            Error::Denied("e".into()),
+            Error::NotFound("e".into()),
+        ] {
+            let name = format!("{e:?}");
+            let s = sink(Scripted::new(vec![Ok(Seen::First)], Some(Err(e))));
+            let d = block(s.deliver_typed(&record()));
+            assert!(matches!(d, Delivery::AcceptanceUnknown(_)), "{name}: {d:?}");
+            assert!(!d.nothing_accepted(), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_stored_row_names_the_tenant_decision_schema_digest_and_time() {
+        for schema in [RUN, RUN_V3] {
+            let mut r = record();
+            r.schema = schema.into();
+            let s = sink(Scripted::new(vec![Ok(Seen::First)], Some(Ok(()))));
+            let d = block(s.deliver_typed(&r));
+            assert!(matches!(d, Delivery::Accepted(_)), "{schema}: {d:?}");
+            let committed = s.port.committed.lock().unwrap();
+            let row = &committed[0].last().unwrap().params;
+            assert_eq!(
+                row[1..5],
+                [
+                    Value::from("tenant-a"),
+                    Value::from(r.decision_id.as_str()),
+                    Value::from(schema),
+                    Value::from(r.record_digest().unwrap().to_string()),
+                ]
+            );
+            assert_eq!(row[6], Value::Integer(1_800_000_000));
+        }
+    }
 }

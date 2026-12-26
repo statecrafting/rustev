@@ -216,6 +216,19 @@ mod tests {
     }
 
     #[test]
+    fn the_decision_and_the_observation_key_do_not_run_together() {
+        let now = UnixSeconds::new(1_800_000_100);
+        let mut a = proposal("bc");
+        a.decision_id = "a".into();
+        let mut b = proposal("c");
+        b.decision_id = "ab".into();
+        let a = stage_observation(&mut TxnBuilder::new(), &a, now).unwrap();
+        let b = stage_observation(&mut TxnBuilder::new(), &b, now).unwrap();
+        assert_ne!(a.proposal_id, b.proposal_id);
+        assert_ne!(a.claim_id, b.claim_id);
+    }
+
+    #[test]
     fn refusals_stage_nothing() {
         let now = UnixSeconds::new(1_800_000_100);
         let mut txn = TxnBuilder::new();

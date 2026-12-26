@@ -228,3 +228,19 @@ async fn a_store_without_the_rustev_set_refuses_and_accepts_nothing() {
     store.shutdown().await.unwrap();
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_rustev_set_is_refused_by_a_store_without_rahis_receipts() {
+    // Binding record item 2: the set requires `rahi.receipts`, so a host
+    // that lists it alone is refused when it migrates, not at the first
+    // delivery.
+    let (store, dir) = open_with(&[coordination_set()]).await;
+    let refused = store
+        .handle()
+        .migrate_sets(&[], &[coordination_set(), migration_set().unwrap()])
+        .await
+        .expect_err("the requirement is not met");
+    assert!(refused.to_string().contains("rahi.receipts"), "{refused}");
+    store.shutdown().await.unwrap();
+    let _ = std::fs::remove_dir_all(dir);
+}
