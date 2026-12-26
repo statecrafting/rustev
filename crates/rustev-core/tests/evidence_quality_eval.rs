@@ -295,20 +295,30 @@ fn merge_grade_rules() {
     v["steps"][1]["body"]["exact"]["args"]["rules"][1] = json!({"field": "price",
         "rule": {"overlay_else_base_if_grade_at_least": {"grade": "cached"}}});
     let (_, ev) = run(&v, all_entries());
-    let taken = step(&ev, "merged")
-        .merge
-        .as_ref()
-        .unwrap()
-        .iter()
-        .find(|r| r.item == "h3" && r.field == "price")
-        .unwrap()
-        .result
-        .clone();
+    let taken = |item: &str| {
+        step(&ev, "merged")
+            .merge
+            .as_ref()
+            .unwrap()
+            .iter()
+            .find(|r| r.item == item && r.field == "price")
+            .unwrap()
+            .result
+            .clone()
+    };
     assert_eq!(
-        taken,
+        taken("h3"),
         MergedField::Taken {
             side: MergeSide::Base,
             grade: ValueGrade::Cached
+        }
+    );
+    // A present overlay is taken even though the base also qualifies.
+    assert_eq!(
+        taken("h1"),
+        MergedField::Taken {
+            side: MergeSide::Overlay,
+            grade: ValueGrade::Authoritative
         }
     );
     // A base record that fails its presence predicate yields
@@ -724,6 +734,16 @@ fn propagation_through_every_exact_operator() {
             ),
         }
     }
+    // Every hard gate over the hint is refused, none resolves (3.9.2).
+    for id in ["count", "recent", "any", "three", "cheap"] {
+        assert!(
+            matches!(
+                unresolved(step(&ev, id)),
+                Unresolved::InsufficientGrade { .. }
+            ),
+            "{id}"
+        );
+    }
     // The operators that gate nothing resolve, at `hint`.
     for id in ["joined", "merged", "latest", "age", "count_dec", "in_eur"] {
         assert_eq!(
@@ -908,9 +928,12 @@ fn semantic_steps_are_at_most_estimated() {
         v["limits"]["max_projection_bytes"] = json!(100_000);
         v
     };
-    let eval = |v: &Value| {
+    let eval_with = |v: &Value, claim: Option<&str>| {
         let c = compiled(v);
         let mut es = all_entries();
+        if let Some(g) = claim {
+            es[3] = claimed(subareas(), g);
+        }
         es.push(entry("note", json!("hello"), "user-supplied", 0, "form"));
         let s = snapshot(schema::SNAPSHOT_V2, es);
         let mut e = Evaluation::start(&c, &s, Timestamp::from_ms(NOW).unwrap()).unwrap();
@@ -920,17 +943,49 @@ fn semantic_steps_are_at_most_estimated() {
             Supplied::Output(RawOutput::Label("calm".into())),
         )
         .unwrap();
-        e.finish("d").unwrap().1
+        e.finish("d").unwrap()
     };
+    let eval = |v: &Value| eval_with(v, None).1;
     let ev = eval(&with(&["input:note"]));
     assert_eq!(
         step(&ev, "tone").meta.as_ref().unwrap().grade,
         ValueGrade::Ungraded
     );
-    let ev = eval(&with(&["input:note", "input:centre_subareas"]));
+    let mut v = with(&["input:note", "input:centre_subareas"]);
+    let ev = eval(&v);
     assert_eq!(
         step(&ev, "tone").meta.as_ref().unwrap().grade,
         ValueGrade::Estimated
+    );
+    // Over a hint it stays a hint, and an atomic policy condition reading it
+    // is a hard gate (3.9.2).
+    v["policy"]["rules"].as_array_mut().unwrap().insert(
+        0,
+        json!({"id": "calm", "when": {"top_label": {"step": "tone", "label": "calm"}},
+            "then": {"escalate": {"reason": "calm"}}}),
+    );
+    v["policy"]["on_unresolved"] =
+        json!([{"target": "step:tone", "reasons": "any", "action": "propagate"}]);
+    let outcome = |claim| {
+        let (j, ev) = eval_with(&v, claim);
+        (
+            serde_json::to_value(j.outcome).unwrap(),
+            step(&ev, "tone").meta.as_ref().unwrap().grade,
+        )
+    };
+    assert_eq!(
+        outcome(None),
+        (
+            json!({"escalate": {"reason": "calm"}}),
+            ValueGrade::Estimated
+        )
+    );
+    assert_eq!(
+        outcome(Some("hint")),
+        (
+            json!({"unresolved": {"insufficient_grade": {"fields": ["step:tone"]}}}),
+            ValueGrade::Hint
+        )
     );
 }
 
@@ -1079,4 +1134,299 @@ fn snapshot_versions_follow_the_plan() {
         input(&ev, "quotes").entries.as_ref().unwrap()[0].claim,
         None
     );
+}
+
+/// A supplier's claim lowers a grade and never raises one: the ceiling
+/// stands on every node, and evidence records claim and effective grade
+/// (spec 032, 3.3.5).
+#[test]
+fn a_claim_above_the_ceiling_raises_nothing() {
+    let mut es = all_entries();
+    es[0] = claimed(hotels(), "authoritative");
+    es[2] = claimed(district("old-town"), "authoritative");
+    let (_, ev) = run(&base(), es);
+    let hotels = input(&ev, "hotels");
+    let meta = hotels.meta.as_ref().unwrap();
+    assert_eq!(meta.grade, ValueGrade::Cached);
+    let items = meta.items.as_ref().unwrap();
+    assert!(items.iter().all(|i| i.grade == ValueGrade::Cached));
+    let e = &hotels.entries.as_ref().unwrap()[0];
+    assert_eq!(e.claim, Some(Grade::Authoritative));
+    assert_eq!(e.effective, ValueGrade::Cached);
+    let district = input(&ev, "district").meta.as_ref().unwrap();
+    let fields = district.fields.as_ref().unwrap();
+    assert_eq!(fields["kind"].grade, ValueGrade::Hint, "known unreliable");
+    assert_eq!(fields["name"].grade, ValueGrade::Authoritative);
+    assert_eq!(
+        district.grade,
+        ValueGrade::Hint,
+        "a whole is its weakest part"
+    );
+}
+
+/// A policy condition is a hard gate at evaluation too: a value claimed
+/// below its ceiling is unresolved for the policy (spec 032, 3.9.2).
+#[test]
+fn a_policy_condition_is_judged_on_the_grade_at_evaluation() {
+    let mut v = base();
+    v["policy"]["rules"].as_array_mut().unwrap().insert(
+        0,
+        json!({"id": "some", "when": {"exact": {"cmp": {"left": {"len": {"ref": "input:hotels"}},
+            "op": "gt", "right": {"lit": {"integer": 0}}}}},
+            "then": {"escalate": {"reason": "some"}}}),
+    );
+    v["policy"]["on_unresolved"] =
+        json!([{"target": "input:hotels", "reasons": "any", "action": "propagate"}]);
+    for (grade, want) in [
+        ("cached", json!({"escalate": {"reason": "some"}})),
+        ("estimated", json!({"escalate": {"reason": "some"}})),
+        (
+            "hint",
+            json!({"unresolved": {"insufficient_grade": {"fields": ["input:hotels"]}}}),
+        ),
+    ] {
+        let mut es = all_entries();
+        es[0] = claimed(hotels(), grade);
+        let (j, _) = run(&v, es);
+        assert_eq!(serde_json::to_value(j.outcome).unwrap(), want, "{grade}");
+    }
+}
+
+/// An ungraded value never meets `upgrade_to`, so a check reading one is
+/// `no_evidence` (spec 032, 3.2.3 and 3.7.3).
+#[test]
+fn a_check_reading_an_ungraded_set_is_no_evidence() {
+    let mut v = base();
+    v["inputs"][3].as_object_mut().unwrap().remove("evidence");
+    push_step(&mut v, corroborate("estimated", "conflict"));
+    push_step(&mut v, is_centre());
+    let (_, ev) = run(&v, all_entries());
+    let rec = step(&ev, "district_ok").corroboration.as_ref().unwrap();
+    assert_eq!(
+        rec.checks[0].reason,
+        rustev_contract::evidence::CheckReason::BelowGrade {
+            read: "input:centre_subareas".into()
+        }
+    );
+    assert_eq!(rec.outcome, CorroborationOutcome::Uncorroborated);
+    assert_eq!(rec.grade_after, ValueGrade::Hint);
+    assert_eq!(
+        unresolved(step(&ev, "is_centre")),
+        &Unresolved::insufficient(["step:district_ok/kind".to_string()])
+    );
+}
+
+/// `all` needs every check, `any` one of them, and one contradiction wins
+/// over support; `on_false` decides what a false check is (3.7.3, 3.7.4).
+#[test]
+fn corroboration_modes_and_false_checks() {
+    use CorroborationOutcome::{Contradicted, Corroborated, Uncorroborated};
+    // The district's name is in the set; "elsewhere" is not.
+    let holds = json!({"ref": "input:district/name"});
+    let fails = json!({"lit": {"text": "elsewhere"}});
+    let check = |value: &Value, on_false: &str| {
+        json!({"predicate": {"member_ref": {"value": value, "set": "input:centre_subareas"}},
+            "on_false": on_false})
+    };
+    let yes = check(&holds, "contradicts");
+    let no = check(&fails, "no_evidence");
+    let against = check(&fails, "contradicts");
+    for (mode, by, want) in [
+        ("all", vec![&yes, &yes], Corroborated),
+        ("all", vec![&yes, &no], Uncorroborated),
+        ("any", vec![&no, &yes], Corroborated),
+        ("any", vec![&no, &no], Uncorroborated),
+        ("all", vec![&yes, &against], Contradicted),
+        ("any", vec![&yes, &against], Contradicted),
+    ] {
+        let mut v = base();
+        let mut c = corroborate("authoritative", "treat_as_hint");
+        c["body"]["corroborate"]["mode"] = json!(mode);
+        c["body"]["corroborate"]["by"] = json!(by);
+        push_step(&mut v, c);
+        let (_, ev) = run(&v, all_entries());
+        let rec = step(&ev, "district_ok").corroboration.as_ref().unwrap();
+        assert_eq!(rec.outcome, want, "{mode} {by:?}");
+        let after = if want == Corroborated {
+            ValueGrade::Authoritative
+        } else {
+            ValueGrade::Hint
+        };
+        assert_eq!(rec.grade_after, after, "{mode} {by:?}");
+    }
+}
+
+/// Corroborating a model-derived claim raises its grade and leaves its
+/// derivation class, provenance and sources (spec 032, 2.1 and 3.7.5).
+#[test]
+fn a_corroborated_model_claim_stays_model_derived() {
+    let mut v = base();
+    v["inputs"][2]["provenance"] = json!(["model-derived"]);
+    push_step(&mut v, corroborate("authoritative", "conflict"));
+    let mut srcs = sources();
+    srcs[2].facts.as_mut().unwrap()[0].provenance =
+        rustev_contract::definition::ProvenanceClass::ModelDerived;
+    let c = compile_with_sources(&def(&v), &[], &[], &srcs, None).unwrap();
+    let mut es = all_entries();
+    es[2]["provenance"] = json!("model-derived");
+    let (_, ev) = finish(&c, &snapshot(schema::SNAPSHOT_V2, es));
+    let s = step(&ev, "district_ok");
+    assert!(matches!(
+        s.status,
+        rustev_contract::evidence::StepStatus::Resolved {
+            derivation: rustev_contract::judgment::Derivation::ModelDerived,
+            ..
+        }
+    ));
+    let meta = s.meta.as_ref().unwrap();
+    assert_eq!(meta.grade, ValueGrade::Authoritative);
+    assert_eq!(
+        meta.provenance,
+        [rustev_contract::definition::ProvenanceClass::ModelDerived]
+    );
+    assert_eq!(meta.sources, ["geocoder"]);
+}
+
+/// Each disagreement rule over two sources, and over one source that
+/// contradicts itself: which entry is used, at its own source's grade, what
+/// evidence records, and freshness judged on the used entry (spec 032, 3.8).
+#[test]
+fn disagreements_are_resolved_and_recorded_by_rule() {
+    let mut srcs = sources();
+    let atlas = json!({"schema": "rustev.source/1", "name": "atlas", "version": "1.0.0",
+        "facts": [{"name": "centre_subareas", "provenance": "third-party", "grades": [
+            {"path": "", "max_grade": "cached", "reliability": "reliable"}]}]});
+    srcs.push(
+        rustev_contract::source::SourceDescriptor::parse(atlas.to_string().as_bytes()).unwrap(),
+    );
+    // The geocoder's entry is 1 000 ms old; `extra` is the second one.
+    let eval = |rule: &Value, freshness: Value, extra: Value| {
+        let mut v = base();
+        v["inputs"][3]["evidence"]["graded"]["sources"] = json!(["atlas", "geocoder"]);
+        v["inputs"][3]["on_disagreement"] = rule.clone();
+        v["inputs"][3]["freshness"] = freshness;
+        let c = compile_with_sources(&def(&v), &[], &[], &srcs, None).unwrap();
+        let mut es = all_entries();
+        es.push(extra);
+        let (_, ev) = finish(&c, &snapshot(schema::SNAPSHOT_V2, es));
+        input(&ev, "centre_subareas").clone()
+    };
+    let second = |source: &str, age: i64| {
+        entry(
+            "centre_subareas",
+            json!(["harbour"]),
+            "third-party",
+            age,
+            source,
+        )
+    };
+    let reason = |i: &InputEvidence| match &i.status {
+        rustev_contract::evidence::InputStatus::Unresolved(u) => Some(u.kind().name()),
+        _ => None,
+    };
+    let listed = |rule: &str, first: &str, last: &str| json!({rule: {"sources": [first, last]}});
+    let prefer_atlas = listed("prefer", "atlas", "geocoder");
+    let any_age = || json!("not_required");
+    // (rule, recorded rule, unresolved reason, used entry and its grade)
+    for (rule, name, unresolved, used) in [
+        (
+            prefer_atlas.clone(),
+            ResolutionRule::Prefer,
+            None,
+            Some((1, ValueGrade::Cached)),
+        ),
+        (
+            listed("prefer", "geocoder", "atlas"),
+            ResolutionRule::Prefer,
+            None,
+            Some((0, ValueGrade::Authoritative)),
+        ),
+        (
+            listed("treat_as_hint", "geocoder", "atlas"),
+            ResolutionRule::TreatAsHint,
+            None,
+            Some((0, ValueGrade::Hint)),
+        ),
+        (
+            json!("require_agreement"),
+            ResolutionRule::RequireAgreement,
+            Some("conflict"),
+            None,
+        ),
+        (
+            json!("abstain"),
+            ResolutionRule::Abstain,
+            Some("abstained"),
+            None,
+        ),
+    ] {
+        let i = eval(&rule, any_age(), second("atlas", 2_000));
+        assert_eq!(reason(&i), unresolved, "{rule}");
+        let r = i.resolution.as_ref().unwrap();
+        assert_eq!(r.rule, name, "{rule}");
+        let want = used.map_or(UsedEntry::None, |(n, _)| UsedEntry::Entry(n));
+        assert_eq!(r.used, want, "{rule}");
+        let entries = i.entries.as_ref().unwrap();
+        for (n, e) in entries.iter().enumerate() {
+            let want = if used.is_some_and(|(u, _)| u == n as u64) {
+                Disposition::Used
+            } else {
+                Disposition::Outvoted
+            };
+            assert_eq!(e.disposition, want, "{rule} entry {n}");
+        }
+        assert_eq!(entries[0].ceiling, ValueGrade::Authoritative);
+        assert_eq!(entries[1].ceiling, ValueGrade::Cached);
+        assert_eq!(i.meta.as_ref().map(|m| m.grade), used.map(|(_, g)| g));
+        // One source that contradicts itself is a conflict under any rule.
+        let i = eval(&rule, any_age(), second("geocoder", 2_000));
+        assert_eq!(reason(&i), Some("conflict"), "{rule} within one source");
+        assert_eq!(i.resolution.as_ref().unwrap().used, UsedEntry::None);
+    }
+    // The preferred entry is stale, whatever the age of the outvoted one.
+    let limit = || json!({"max_age_ms": 1_500});
+    let i = eval(&prefer_atlas, limit(), second("atlas", 1_501));
+    assert_eq!(reason(&i), Some("stale_evidence"));
+    let i = eval(&prefer_atlas, limit(), second("atlas", 1_500));
+    assert_eq!(reason(&i), None);
+}
+
+/// `top_k@1` excludes an eligible item whose key is `null`, naming the path
+/// it could not read (spec 032, 3.4.4).
+#[test]
+fn top_k_excludes_an_item_whose_key_is_null() {
+    let mut v = base();
+    v["inputs"].as_array_mut().unwrap().push(
+        json!({"name": "rooms", "type": {"list": {"max_items": 8, "item": {"record": {"fields": [
+            {"name": "id", "type": {"text": {"max_bytes": 8}}},
+            {"name": "rate", "type": {"nullable": {"type": "decimal"}}}]}}}},
+            "provenance": ["user-supplied"], "freshness": "not_required"}),
+    );
+    for s in [
+        json!({"id": "open", "body": {"exact": {"op": "filter_with_reasons", "version": 1,
+            "args": {"list": "input:rooms", "id_field": "id", "rules": []}}}}),
+        json!({"id": "best", "body": {"exact": {"op": "top_k", "version": 1,
+            "args": {"list": "input:rooms", "id_field": "id", "among": "step:open",
+                "key": {"ref": "item:rate"}, "direction": "ascending", "k": 2}}}}),
+    ] {
+        push_step(&mut v, s);
+    }
+    let mut es = all_entries();
+    es.push(entry(
+        "rooms",
+        json!([{"id": "r1", "rate": "100"}, {"id": "r2", "rate": null}]),
+        "user-supplied",
+        0,
+        "form",
+    ));
+    let c = compiled(&v);
+    let s = snapshot(schema::SNAPSHOT_V2, es);
+    let e = Evaluation::start(&c, &s, Timestamp::from_ms(NOW).unwrap()).unwrap();
+    let Some(V::Shortlist(best)) = e.exact_value("best") else {
+        panic!("{:?}", e.exact_value("best"))
+    };
+    assert_eq!(best.ids, ["r1"]);
+    assert_eq!(best.excluded.len(), 1);
+    assert_eq!(best.excluded[0].id, "r2");
+    assert_eq!(best.excluded[0].reasons, ["missing:rate"]);
 }

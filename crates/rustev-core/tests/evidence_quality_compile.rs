@@ -3,6 +3,7 @@
 //! phase. Every refusal has a passing neighbour differing only in the
 //! refused property. SYNTHETIC definitions and sources only.
 
+mod common;
 mod eq;
 
 use eq::*;
@@ -429,4 +430,205 @@ fn evidence_records_must_fit_the_record_bound() {
     let mut v = base();
     v["inputs"][3]["type"]["list"]["max_items"] = json!(10_001);
     assert_refused(&v, Category::Budget, "limits", "evidence-bound");
+}
+
+/// Every hard gate of 3.9.2 refuses a hint (category 14), and refuses an
+/// explicit minimum of `hint` as structure (category 11); the same gate over
+/// the cached catalogue compiles.
+#[test]
+fn every_hard_gate_refuses_a_hint() {
+    let size = |min: Option<&str>| {
+        let hotels = match min {
+            None => json!({"ref": "input:hotels"}),
+            Some(m) => json!({"graded": {"ref": "input:hotels",
+                "require": {"min": m, "max_age_ms": "not_required"}}}),
+        };
+        json!({"len": hotels})
+    };
+    let positive = |min: Option<&str>| json!({"cmp": {"left": size(min), "op": "gt", "right": {"lit": {"integer": 0}}}});
+    let exact = |op: &str, args: Value| json!({"id": "gate", "body": {"exact": {"op": op, "version": 1, "args": args}}});
+    // A gate over the hotels, reading them at `min`; None is the implicit
+    // requirement.
+    type Gate<'a> = &'a dyn Fn(Option<&str>) -> Value;
+    let gates: [(&str, Gate); 5] = [
+        ("compare", &|m| {
+            exact("compare", json!({"predicate": positive(m)}))
+        }),
+        ("member_of", &|m| {
+            exact(
+                "member_of",
+                json!({"value": size(m), "set": [{"integer": 3}]}),
+            )
+        }),
+        ("count_where", &|m| {
+            exact(
+                "count_where",
+                json!({"list": "input:visits", "predicate": positive(m)}),
+            )
+        }),
+        ("window_filter", &|m| {
+            exact(
+                "window_filter",
+                json!({"list": "input:visits", "field": "at", "within_ms": 1000,
+                    "predicate": positive(m)}),
+            )
+        }),
+        ("filter_with_reasons", &|m| {
+            exact(
+                "filter_with_reasons",
+                json!({"list": "input:visits", "id_field": "id",
+                    "rules": [{"name": "some", "predicate": positive(m)}]}),
+            )
+        }),
+    ];
+    // An ungraded list, so the predicate's read of the hotels is judged.
+    let with = |hint: bool| {
+        let mut v = base();
+        v["inputs"].as_array_mut().unwrap().push(
+            json!({"name": "visits", "type": {"list": {"max_items": 4, "item": {"record": {"fields": [
+                {"name": "id", "type": {"text": {"max_bytes": 8}}},
+                {"name": "at", "type": "timestamp"}]}}}},
+                "provenance": ["user-supplied"], "freshness": "not_required"}),
+        );
+        if hint {
+            v["inputs"][0]["evidence"]["graded"]["caps"] =
+                json!([{"path": "", "max_grade": "hint"}]);
+        }
+        v
+    };
+    let policy = |mut v: Value, min: Option<&str>| {
+        v["policy"]["rules"].as_array_mut().unwrap().insert(
+            0,
+            json!({"id": "gate", "when": {"any": [{"not": {"exact": positive(min)}}]},
+                "then": {"escalate": {"reason": "none"}}}),
+        );
+        v["policy"]["on_unresolved"] =
+            json!([{"target": "input:hotels", "reasons": "any", "action": "propagate"}]);
+        v
+    };
+    for (name, gate) in gates {
+        let step = |hint: bool, min| {
+            let mut v = with(hint);
+            push_step(&mut v, gate(min));
+            v
+        };
+        for min in [None, Some("estimated")] {
+            assert!(try_compile(&step(false, min)).is_ok(), "{name} {min:?}");
+            let (c, s, _) = refused(&step(true, min));
+            assert_eq!(
+                (c, s.as_str()),
+                (Category::UncorroboratedHint, "step:gate"),
+                "{name} {min:?}"
+            );
+        }
+        for hint in [false, true] {
+            let (c, s, d) = refused(&step(hint, Some("hint")));
+            assert_eq!(
+                (c, s.as_str()),
+                (Category::InvalidDefinition, "step:gate"),
+                "{name}: {d}"
+            );
+        }
+    }
+    assert!(try_compile(&policy(with(false), None)).is_ok());
+    assert_refused(
+        &policy(with(true), None),
+        Category::UncorroboratedHint,
+        "policy:rule:gate",
+        "uncorroborated_hint",
+    );
+    assert_refused(
+        &policy(with(true), Some("hint")),
+        Category::InvalidDefinition,
+        "policy:rule:gate",
+        "never accepts hint",
+    );
+}
+
+/// A semantic step's static ceiling is the lower of `estimated` and its
+/// projection's (spec 032, 3.2.3).
+#[test]
+fn a_semantic_step_over_a_hint_has_a_hint_ceiling() {
+    let ceiling = |cap: &str| {
+        let mut v = base();
+        v["inputs"][3]["evidence"]["graded"]["caps"] = json!([{"path": "", "max_grade": cap}]);
+        push_step(
+            &mut v,
+            json!({"id": "tone", "body": {"semantic": {"operation": "classify",
+                "task": "synthetic.tone", "question": "Which tone?", "options": ["calm", "busy"],
+                "candidates": "none", "requires": "label", "project": ["input:centre_subareas"],
+                "for_each": [], "backend": {"min_determinism": "unspecified", "artifact": "any",
+                    "binding": {"backend": "synthetic-label-only"}},
+                "calibration": "none", "fallback": "none"}}}),
+        );
+        v["limits"]["max_semantic_requests"] = json!(1);
+        v["limits"]["max_projection_bytes"] = json!(100_000);
+        let c =
+            compile_with_sources(&def(&v), &common::descriptors(), &[], &sources(), None).unwrap();
+        let table = c.plan.grades.unwrap();
+        table
+            .iter()
+            .find(|g| g.subject == "step:tone")
+            .unwrap()
+            .ceiling
+    };
+    assert_eq!(ceiling("authoritative"), ValueGrade::Estimated);
+    assert_eq!(ceiling("hint"), ValueGrade::Hint);
+}
+
+/// A bound fact declares the whole value once, no path twice and only paths
+/// of the input's type (spec 032, 3.3.1 and 3.3.4).
+#[test]
+fn a_fact_declares_the_whole_value_once_and_known_paths() {
+    let with = |paths: &[&str]| {
+        let mut srcs = sources();
+        let grades = &mut srcs[0].facts.as_mut().unwrap()[0].grades;
+        let one = grades[0].clone();
+        *grades = paths
+            .iter()
+            .map(|p| rustev_contract::source::FactGrade {
+                path: p.to_string(),
+                ..one.clone()
+            })
+            .collect();
+        compile_with_sources(&def(&base()), &[], &[], &srcs, None)
+    };
+    assert!(with(&["", "*/price"]).is_ok());
+    for (paths, detail) in [
+        (&["*/price"][..], "whole value"),
+        (&[], "whole value"),
+        (&["", ""], "twice"),
+        (&["", "*/price", "*/price"], "twice"),
+        (&["", "*/rating"], "does not exist"),
+        (&["", "price"], "does not exist"),
+    ] {
+        let r = with(paths).expect_err("refused");
+        assert_eq!(
+            (r.category, r.subject.as_str()),
+            (Category::SourceBinding, "input:hotels"),
+            "{paths:?}"
+        );
+        assert!(r.detail.contains(detail), "{paths:?}: {}", r.detail);
+    }
+}
+
+/// No single collection is over the bound, but the metadata of all of them
+/// is (spec 032, 3.10.4).
+#[test]
+fn evidence_records_are_bounded_in_total() {
+    let mut v = base();
+    v["inputs"][3]["type"]["list"]["max_items"] = json!(10_000);
+    assert!(try_compile(&v).is_ok());
+    for i in 0..7 {
+        let mut more = v["inputs"][3].clone();
+        more["name"] = json!(format!("more_{i}"));
+        more.as_object_mut().unwrap().remove("evidence");
+        v["inputs"].as_array_mut().unwrap().push(more);
+    }
+    assert_refused(
+        &v,
+        Category::Budget,
+        "limits",
+        "evidence-bound: worst-case value metadata",
+    );
 }
