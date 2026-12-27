@@ -719,6 +719,82 @@ fn an_unusable_bundle_is_reported_per_case_not_fatal() {
     assert_ne!(s1.outcome, "incomparable", "{s1:?}");
 }
 
+/// Spec 015, 3.3.1: a bundle that exists and cannot be opened is
+/// inaccessible, never missing, for `eval` and for `calibrate fit`.
+#[cfg(unix)]
+#[test]
+fn a_bundle_that_cannot_be_opened_is_inaccessible_not_missing() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = Scratch::new("eval-unreadable");
+    support_setup(&s);
+    for id in ["s-5", "s-7"] {
+        let path = s.path(&format!("bundles/{id}.json"));
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // A privileged user opens the file anyway: nothing to observe.
+        if std::fs::File::open(&path).is_ok() {
+            return;
+        }
+    }
+    std::fs::create_dir(s.path("o")).unwrap();
+    s.rustev_owned(&eval_args(
+        "support.dataset.json",
+        "final_test",
+        "support.config.json",
+        "support.adapter.json",
+        "o",
+    ))
+    .expect(0, "reported");
+    let d = detail(&s, "o");
+    let c = d.cases.iter().find(|c| c.case == "s-5").unwrap();
+    assert_eq!(c.reason.as_deref(), Some("bundle-inaccessible"), "{c:?}");
+    let mut fit: Vec<String> = [
+        "calibrate",
+        "fit",
+        "--dataset",
+        "support.dataset.json",
+        "--config",
+        "support.config.json",
+        "--step",
+        "topic",
+        "--bundles",
+        "bundles",
+        "--now-ms",
+        LATER,
+        "--out",
+        "fit",
+    ]
+    .map(String::from)
+    .into();
+    fit.extend(scope());
+    std::fs::create_dir(s.path("fit")).unwrap();
+    let j = s.rustev_owned(&fit).expect(0, "fitted");
+    assert_eq!(j["fitted"], 2, "{j}");
+    assert_eq!(j["skipped"], json!({ "bundle-inaccessible": 1 }), "{j}");
+}
+
+/// Spec 015, 3.1.1: only bytes past the document limit are oversized. A
+/// valid bundle of exactly the limit is evaluated.
+#[test]
+fn a_bundle_of_exactly_the_document_limit_is_evaluated() {
+    let s = Scratch::new("eval-at-limit");
+    support_setup(&s);
+    let mut bundle = s.read("bundles/s-1.json");
+    bundle.resize(rustev_contract::limits::REPLAY_V1.max_bytes, b' ');
+    s.write("bundles/s-1.json", &bundle);
+    std::fs::create_dir(s.path("o")).unwrap();
+    s.rustev_owned(&eval_args(
+        "support.dataset.json",
+        "final_test",
+        "support.config.json",
+        "support.adapter.json",
+        "o",
+    ))
+    .expect(0, "reported");
+    let d = detail(&s, "o");
+    let c = d.cases.iter().find(|c| c.case == "s-1").unwrap();
+    assert_ne!(c.outcome, "incomparable", "{c:?}");
+}
+
 #[test]
 fn fitting_uses_the_calibration_split_and_qualification_needs_lineage() {
     let s = Scratch::new("calibrate");
@@ -1972,4 +2048,10 @@ fn an_exhausted_read_budget_stops_the_command() {
     std::fs::remove_file(s.path("bundles/s-0.json")).unwrap();
     let j = s.rustev_owned(&a).expect(4, "invalid_input");
     assert_eq!(j["detail"], "EmptySplit", "no bundle is usable: {j}");
+    // Spec 015, section 5: of a larger file only the limit plus one byte is
+    // read, so one bundle cannot use up the budget.
+    let f = std::fs::File::create(s.path("bundles/s-1.json")).unwrap();
+    f.set_len(512 * 1024 * 1024).unwrap();
+    let j = s.rustev_owned(&a).expect(4, "invalid_input");
+    assert_eq!(j["detail"], "EmptySplit", "{j}");
 }
