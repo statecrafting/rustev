@@ -1777,6 +1777,12 @@ listener as started once its socket path existed. The path exists from
 `bind`, before `listen` accepts, so under load the first request could be
 refused. Both now wait until a connection succeeds.
 
+**2026-12-26, test only (no claim of this spec changes).** Tests now hold what
+a listener checks before a handler (3.2.1, 3.12), the retained-bytes bound
+(3.6.1), the longest cancel wait (3.6.4), preloaded bundles and unknown
+bindings (3.5.3), and what the service reports about itself (3.13). File:
+`integrations/rustev-serve/tests/listener_limits.rs`.
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child
