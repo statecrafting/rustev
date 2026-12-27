@@ -251,6 +251,65 @@ fn missing_metadata_fails_per_field() {
 }
 
 #[test]
+fn a_member_at_another_version_or_edition_or_msrv_fails() {
+    // 3.2: the members carry one family version.
+    let mut m = metadata();
+    package(&mut m, "rustev-core").version = "9.9.9".into();
+    assert!(matches!(
+        only(check_manifests(&set(), &m)),
+        Violation::Version { ref name, ref found } if name == "rustev-core" && found == "9.9.9"
+    ));
+    // 3.3: the shared edition and MSRV, and at most five of each list.
+    type Edit = fn(&mut rustev_release::Package);
+    let edits: Vec<(&str, Edit)> = vec![
+        ("edition", |p| p.edition = "2021".into()),
+        ("rust-version", |p| p.rust_version = None),
+        ("rust-version", |p| p.rust_version = Some("1.0".into())),
+        ("keywords", |p| p.keywords = vec!["one".into(); 6]),
+        ("categories", |p| p.categories = vec!["one".into(); 6]),
+    ];
+    for (i, (field, edit)) in edits.into_iter().enumerate() {
+        let mut m = metadata();
+        edit(package(&mut m, "rustev-core"));
+        assert!(
+            matches!(only(check_manifests(&set(), &m)), Violation::Metadata { field: ref f, .. } if f == field),
+            "{i} {field}"
+        );
+    }
+}
+
+#[test]
+fn an_ill_formed_release_set_fails_per_rule() {
+    // Section 2 and acceptance 1. A set may break two rules at once, so each
+    // case looks for its own message.
+    type Edit = fn(&mut ReleaseSet);
+    let edits: Vec<(&str, Edit)> = vec![
+        ("not crates.io", |s| s.registry = "elsewhere".into()),
+        ("not crates.io", |s| s.index = "elsewhere".into()),
+        ("`rustev-core` is listed twice", |s| {
+            s.layers[2].push("rustev-core".into());
+            s.layers[2].sort();
+        }),
+        ("is not sorted by name", |s| s.layers[2].reverse()),
+        ("a layer is empty", |s| s.layers.insert(0, vec![])),
+        ("has no reason", |s| s.excluded[0].reason = " ".into()),
+        ("belongs to non-member", |s| {
+            s.binaries[0].package = "rustev-boundaries".into()
+        }),
+    ];
+    for (i, (message, edit)) in edits.into_iter().enumerate() {
+        let mut s = set();
+        edit(&mut s);
+        let v = check_set(&s);
+        assert!(
+            v.iter()
+                .any(|x| matches!(x, Violation::ReleaseSet { detail } if detail.contains(message))),
+            "{i} {message}: {v:#?}"
+        );
+    }
+}
+
+#[test]
 fn a_cargo_feature_fails() {
     let mut m = metadata();
     package(&mut m, "rustev-contract")
@@ -345,6 +404,29 @@ fn a_git_or_alternate_registry_source_fails() {
         only(check_manifests(&set(), &m)),
         Violation::Source { .. }
     ));
+
+    // A member's own dependency by path, from Git, or with no source.
+    type Edit = fn(&mut rustev_release::Dependency);
+    let edits: [(&str, Edit); 3] = [
+        ("by a path", |d| d.path = Some("/elsewhere/serde".into())),
+        ("from git+", |d| {
+            d.source = Some("git+https://example.invalid/serde".into())
+        }),
+        ("no registry source", |d| d.source = None),
+    ];
+    for (message, edit) in edits {
+        let mut m = metadata();
+        let deps = &mut package(&mut m, "rustev-core").dependencies;
+        edit(deps.iter_mut().find(|d| d.name == "serde").unwrap());
+        assert!(
+            matches!(
+                only(check_manifests(&set(), &m)),
+                Violation::Source { ref name, ref detail }
+                    if name == "rustev-core" && detail.contains(message)
+            ),
+            "{message}"
+        );
+    }
 }
 
 #[test]

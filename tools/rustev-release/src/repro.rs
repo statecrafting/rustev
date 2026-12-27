@@ -334,3 +334,52 @@ pub fn test_unpacked(
         .output()
         .map_err(|e| format!("could not run cargo test: {e}"))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 3.7: the unpacked test sees its package root alone.
+    #[test]
+    fn staging_refuses_content_beside_the_package_root() {
+        let work = fresh_dir("rustev-release-stage").unwrap();
+        let src = work.join("src");
+        std::fs::create_dir_all(src.join("pkg-0.1.0")).unwrap();
+        std::fs::create_dir_all(src.join("stray")).unwrap();
+        std::fs::write(src.join("pkg-0.1.0/Cargo.toml"), b"[package]\n").unwrap();
+        std::fs::write(src.join("stray/x"), b"x").unwrap();
+        let archive = work.join("pkg-0.1.0.crate");
+        let dest = work.join("dest");
+        let pack = |roots: &[&str]| {
+            let status = Command::new("tar")
+                .arg("-czf")
+                .arg(&archive)
+                .arg("-C")
+                .arg(&src)
+                .args(roots)
+                .status()
+                .unwrap();
+            assert!(status.success());
+        };
+        pack(&["pkg-0.1.0", "stray"]);
+        let err = stage(&archive, &work, "pkg-0.1.0", &dest).unwrap_err();
+        assert!(err.contains("beside pkg-0.1.0/"), "{err}");
+        assert!(!dest.exists(), "nothing moved into place");
+        pack(&["pkg-0.1.0"]);
+        assert_eq!(stage(&archive, &work, "pkg-0.1.0", &dest).unwrap().len(), 1);
+        assert!(dest.join("pkg-0.1.0/Cargo.toml").exists());
+    }
+
+    /// 3.7: the workspace's build environment does not reach the command.
+    #[test]
+    fn a_clean_command_drops_the_builds_cargo_environment() {
+        // Cargo sets this for every test process it runs.
+        assert!(std::env::var_os("CARGO_MANIFEST_DIR").is_some());
+        let c = clean_command("cargo", "1.2.3");
+        let env: BTreeMap<_, _> = c.get_envs().collect();
+        let get = |k: &str| env.get(std::ffi::OsStr::new(k)).copied();
+        assert_eq!(get("CARGO_MANIFEST_DIR"), Some(None), "removed");
+        assert_eq!(get("CARGO_HOME"), None, "left to the operator");
+        assert_eq!(get("RUSTUP_TOOLCHAIN"), Some(Some("1.2.3".as_ref())));
+    }
+}

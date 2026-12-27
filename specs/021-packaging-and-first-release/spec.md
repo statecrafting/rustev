@@ -741,6 +741,15 @@ one owner-approved target; the candidate commit of a release is the one
 the owner names, and the candidate is run again there. Nothing was
 signed, tagged or uploaded.
 
+**2026-12-26, test only (no claim of this spec changes).** Tests now hold that
+the dependency report separates development and refuses a missing license,
+checksum or resolve graph (3.6); that each member has the family version, the
+shared edition and MSRV, and registry sources, and each shape rule of the
+release set (2, 3.2 to 3.4); that an archive entry outside its root is refused
+before extraction, and more scan rules (3.5); the clean build's stage and
+environment (3.7); and the evidence an artifact release needs at each public
+state (3.1).
+
 ## Questions settled by R-34
 
 The owner accepted each recommendation below when approving this spec.

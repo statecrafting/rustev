@@ -106,6 +106,86 @@ fn the_report_records_every_dependency_with_source_checksum_and_license() {
     }
 }
 
+/// 3.6 on a small graph: one member with a normal, a build and a
+/// development dependency, and one crate the build dependency needs.
+#[test]
+fn the_report_separates_development_and_refuses_missing_data() {
+    use rustev_release::audit::{DepKind, Entry, Node, NodeDep, Resolve};
+    let set = ReleaseSet::parse(SET.as_bytes()).unwrap();
+    let mut m = metadata();
+    let member = m
+        .packages
+        .iter()
+        .find(|p| p.name == "rustev-core")
+        .unwrap()
+        .clone();
+    let crates = ["normal", "build", "dev", "under-build"].map(|name| {
+        let mut p = m
+            .packages
+            .iter()
+            .find(|p| p.name == "serde")
+            .unwrap()
+            .clone();
+        p.id = name.into();
+        p.name = name.into();
+        p.version = "1.0.0".into();
+        p
+    });
+    let dep = |pkg: &str, kind: Option<&str>| NodeDep {
+        pkg: pkg.into(),
+        dep_kinds: vec![DepKind {
+            kind: kind.map(Into::into),
+        }],
+    };
+    let node = |id: &str, deps| Node {
+        id: id.into(),
+        deps,
+    };
+    m.resolve = Some(Resolve {
+        nodes: vec![
+            node(
+                &member.id,
+                vec![
+                    dep("normal", None),
+                    dep("build", Some("build")),
+                    dep("dev", Some("dev")),
+                ],
+            ),
+            node("build", vec![dep("under-build", None)]),
+        ],
+    });
+    m.packages = [vec![member], crates.to_vec()].concat();
+    let lock: String = ["normal", "build", "dev", "under-build"]
+        .map(|n| format!("[[package]]\nname = \"{n}\"\nversion = \"1.0.0\"\nchecksum = \"ab\"\n"))
+        .concat();
+    let names = |v: &[Entry]| v.iter().map(|e| e.name.clone()).collect::<Vec<_>>();
+    let r = report(&set, &m, &lock);
+    assert_eq!(
+        names(&r.normal_and_build),
+        ["build", "normal", "under-build"]
+    );
+    assert_eq!(names(&r.development_only), ["dev"]);
+    assert_eq!(r.problems, Vec::<String>::new());
+
+    // A missing license and a missing checksum are each a problem.
+    let mut unlicensed = m.clone();
+    unlicensed.packages[1].license = None;
+    assert_eq!(
+        report(&set, &unlicensed, &lock).problems,
+        ["021 3.6: `normal 1.0.0` declares no license expression"]
+    );
+    let short = lock.replace("name = \"dev\"", "name = \"other\"");
+    assert_eq!(
+        report(&set, &m, &short).problems,
+        ["021 3.6: `dev 1.0.0` has no lockfile checksum"]
+    );
+    // Without a resolve graph the empty report is a problem, never a pass.
+    m.resolve = None;
+    let r = report(&set, &m, &lock);
+    assert!(r.normal_and_build.is_empty() && r.development_only.is_empty());
+    assert_eq!(r.problems, ["cargo metadata carries no resolve graph"]);
+}
+
 #[test]
 fn deny_ignore_entries_are_read_in_both_forms() {
     let toml = r#"

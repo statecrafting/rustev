@@ -238,7 +238,7 @@
       }
     ],
     "sectionDigests": {
-      "021-packaging-and-first-public-release": "28ceb3b9aaded7613d96a9c3e18677ed0766fd944ef462782ed06023efe8b6d0",
+      "021-packaging-and-first-public-release": "b86d3dbb5024a611aef95b2d196f43367732ad0b339d820a1e5261aa2d968b1b",
       "1-purpose": "06117bd1d659705227fb77273ed1f536626be5f1c2d876bab4dafcc2508e6b0d",
       "2-first-release-scope": "9f6956ecfcb382633ecc39fbd98c6426d77e53c16b92b539239ad0f02a03ee38",
       "3-1-lifecycle-and-authority": "b641fd2242e1d0d5cbe9c3aee40c8b79d901a9464843d1424cadb54c4c5f86de",
@@ -254,7 +254,7 @@
       "3-contract": "4a1b0798d60ae8e34bf27a6be7e86706fb625d57d5878bc7dcd2c9851160a73e",
       "4-observable-negative-cases": "2a6c8bba48ed4102c220ab54c57c63d551cd1b3c907731a6b68f9e18c1735d96",
       "acceptance": "3fb6e446eb21f0958276d7c92ec302874efd13434dc99b9734f897319414bcdf",
-      "implementation-record": "14bd48314b3df90bdf07dc74de0ec14dbe941d1996bf627b28e9b8b2f34d2e91",
+      "implementation-record": "b0339be2a7661bb91e58d6d5ce328c779d375e1d93484836af4dd095c9f7495d",
       "questions-settled-by-r-34": "c4dc39f10922086301a05d962f4ee93e001fa1b17f025da8ebb29868ff9b42ac",
       "verification": "5ced55e79d8beddc863a8954342bfeed41b7126edadabe3450200eb4764f0b5b"
     },
@@ -284,6 +284,6 @@
     "summary": "Defines the intended first public Rustev crate family, its lockstep pre-1.0 version policy, registry contents and features, internal dependency pins, license and dependency audit, reproducible package checks, signed release identity, publication journal, and fresh registry-only consumer proof. Candidate construction, owner publication authorization, registry upload, public availability, and consumer qualification are distinct lifecycle states. Approval authorizes candidate implementation only: no crate is publishable yet and no release, tag, upload, name reservation, or availability claim is authorized or made.\n",
     "title": "Packaging and first public release"
   },
-  "shardHash": "22719de0981a758396b7b066e83da9c4ec45fe2026c1d85284395196824a9b13",
+  "shardHash": "b15b439bae8ec9d182c88c90447d166fa06e6f2ed5aaad1c53677882a4d02508",
   "specVersion": "1.11.0"
 }
