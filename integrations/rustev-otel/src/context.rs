@@ -154,7 +154,9 @@ pub const EXPORTED_MEMORY: usize = 4096;
 pub struct JoinBuffer {
     max: usize,
     ttl_ms: u64,
-    records: BTreeMap<String, (Arc<ExchangeRecord>, u64)>,
+    /// The record of each waiting attempt, when it arrived, and whether it
+    /// was already counted as unjoined for another of its members.
+    records: BTreeMap<String, (Arc<ExchangeRecord>, u64, bool)>,
     exported: VecDeque<String>,
     exported_set: BTreeMap<String, ()>,
 }
@@ -164,8 +166,9 @@ pub struct JoinBuffer {
 pub enum Joined {
     /// Waiting for its decision.
     Buffered,
-    /// Its decision was already exported, or the buffer was full: counted
-    /// as `exchange_unjoined`.
+    /// The decision of at least one member was already exported, or the
+    /// buffer was full: counted once as `exchange_unjoined`. Members whose
+    /// decision is still to come wait all the same, unless it was full.
     Unjoined,
 }
 
@@ -180,13 +183,14 @@ impl JoinBuffer {
         }
     }
 
-    /// Remove expired records; how many records (not attempts).
+    /// Remove expired records; how many records (not attempts) are now
+    /// unjoined and were not counted before.
     pub fn expire(&mut self, now_ms: u64) -> u64 {
         let ttl = self.ttl_ms;
         let mut gone = std::collections::BTreeSet::new();
-        self.records.retain(|_, (x, at)| {
+        self.records.retain(|_, (x, at, counted)| {
             let keep = now_ms.saturating_sub(*at) < ttl;
-            if !keep {
+            if !keep && !*counted {
                 gone.insert(Arc::as_ptr(x) as usize);
             }
             keep
@@ -196,34 +200,38 @@ impl JoinBuffer {
 
     fn distinct(&self) -> usize {
         let mut s = std::collections::BTreeSet::new();
-        for (x, _) in self.records.values() {
+        for (x, ..) in self.records.values() {
             s.insert(Arc::as_ptr(x) as usize);
         }
         s.len()
     }
 
     pub fn insert(&mut self, x: ExchangeRecord, now_ms: u64) -> Joined {
-        if x.members
-            .iter()
-            .any(|m| self.exported_set.contains_key(&m.attempt_id))
-            || x.members.is_empty()
-            || self.distinct() >= self.max
-        {
+        if x.members.is_empty() || self.distinct() >= self.max {
             return Joined::Unjoined;
         }
         let x = Arc::new(x);
-        for m in &x.members {
+        let (late, waiting): (Vec<_>, Vec<_>) = x
+            .members
+            .iter()
+            .partition(|m| self.exported_set.contains_key(&m.attempt_id));
+        let counted = !late.is_empty();
+        for m in waiting {
             self.records
-                .insert(m.attempt_id.clone(), (x.clone(), now_ms));
+                .insert(m.attempt_id.clone(), (x.clone(), now_ms, counted));
         }
-        Joined::Buffered
+        if counted {
+            Joined::Unjoined
+        } else {
+            Joined::Buffered
+        }
     }
 
     /// Take the records of `attempt_ids`, and remember them as exported.
     pub fn take(&mut self, attempt_ids: &[&str]) -> BTreeMap<String, Arc<ExchangeRecord>> {
         let mut out = BTreeMap::new();
         for id in attempt_ids {
-            if let Some((x, _)) = self.records.remove(*id) {
+            if let Some((x, ..)) = self.records.remove(*id) {
                 out.insert(id.to_string(), x);
             }
             if self.exported_set.insert(id.to_string(), ()).is_none() {

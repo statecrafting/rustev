@@ -134,6 +134,16 @@ pub trait TelemetryExporter: Send + Sync + 'static {
         batch: &'a [DecisionTelemetry],
     ) -> BoxFuture<'a, Result<(), ExportError>>;
 
+    /// Export one batch and answer for each of its trees, in order: what the
+    /// sink calls. An exporter that can deliver part of a batch overrides
+    /// it; by default every tree has the batch's own result.
+    fn export_trees<'a>(
+        &'a self,
+        batch: &'a [DecisionTelemetry],
+    ) -> BoxFuture<'a, Vec<Result<(), ExportError>>> {
+        Box::pin(async move { vec![self.export(batch).await; batch.len()] })
+    }
+
     /// Export one metrics snapshot; only called when [`Self::takes_metrics`].
     fn export_metrics<'a>(
         &'a self,
@@ -171,21 +181,30 @@ impl TelemetryExporter for crate::jsonl::JsonlExporter {
         &'a self,
         batch: &'a [DecisionTelemetry],
     ) -> BoxFuture<'a, Result<(), ExportError>> {
+        Box::pin(async move { self.export_trees(batch).await.into_iter().collect() })
+    }
+
+    /// Trees are written in order; the first that is not written ends the
+    /// batch, and those after it have its result.
+    fn export_trees<'a>(
+        &'a self,
+        batch: &'a [DecisionTelemetry],
+    ) -> BoxFuture<'a, Vec<Result<(), ExportError>>> {
         let mut r = Ok(());
-        for d in batch {
-            match crate::jsonl::JsonlExporter::export(self, &d.lines) {
-                Ok(_) => {}
-                Err(crate::jsonl::JsonlError::FileFull) => {
-                    r = Err(ExportError::FileFull);
-                    break;
+        let results = batch
+            .iter()
+            .map(|d| {
+                if r.is_ok() {
+                    r = match crate::jsonl::JsonlExporter::export(self, &d.lines) {
+                        Ok(_) => Ok(()),
+                        Err(crate::jsonl::JsonlError::FileFull) => Err(ExportError::FileFull),
+                        Err(e) => Err(ExportError::Failed(e.to_string())),
+                    };
                 }
-                Err(e) => {
-                    r = Err(ExportError::Failed(e.to_string()));
-                    break;
-                }
-            }
-        }
-        Box::pin(async move { r })
+                r.clone()
+            })
+            .collect();
+        Box::pin(async move { results })
     }
 }
 
@@ -1215,14 +1234,15 @@ fn logs_of(p: &Projected, party: Option<&str>) -> Vec<LogRecord> {
 
 /// Run one export as its own task, bounded by `timeout_ms`: a panic is
 /// `exporter_panicked`, the timeout `export_timeout` (the task is aborted).
-async fn run_export<F>(timeout_ms: u64, fut: F) -> Result<(), &'static str>
+async fn run_export<F, T>(timeout_ms: u64, fut: F) -> Result<T, &'static str>
 where
-    F: std::future::Future<Output = Result<(), ExportError>> + Send + 'static,
+    F: std::future::Future<Output = Result<T, ExportError>> + Send + 'static,
+    T: Send + 'static,
 {
     let task = tokio::spawn(fut);
     let abort = task.abort_handle();
     match tokio::time::timeout(std::time::Duration::from_millis(timeout_ms), task).await {
-        Ok(Ok(Ok(()))) => Ok(()),
+        Ok(Ok(Ok(v))) => Ok(v),
         Ok(Ok(Err(e))) => Err(e.reason()),
         Ok(Err(join)) if join.is_panic() => Err(loss::EXPORTER_PANICKED),
         Ok(Err(_)) => Err(loss::EXPORT_FAILED),
@@ -1283,9 +1303,24 @@ async fn worker(s: Arc<Shared>) {
         let logs: Vec<LogRecord> = trees.iter().flat_map(|t| t.logs.iter().cloned()).collect();
         let ex = s.exporter.clone();
         let spans = run_export(s.config.export_timeout_ms, async move {
-            ex.export(&trees).await
+            Ok(ex.export_trees(&trees).await)
         })
         .await;
+        // What happened to each tree; one the exporter did not answer for
+        // is not known to have arrived.
+        let spans: Vec<Result<(), &'static str>> = match spans {
+            Ok(each) => {
+                let mut each = each.into_iter();
+                batch
+                    .iter()
+                    .map(|_| match each.next() {
+                        Some(r) => r.map_err(|e| e.reason()),
+                        None => Err(loss::EXPORT_FAILED),
+                    })
+                    .collect()
+            }
+            Err(reason) => vec![Err(reason); batch.len()],
+        };
         // Log records go in their own export call, after the spans, so each
         // signal is counted by what happened to it.
         let logs = if logs.is_empty() {
@@ -1299,7 +1334,7 @@ async fn worker(s: Arc<Shared>) {
         };
         {
             let mut st = lock(&s.stats);
-            for item in &batch {
+            for (item, spans) in batch.iter().zip(&spans) {
                 st.spans.in_flight -= item.spans;
                 st.logs.in_flight -= item.logs;
                 match spans {
@@ -1320,7 +1355,7 @@ async fn worker(s: Arc<Shared>) {
                 }
             }
         }
-        for item in batch {
+        for (item, spans) in batch.into_iter().zip(spans) {
             if let Some(w) = item.waiter {
                 let r = spans.and(if item.logs > 0 { logs } else { Ok(()) });
                 let _ = w.send(r);
