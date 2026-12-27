@@ -1241,6 +1241,12 @@ item:
 
 Every acceptance item holds, so `implementation` is `complete`.
 
+**2026-12-26, test only (no claim of this spec changes).** Tests now hold the
+reason of each changed member, the members of a judgment that are compared and
+a changed backend (3.11); the descriptor an attempt names and the derivation of
+a pool (3.10); and positions against a tie (3.7). File:
+`crates/rustev-eval/tests/explain_evidence.rs`.
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child
