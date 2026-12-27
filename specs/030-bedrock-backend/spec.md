@@ -904,6 +904,13 @@ Spec 039's Bedrock `rank` items (A-49) can now be built: its offline
 fixtures and swap test, and its optional paid live `rank` smoke under
 Decision 18.
 
+**2026-12-26, test only (no claim of this spec changes).** Tests now hold every
+profile prefix and the destination of a foundation model (3.3); policy bounds
+and the first matching deny rule (3.4); expired credentials and redirects (3.5);
+the whole request of each wire and the reply's bound (3.6); a plain text answer
+(3.7.3); the cost bound and the rounding of a charge (3.9); and further failure
+rows (3.10). All connections are loopback.
+
 ## Decisions at approval
 
 Each is decided by the implementer within this spec under the work order,
