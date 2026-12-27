@@ -156,6 +156,16 @@ raised is derived from its acknowledgement for a deadline and a cancellation,
 alone and batched (3.2, section 5), and that every report of the rules and
 screen backends is `Finished` (3.1).
 
+**2026-12-26, code (no requirement of this spec changes).** A report that
+answers a raised signal with its own result keeps that result, and its
+acknowledgement decides the remote state (3.2): `Unconfirmed` with
+`PossiblyContinuing` is recorded `possibly_continuing`, with the charge kept as
+liability, alone, batched and for a dynamic question (spec 019). Any other
+acknowledgement is `Finished` with the reported charge. This replaces the
+sentence above on a report that raced a raised signal. Tests:
+`crates/rustev-runtime/tests/optimization.rs` and
+`crates/rustev-runtime/tests/dynamic.rs`.
+
 ## Verification
 
 ```verify:cli

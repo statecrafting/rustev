@@ -6,6 +6,7 @@
 mod common;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use common::*;
 use rustev_contract::Document;
@@ -21,8 +22,12 @@ use rustev_contract::run::{
     AttemptEnd, CancelAnswer, Cancellation, Charge, CostBound, RemoteState, RequestRecord,
     RequestResult,
 };
-use rustev_core::seams::{AdapterFailure, CancelSignal, RemoteEnd};
-use rustev_runtime::{Completion, Decided};
+use rustev_core::seams::{
+    AdapterFailure, AttemptCall, AttemptReport, BatchAttemptCall, BatchAttemptReport,
+    BatchCapability, BatchMemberReport, BoxFuture, CancelAck, CancelSignal, DecisionBackend,
+    RemoteEnd,
+};
+use rustev_runtime::{Completion, Decided, ManualClock, Runtime};
 
 const REPLICA: &str = "synthetic-linear-head-replica";
 
@@ -944,6 +949,190 @@ async fn disabled_optimization_adds_nothing_to_the_record() {
     );
     let bytes = decided.record.record_canonical().unwrap();
     assert!(!String::from_utf8(bytes).unwrap().contains("optimization"));
+}
+
+/// A SYNTHETIC backend that answers once the caller's cancellation reaches
+/// it, with its own result instead of a cancelled one.
+struct AnswersCancel {
+    descriptor: rustev_contract::descriptor::BackendDescriptor,
+    cancel: CancelAck,
+    remote: RemoteEnd,
+    fails: bool,
+    waiting: Arc<AtomicUsize>,
+}
+
+impl AnswersCancel {
+    fn result(
+        &self,
+        projection: &[u8],
+    ) -> Result<rustev_contract::output::RawOutput, (AdapterFailure, String)> {
+        if self.fails {
+            return Err((AdapterFailure::Transient, "SYNTHETIC interrupted".into()));
+        }
+        let p: serde_json::Value = serde_json::from_slice(projection).unwrap();
+        Ok(support_output(p["task"].as_str().unwrap()))
+    }
+
+    async fn raised(&self, signal: &CancelSignal, members: usize) {
+        self.waiting.fetch_add(members, Ordering::SeqCst);
+        std::future::poll_fn(|cx| signal.poll_raised(cx).map(|_| ())).await;
+    }
+}
+
+impl DecisionBackend for AnswersCancel {
+    fn descriptor(&self) -> &rustev_contract::descriptor::BackendDescriptor {
+        &self.descriptor
+    }
+    fn cost_model(&self) -> rustev_contract::run::CostModel {
+        rustev_contract::run::CostModel::Bounded
+    }
+    fn cost_bound(&self, _: &[u8]) -> CostBound {
+        CostBound::Bounded { max_units: 2 }
+    }
+    fn infer<'a>(&'a self, call: AttemptCall<'a>) -> BoxFuture<'a, AttemptReport> {
+        Box::pin(async move {
+            self.raised(&call.cancel, 1).await;
+            AttemptReport {
+                result: self.result(call.projection),
+                charge: Charge::Observed { units: 1 },
+                cancel: self.cancel,
+                remote: self.remote,
+            }
+        })
+    }
+    fn batch_capability(&self, _: &[u8]) -> Option<BatchCapability> {
+        Some(BatchCapability {
+            compatibility: "answers-cancel/1".into(),
+            work_units: 1,
+        })
+    }
+    fn infer_batch<'a>(&'a self, call: BatchAttemptCall) -> BoxFuture<'a, BatchAttemptReport> {
+        Box::pin(async move {
+            self.raised(&call.cancel, call.members.len()).await;
+            BatchAttemptReport {
+                result: Ok(call
+                    .members
+                    .iter()
+                    .map(|m| BatchMemberReport {
+                        attempt_id: m.attempt_id.clone(),
+                        result: self.result(&m.projection),
+                    })
+                    .collect()),
+                charge: Charge::Observed {
+                    units: call.members.len() as u64,
+                },
+                cancel: self.cancel,
+                remote: self.remote,
+            }
+        })
+    }
+}
+
+/// Cancel three attempts that `AnswersCancel` holds, alone or as one batch,
+/// and check what each records.
+async fn check_answer_to_cancel(
+    batched: bool,
+    cancel: CancelAck,
+    remote: RemoteEnd,
+    state: RemoteState,
+    charge: Charge,
+) {
+    for fails in [false, true] {
+        let case = format!("batched {batched}, {cancel:?}, {remote:?}, fails {fails}");
+        let waiting = Arc::new(AtomicUsize::new(0));
+        let backend = AnswersCancel {
+            descriptor: linear_head(),
+            cancel,
+            remote,
+            fails,
+            waiting: waiting.clone(),
+        };
+        let rt = Arc::new(
+            Runtime::builder(
+                Arc::new(ManualClock::new()),
+                Arc::new(SinkHandle(ScriptedSink::new(SinkAnswer::Ack))),
+                config(1, 0, 3),
+            )
+            .backend(Arc::new(backend), 3)
+            .build()
+            .unwrap(),
+        );
+        let policy = if batched {
+            batch_policy(3)
+        } else {
+            execution(CostPolicy::Hard { max_units: 100 }, vec![])
+        };
+        let plan = rt.prepare(support_compiled(Some(&policy))).unwrap();
+        let signal = CancelSignal::new();
+        let running = tokio::spawn({
+            let (rt, signal) = (rt.clone(), signal.clone());
+            async move { rt.decide(&plan, request("answered"), &signal).await }
+        });
+        until(|| waiting.load(Ordering::SeqCst) == 3).await;
+        signal.raise();
+        let d = decided(done(running).await);
+        assert!(matches!(d.completion, Completion::Cancelled), "{case}");
+        assert_eq!(d.record.requests.len(), 3, "{case}");
+        for r in &d.record.requests {
+            let a = &r.attempts[0];
+            // The completed answer wins (spec 003, 3.3.4).
+            if fails {
+                assert!(matches!(a.end, AttemptEnd::Failed { .. }), "{case}");
+            } else {
+                assert_eq!(a.end, AttemptEnd::Output, "{case}");
+                assert_eq!(r.result, RequestResult::Output { target: 0 }, "{case}");
+            }
+            assert_eq!(
+                a.cancellation,
+                Cancellation::Requested {
+                    answer: CancelAnswer::Unconfirmed
+                },
+                "{case}"
+            );
+            assert_eq!((a.remote, a.cost.charge), (state, charge), "{case}");
+        }
+        let kept = if charge == Charge::Unknown {
+            (0, 6)
+        } else {
+            (3, 0)
+        };
+        let cost = &d.record.cost;
+        assert_eq!((cost.observed, cost.liability), kept, "{case}");
+    }
+}
+
+/// Spec 013, 3.2 and I-1: an unconfirmed acknowledgement of work that may go
+/// on is recorded so, with the charge kept as liability, alone and batched.
+#[tokio::test(flavor = "current_thread")]
+async fn an_unconfirmed_answer_to_a_cancellation_leaves_the_remote_work_open() {
+    for batched in [false, true] {
+        check_answer_to_cancel(
+            batched,
+            CancelAck::Unconfirmed,
+            RemoteEnd::PossiblyContinuing,
+            RemoteState::PossiblyContinuing,
+            Charge::Unknown,
+        )
+        .await;
+    }
+}
+
+/// Spec 013, 3.2: after a raised signal the remote end alone changes nothing.
+/// Without an acknowledgement the work ended of its own accord.
+#[tokio::test(flavor = "current_thread")]
+async fn an_answer_without_an_acknowledgement_is_finished_after_a_cancellation() {
+    let charge = Charge::Observed { units: 1 };
+    for (batched, cancel, remote) in [
+        (
+            false,
+            CancelAck::NotRequested,
+            RemoteEnd::PossiblyContinuing,
+        ),
+        (true, CancelAck::NotRequested, RemoteEnd::PossiblyContinuing),
+        (false, CancelAck::Unconfirmed, RemoteEnd::Finished),
+    ] {
+        check_answer_to_cancel(batched, cancel, remote, RemoteState::Finished, charge).await;
+    }
 }
 
 /// Spec 013, 3.2.2, on the batch path: when the adapter says the work may

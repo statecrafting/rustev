@@ -3026,9 +3026,12 @@ async fn await_attempt(
             };
             // An adapter that says its request may still be running is
             // recorded so, and its charge stays liability (spec 013, 3.2).
-            // A completion that raced a raised signal is derived as before.
+            // Once the signal is raised the acknowledgement decides: only an
+            // unconfirmed one leaves the remote work open. The result stands
+            // either way.
+            let open = !signal.is_raised() || report.cancel == CancelAck::Unconfirmed;
             let (remote, charge) = match report.remote {
-                RemoteEnd::PossiblyContinuing if !signal.is_raised() => {
+                RemoteEnd::PossiblyContinuing if open => {
                     (RemoteState::PossiblyContinuing, Charge::Unknown)
                 }
                 _ => (RemoteState::Finished, report.charge),

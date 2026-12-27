@@ -77,7 +77,7 @@
       }
     ],
     "sectionDigests": {
-      "013-remote-state-on-attempts-that-end-without-a-stop-amends-003": "758729ac1bf5a905b248207effd19bb198a1c3bb66197e1165c1932bb132aa48",
+      "013-remote-state-on-attempts-that-end-without-a-stop-amends-003": "0fe9fa9700f5b9da6bd31c2572c9767b221a307675ed0e5bdea70bc85b19f9c3",
       "1-purpose": "054d23e01905baacbfc642b68a01118142f4fe5e8b69f2168b2f485ac6c2a328",
       "2-territory": "aa682f5b3a9b7e276b89512894e8ee6ee2d3dfaf15b2c775c435ffbd2c3cef59",
       "3-1-the-attempt-report": "aaa985e8ce68b05268f4b0befda1bd2bfece8ab480980a70e72512ec357fe58d",
@@ -87,7 +87,7 @@
       "4-out-of-scope": "8171fdec67211a083b2a5510cc988235816ad34adb0b968b4769b6459cf9ee2e",
       "5-observable-negative-cases": "3db4090261b6a7967a7390931ce36c3329eb1f2e25517599f5762da5c1e1a1f2",
       "acceptance": "7c61c3f0b0b4195302442d5cd7d7243dcd0f72b89ee4d8b8726ff0e87f9010d8",
-      "implementation-record": "33945591f55587c4017ceeb54d0f2c204ca26c091f0c253d786abeace27a0d65",
+      "implementation-record": "e91340d41207c9a3f90ad53149c4e782ffedb878dc78cc6d098a380902611789",
       "verification": "ab07cdb0ba2a19ba7b0e1327c8b30defdadd95120e64f2515e7db8670a73b42c"
     },
     "sectionHeadings": [
@@ -109,6 +109,6 @@
     "summary": "A separately reviewable amendment of approved spec 003 (R-16), chosen by the owner in R-28 for the gap spec 009 5.1 records: the runtime derives `possibly_continuing` only from cancellation, so an attempt whose request left the process and whose connection then failed is recorded as `finished` although remote work and charges may continue. This adds one field to the attempt report through which an adapter states that remote work may continue, and one derivation rule in the runtime. The `rustev.run/1` schema and every existing record's bytes are unchanged. Approved (A-07) and implemented.\n",
     "title": "Remote state on attempts that end without a stop (amends 003)"
   },
-  "shardHash": "e1a8ddf72965b5d230ce83be8b0b33043ee742d8d26625f9dea6e58e9b0f1e26",
+  "shardHash": "f4ee8ecc569177a6b2826b7b630687ecd73737c0e012398ff0c6dda4c9583711",
   "specVersion": "1.11.0"
 }
