@@ -82,7 +82,9 @@ reviewed amendment first (R-16).
    delivery failed, are embedded as their record canonical bytes (spec 004,
    5.6), never re-serialized; plans, bundles and reports go to files and
    are never embedded. Human diagnostics go to stderr and are not part of
-   the contract.
+   the contract. If the object cannot be written to stdout, the command
+   says so on stderr and does not exit 0: a status of 0 becomes 3, and any
+   other status is kept.
 3. Wall-clock time is an explicit input: `--now-ms <ms>` is either a
    timestamp in milliseconds since the Unix epoch within the contract's
    range, or the word `system`, which reads the system clock once at
@@ -150,7 +152,9 @@ fields); then `cancelled`; then `judged`.
    `io_error` checked before any work. Each output is written to a
    temporary file beside it, synced, and published by a hard link that
    fails if the path exists, so a partial file is never visible under the
-   output name; the temporary file is then removed. Written documents are their canonical bytes (plans,
+   output name; the temporary file is then removed. Two output flags of one
+   command that name one path, as written and ignoring `.` components, are
+   a usage error; for `explain` (spec 040) they are `io_error`. Written documents are their canonical bytes (plans,
    calibration artifacts, configurations) or record canonical bytes (run
    records, bundles, reports, details, fit records). Output directories must
    already exist.
@@ -656,3 +660,11 @@ sample outputs from `README.md`, runs the commands on the repository's copy of
 the files they download, and compares. It also checks that every relative link
 of the README names a file and that its feature table lists the features of the
 `rustev` facade. Behavior and documents of this spec are unchanged.
+
+## Amendment record (2026-12-26)
+
+Two rules are added in place (A-107). 3.1.2: a result that cannot be written
+to stdout is no success. 3.3.3: two output flags that name one path are a
+usage error; `explain` keeps the `io_error` of spec 040. The text and the code
+land together, so this spec stays `complete`. Test:
+`crates/rustev-cli/tests/run.rs`.

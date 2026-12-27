@@ -89,7 +89,8 @@ pub enum CancelAck {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RemoteEnd {
     /// The remote work, if any, is over as far as the adapter can establish.
-    /// Every in-process backend reports this.
+    /// An in-process backend reports this, except for a cancelled run on a
+    /// worker thread whose end it did not observe.
     Finished,
     /// Request bytes left the process and nothing establishes that the remote
     /// side stopped.

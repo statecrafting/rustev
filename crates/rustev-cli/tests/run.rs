@@ -627,3 +627,60 @@ fn snapshots_and_plans_are_read_to_their_own_limits() {
         s.write(file, &given);
     }
 }
+
+#[test]
+fn one_path_for_two_outputs_is_a_usage_error() {
+    let s = Scratch::new("run-one-path");
+    run_inputs(&s);
+    // As written, with `.` ignored (spec 006, 3.3.3).
+    for bundle in ["same.json", "./same.json"] {
+        let mut a = run_args("support", "d", "same.json");
+        a.extend(
+            [
+                "--capture-bytes",
+                "1000000",
+                "--bundle-out",
+                bundle,
+                "--now-ms",
+                "1",
+                "--tenant",
+                "t",
+                "--context-revision",
+                "r",
+                "--principal-scope",
+                "p",
+            ]
+            .map(String::from),
+        );
+        let r = s.rustev_owned(&a);
+        assert_eq!(r.code, 2, "{}", r.stdout_str());
+        assert!(r.stderr.contains("name one file"), "{}", r.stderr);
+        assert!(!s.exists("same.json"));
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn a_result_that_does_not_reach_stdout_is_no_success() {
+    let s = Scratch::new("run-stdout");
+    run_inputs(&s);
+    // The shell caps the size of the file stdout goes to (spec 006, 3.1.2).
+    for (blocks, code) in [("0", 3), ("64", 0)] {
+        let o = std::process::Command::new("sh")
+            .arg("-c")
+            .arg("trap '' XFSZ; : > out.json; ulimit -f \"$1\"; shift; exec \"$@\" > out.json")
+            .args(["sh", blocks, env!("CARGO_BIN_EXE_rustev"), "plan", "show"])
+            .args([
+                "--plan",
+                "lodging.plan.json",
+                "--rules",
+                "lodging.rules.json",
+            ])
+            .current_dir(&s.0)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&o.stderr);
+        assert_eq!(o.status.code(), Some(code), "{blocks}: {stderr}");
+        assert_eq!(stderr.contains("stdout"), code == 3, "{stderr}");
+    }
+}

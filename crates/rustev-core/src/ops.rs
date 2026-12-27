@@ -1139,12 +1139,7 @@ pub struct OpContext<'a> {
 }
 
 fn fault(f: Fault, cx: &OpContext<'_>) -> Unresolved {
-    match f {
-        Fault::Invalid(d) => Unresolved::invalid(cx.lineage_inputs.iter().cloned(), d),
-        Fault::Missing(m) => Unresolved::missing([m]),
-        Fault::Conflict(c) => Unresolved::conflict([c]),
-        Fault::Absent(p) => Unresolved::missing([p]),
-    }
+    f.unresolved(cx.lineage_inputs.iter().cloned())
 }
 
 fn items(r: &str, cx: &OpContext<'_>) -> Result<Vec<Value>, Unresolved> {

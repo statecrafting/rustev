@@ -184,11 +184,12 @@ and scope revocation identify affected entries and in-flight generations.
 Invalidation increments a namespace or key generation before removal. A result
 may be stored only if its captured generation still matches at commit.
 
-An in-flight pre-invalidation result may finish current waiters only when the
-host's invalidation contract explicitly permits it; erasure and scope
-revocation never do. It is never stored or served to a later request. Failed or
-partial invalidation makes the affected namespace unavailable until reconciled.
-Tombstones or equivalent generation state outlive any entry that could return.
+An in-flight pre-invalidation result still finishes the requests that were
+already waiting for it, whatever the kind of invalidation, erasure and scope
+revocation included; a host that must withhold it cancels those requests. It is
+never stored or served to a later request. Failed or partial invalidation makes
+the affected namespace unavailable until reconciled. Tombstones or equivalent
+generation state outlive any entry that could return.
 
 ### 3.8 Evidence, replay and evaluation
 
@@ -367,6 +368,10 @@ limits the batch and no request is lost; that a step with a timeout or a
 fallback keeps it and is sent alone; that a member answered twice has an invalid
 output alone; and that members expired before the send are never dispatched
 (3.3).
+
+**2026-12-26, amended in place (A-107).** 3.7 says that a request already
+waiting for a result when its scope or plan is invalidated is finished with it,
+and that nothing is kept or served later. The text changes; no behavior does.
 
 ## Questions settled by R-34
 

@@ -60,7 +60,7 @@
     "id": "003-runtime-execution-and-evidence",
     "implementation": "complete",
     "sectionDigests": {
-      "003-runtime-execution-and-evidence-emission": "77823b1cc4cd293e04228e6f40a5ca1ad17c142f0f6359aa0d84cf67f57c15b6",
+      "003-runtime-execution-and-evidence-emission": "1362a058b87786515fbea74b52853b8d9c92c07723b1b7bec1ebf0cc9aa53da4",
       "1-purpose": "dfd31f066b5e596d296043dda73157b8e22b957f2090ed652189f4e03326c5b8",
       "2-territory": "e01a590b847d0a25ca9cb02f4882a34c43aa451c8607295c047266cd1a85332b",
       "3-1-relation-to-spec-002-and-compatibility": "15095131169d08e3e6470c77f78b36c132aae0ac34c2e815d889e2a96caca204",
@@ -69,19 +69,19 @@
       "3-12-test-fixtures": "639a15108abf988ace3e34372c729a7bc8ba2c4fbf93c9e9af11689f29c28aa6",
       "3-2-contract-amendments-to-spec-002": "79ed65540e26816d85777820e98e6c57ca8e15416c7496e8adb2e653f6050cf3",
       "3-3-time": "c816a9f5a10763239c964205f9b07c412ea41eb03c8c97eed2bae49649011ef7",
-      "3-4-admission-and-concurrency": "4679b9b7afcb7a9fc79cebc9a6266db4a51188136dc5dc86a9c9da4dc7bd70f8",
-      "3-5-cost-budgets": "566753381e2f8b8eae2ad62e311896a5d2b2643e8cd109b523cc3411b5ac9ffd",
+      "3-4-admission-and-concurrency": "4cfa11bbd4d844c2c970117e366c3eac7dfa691a51d764f28043ddf36219d75d",
+      "3-5-cost-budgets": "93dbaff14197383b940902aa573f69c08148a19a6cc125561f48a69938ba8d7d",
       "3-6-retries-and-runtime-fallback": "d5b9224dc90137edf381845b12ac3cc24ac1909fd36e3fef75de144260e5d2d8",
       "3-7-cancellation": "61ef258cf1fb19ee1d8843933b974936a2e871c71cfb7e2fc705d9cf0538adc5",
       "3-8-judgment-equivalence": "62d6f9c8cc3e79a71674b7891f87175f8e65cf5895534850d5e1b6061fa06bc0",
       "3-9-evidence": "b17795f0ba854e00aad7a8a1c86077dca56cc4689b68dd7e2ac443c41c363262",
-      "3-behavior": "766d96f42b553f37096a7d1060e6a2e6ab046c4bb1501b2d3b29729c9310c286",
+      "3-behavior": "a35de279e51806f7feb1bcc3a040ea74a1e7a8dd6fefda188729ee5feb053ba6",
       "4-out-of-scope": "3a24c8cacecbea17adff82dde1cc1854d5f08569af0640d641f794433be1377f",
       "5-observable-negative-cases": "32add3db5c0df095d5480a5e007eca0bf12a07aafbaccfffc7aff6a789b79647",
       "acceptance": "8d937cc0d6127da1b16df87ec03bac056628e9369743cede203ef3228f9358ba",
       "decision-history": "0c17f66256b6e7e0498627e2e2b7ecad32f058766ac2d6e8a710a4a1249c5555",
       "engineering-choices": "362aa18080183b13141dd3a5a4b76862cd129eca0caa311cae657de9baa7f79f",
-      "implementation-record": "78e89a68e04ac36868a31bd795b50a9c104b2866340b1c02897cdb192b91f7f7",
+      "implementation-record": "46bcf0f674c20f1dfaebb88931211252c56401ab623964550d0a7d6f55d902c6",
       "toolchain-compatibility-record-2026-12-01": "8064f3af0efce8e1528cc3638cb89a8bae5bd75813d1200b13e57e53f3306505",
       "tooling-compatibility-record-2026-10-02": "cd2239b548f854fe268d89c4eab4a9961e2731f7bb7e764cc70d976eea1cf538",
       "verification": "65f74a55c970783d227f0552a3649ed4b047384c09bcb0135b5683ad66afeae2"
@@ -118,6 +118,6 @@
     "summary": "Increment 2: `rustev-runtime` drives the pure core's staged evaluation through backend seams on Tokio (R-03) under explicit bounds: injectable monotonic time and one end-to-end deadline, bounded admission and concurrency, cost budgets reserved before dispatch with honest settlement, bounded retries and runtime fallback declared in an identified execution policy that is part of plan identity, cancellation that never claims more than the backend acknowledged, and evidence delivery under a declared sink policy. Amends spec 002: plan schema 2, the execution-policy and run-record documents, a pre-supply output check, and the backend and sink seams. Batching, duplicate suppression and caches are deferred by name.\n",
     "title": "Runtime execution and evidence emission"
   },
-  "shardHash": "41179b3966ffb94aa6544604189da44ae65017ce144862bfb230861e2c43cb89",
+  "shardHash": "ea63c5798c23add237e558bf8901243463eeede05bf9b9748ffd0a14a63e5482",
   "specVersion": "1.11.0"
 }

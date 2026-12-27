@@ -12,7 +12,7 @@ use rustev_contract::evidence::{
 use rustev_contract::grade::{
     AbsentReason, AsOf, Basis, Grade, MergeSide, Presence, ValueGrade, ValueMeta, value_digest,
 };
-use rustev_contract::judgment::Unresolved;
+use rustev_contract::judgment::{Derivation, Unresolved};
 use rustev_contract::snapshot::Entry;
 use rustev_contract::time::Timestamp;
 use serde_json::Value as Json;
@@ -133,12 +133,40 @@ fn strip(m: &ValueMeta) -> ValueMeta {
 }
 
 /// What one input's validation produced, beside its value or reason.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub(crate) struct InputQuality {
+    /// The class of the accepted entries, whether the input resolves or not.
+    pub class: Derivation,
     pub meta: Option<Meta>,
     pub presence: Option<Presence>,
     pub entries: Option<Vec<EntryEvidence>>,
     pub resolution: Option<Resolution>,
+}
+
+impl Default for InputQuality {
+    fn default() -> Self {
+        Self {
+            class: accepted_class(&[]),
+            meta: None,
+            presence: None,
+            entries: None,
+            resolution: None,
+        }
+    }
+}
+
+/// An input's class: the most derived accepted entry decides, used or not,
+/// whether the input resolves or not (spec 002, 3.12.2). With no accepted
+/// entry nothing model-derived was read.
+pub(crate) fn accepted_class(accepted: &[&Entry]) -> Derivation {
+    if accepted
+        .iter()
+        .any(|e| e.provenance == ProvenanceClass::ModelDerived)
+    {
+        Derivation::ModelDerived
+    } else {
+        Derivation::ExactDerived
+    }
 }
 
 fn rule_of(d: &Disagreement) -> ResolutionRule {
@@ -159,7 +187,7 @@ pub(crate) fn validate_input(
     entries: &[&Entry],
     grading: Option<&Grading>,
     now: Timestamp,
-) -> (Result<(Value, Derived, Entry), Unresolved>, InputQuality) {
+) -> (Result<(Value, Entry), Unresolved>, InputQuality) {
     let field = || vec![name.to_string()];
     let mut q = InputQuality::default();
     let mut records: Vec<EntryEvidence> = Vec::new();
@@ -211,6 +239,7 @@ pub(crate) fn validate_input(
         }
         records.push(rec);
     }
+    q.class = accepted_class(&admitted.iter().map(|(_, e)| *e).collect::<Vec<_>>());
     let graded = grading.is_some();
     // Entries are recorded for a graded input, and for an ungraded one only
     // when an entry carries a claim (3.3.5).
@@ -393,16 +422,6 @@ pub(crate) fn validate_input(
     }
     q.meta = Some(Meta { whole, node });
     finish(&mut q, records);
-    // The most derived accepted entry decides, outvoted or not, as for a
-    // plan 2 input (spec 002, 3.12.2).
-    let derived = if admitted
-        .iter()
-        .any(|(_, e)| e.provenance == ProvenanceClass::ModelDerived)
-    {
-        Derived::Model
-    } else {
-        Derived::Exact
-    };
     // A top value that fails its presence predicate is missing (3.4.4).
     if let Value::Absent(a) = &value {
         q.presence = Some(Presence::Absent {
@@ -412,14 +431,7 @@ pub(crate) fn validate_input(
         return (Err(Unresolved::missing(field())), q);
     }
     q.presence = Some(Presence::Present);
-    (Ok((value, derived, used.clone())), q)
-}
-
-/// The derivation class an input's accepted entries give it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Derived {
-    Exact,
-    Model,
+    (Ok((value, used.clone())), q)
 }
 
 /// The metadata a read sees.

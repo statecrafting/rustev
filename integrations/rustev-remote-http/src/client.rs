@@ -1327,8 +1327,17 @@ async fn cancel_member(
     }
     let ids = vec![attempt_id.to_string()];
     if awaiting {
-        let confirmed = send_cancel(inner, ids, inner.config.phases.cancel_budget(budget))
-            .await
+        let reply = send_cancel(inner, ids, inner.config.phases.cancel_budget(budget)).await;
+        let detail = match &reply {
+            CancelReply::OtherVersion(v) => format!(
+                "cancel requested; its answer is refused: {}: {}",
+                RemoteCode::IdentityMismatch.as_str(),
+                other_version(*v, inner.version)
+            ),
+            _ => "cancel requested".into(),
+        };
+        let confirmed = reply
+            .answers()
             .and_then(|answers| stopped_charge(&answers, attempt_id))
             .map(|c| convert_charge(c, inner.config.unit_rate));
         let outcome = cancel_outcome(true, support, confirmed);
@@ -1357,10 +1366,11 @@ async fn cancel_member(
                 binding: inner.binding.clone(),
             });
         }
-        return cancelled_report(outcome, "cancel requested");
+        return cancelled_report(outcome, &detail);
     }
     // Answer now; a confirmation that arrives later is offered for
-    // reconciliation, never supplied.
+    // reconciliation, never supplied. Only `confirmed` cancellation confirms:
+    // under `best_effort` the cancel is sent and its answer decides nothing.
     let (inner2, ex2, id) = (inner.clone(), ex.clone(), attempt_id.to_string());
     let cancel_budget = inner
         .config
@@ -1369,6 +1379,8 @@ async fn cancel_member(
     tokio::spawn(async move {
         let confirmed = send_cancel(&inner2, ids, cancel_budget)
             .await
+            .answers()
+            .filter(|_| support == CancelSupport::Confirmed)
             .and_then(|answers| stopped_charge(&answers, &id))
             .map(|c| convert_charge(c, inner2.config.unit_rate));
         let Some(c @ Charge::Observed { units }) = confirmed else {
@@ -1413,7 +1425,39 @@ fn stopped_charge(answers: &CancelResponse, attempt_id: &str) -> Option<Charge> 
     }
 }
 
-async fn send_cancel(
+/// What came back for a cancel message.
+enum CancelReply {
+    Answered(CancelResponse),
+    /// An answer under a version other than the negotiated one: refused as
+    /// `identity_mismatch`, like an infer answer (spec 020, 3.7).
+    OtherVersion(u32),
+    /// No usable answer.
+    Nothing,
+}
+
+impl CancelReply {
+    fn answers(self) -> Option<CancelResponse> {
+        match self {
+            CancelReply::Answered(r) => Some(r),
+            _ => None,
+        }
+    }
+}
+
+/// The detail of an answer refused for its protocol version.
+fn other_version(got: u32, negotiated: u32) -> String {
+    format!("protocol version {got} where {negotiated} was negotiated")
+}
+
+async fn send_cancel(inner: &Arc<Inner>, attempt_ids: Vec<String>, budget: Budget) -> CancelReply {
+    match post_cancel(inner, attempt_ids, budget).await {
+        Some(r) if r.version == inner.version => CancelReply::Answered(r),
+        Some(r) => CancelReply::OtherVersion(r.version),
+        None => CancelReply::Nothing,
+    }
+}
+
+async fn post_cancel(
     inner: &Arc<Inner>,
     attempt_ids: Vec<String>,
     budget: Budget,
@@ -1651,10 +1695,7 @@ fn read_response(
         Ok(r) => {
             return all(
                 RemoteCode::IdentityMismatch,
-                format!(
-                    "protocol version {} where {} was negotiated",
-                    r.version, inner.version
-                ),
+                other_version(r.version, inner.version),
                 None,
             );
         }
@@ -1676,7 +1717,9 @@ fn read_response(
         Charge::Unknown => None,
     };
     record.exchange_charge = total;
-    let reported = (resp.charge != Charge::Unknown).then_some(total);
+    // The answer states a charge, `unknown` included; an amount with no value
+    // in the deployment's units is `unknown` too (3.6).
+    let reported = Some(total);
     let served = match served_identity(&terms.served, resp.served.identity.as_deref()) {
         Ok(s) => s,
         Err(m) => {

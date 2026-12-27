@@ -215,8 +215,10 @@ the pure core computes from the same validated step values.
 5. Dropping a decision's future, queued or admitted, is not cancellation: it
    releases every permit it holds and settles each dispatched attempt's
    reservation as an unknown charge (liability, never a refund), but no run
-   record is built or delivered, and the runtime counts it as `abandoned` in
-   memory.
+   record is built or delivered after the drop, and the runtime counts it as
+   `abandoned` in memory. A record already handed to the sink when the future
+   is dropped (`fail_decision`, 3.9.4) cannot be recalled: the sink may hold
+   it, and the decision is counted as `abandoned` all the same.
 
 ### 3.5 Cost budgets
 
@@ -254,7 +256,9 @@ the pure core computes from the same validated step values.
      future ended.
 5. **Reconciliation.** A later observed charge for an attempt id moves its
    liability to observed spend on a ledger the host still holds (the shared
-   ledger); the delivered run record is never rewritten. The shared ledger
+   ledger); the delivered run record is never rewritten. The bound rule of
+   3.5.4 applies to a reconciled charge: one above the attempt's `bounded`
+   reservation is recorded as a bound violation. The shared ledger
    keeps one entry per unreconciled unknown charge; its lifetime and growth
    are the host's to manage.
 6. **Labels.** The run record reports the mode, the limit, observed spend,
@@ -586,6 +590,14 @@ ledger refuses an undisclosed or unenforceable cost, and an estimate is never
 reported as a known final cost (3.5). Fallback: a new target gets its own
 retry count, and its descriptor and cost model are checked at prepare. A
 decision id of exactly 256 bytes is accepted.
+
+**2026-12-26, amended in place: 3.4.5 and 3.5.5 (A-107).** 3.5.5 now says
+that the bound rule of 3.5.4 applies to a reconciled charge, and the shared
+ledger counts such a charge above its bounded reservation as a violation.
+3.4.5 now says what holds for a record already handed to the sink when the
+decision's future is dropped; the code already behaved so. The text and the
+code land together, so this spec stays `complete`. No public type changes.
+Tests: the ledger's unit tests and `tests/admission.rs`.
 
 ## Decision history
 

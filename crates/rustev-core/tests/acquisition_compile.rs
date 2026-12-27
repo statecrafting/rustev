@@ -793,3 +793,50 @@ fn an_acquisition_source_has_a_version_in_form() {
         assert!(r.detail.contains("MAJOR.MINOR.PATCH"), "{}", r.detail);
     }
 }
+
+/// Spec 036, 3.5.2: a mapped response field's bounds are no wider than the
+/// pool field's.
+#[test]
+fn a_mapped_response_field_fits_its_pool_field() {
+    for (response, pool, fits) in [
+        (
+            json!({"text":{"max_bytes":64}}),
+            json!({"text":{"max_bytes":64}}),
+            true,
+        ),
+        (
+            json!({"text":{"max_bytes":32}}),
+            json!({"text":{"max_bytes":64}}),
+            true,
+        ),
+        (
+            json!({"text":{"max_bytes":65}}),
+            json!({"text":{"max_bytes":64}}),
+            false,
+        ),
+        (
+            json!({"enum":{"options":["a"]}}),
+            json!({"enum":{"options":["a","b"]}}),
+            true,
+        ),
+        (
+            json!({"enum":{"options":["a","c"]}}),
+            json!({"enum":{"options":["a","b"]}}),
+            false,
+        ),
+        (json!("integer"), json!({"text":{"max_bytes":64}}), false),
+    ] {
+        let sources = ["catalog", "other"].map(|n| {
+            let mut v = serde_json::to_value(source(n)).unwrap();
+            v["operations"][0]["item"][0]["type"] = response.clone();
+            serde_json::from_value::<SourceDescriptor>(v).unwrap()
+        });
+        let d = mutate(true, "/steps/0/body/widen/item/fields/0/type", pool.clone());
+        let got = compile_with_sources(&d, &[], &[], &sources, None);
+        if fits {
+            assert!(got.is_ok(), "{response} into {pool}: {:?}", got.err());
+        } else {
+            assert_eq!(got.unwrap_err().category, Category::SourceMapping);
+        }
+    }
+}

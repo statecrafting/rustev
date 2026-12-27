@@ -40,7 +40,7 @@
       "contentHash": "ac6680e5f798cae191590d3b051ae126d2bdcd42bc7067d5b0344392b388ba67"
     },
     "README.md": {
-      "contentHash": "be56a5e94bc75b48a559608e85da329e531738b29ff56e1f3b98124ccc1c8610"
+      "contentHash": "b835c0068429fc62ab79306cb27be87f5511a55914944a4e3c85d6670bc99481"
     },
     "backends/rustev-backend-rules/LICENSE": {
       "contentHash": "4c61361bb9199fac45f88e2eba0a7bc61d1a744e3b603315e5b84c8af846af87"
@@ -70,7 +70,7 @@
       "contentHash": "94ba0acf233d9d4f05bdabc69b50880028d4cc320218036652f9c5082abf84b0"
     },
     "docs/decisions/00-founding-decisions.md": {
-      "contentHash": "b0493fbb5652b580e5d036226ab2c0e34bbe04a83a6d593ee414877b27a09168"
+      "contentHash": "501a1ccb665aae1c62b0b82de2a674cadaa5b32eee695436b705cb342bef1155"
     },
     "docs/design/001-decision-engine-architecture.md": {
       "contentHash": "a0ed37cb903408a734f31724cc3f5647ee9bd402dd34f6831131966bad08c3ab"

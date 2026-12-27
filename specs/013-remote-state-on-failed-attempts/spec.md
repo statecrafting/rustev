@@ -74,13 +74,15 @@ backend and the runtime and eval test fixtures).
 
 ### 3.1 The attempt report
 
-`AttemptReport` gains `remote: RemoteEnd`, where `RemoteEnd` is
-`Finished` (the remote work, if any, is over as far as the adapter can
-establish) or `PossiblyContinuing` (request bytes left the process and
-nothing establishes that the remote side stopped). An in-process backend
-always reports `Finished`. A remote adapter reports `PossiblyContinuing`
-exactly when spec 009 3.6 prescribes charge `unknown` because the request
-was sent and no complete answer arrived.
+`AttemptReport` gains `remote: RemoteEnd`, where `RemoteEnd` is `Finished`
+(the remote work, if any, is over as far as the adapter can establish) or
+`PossiblyContinuing` (request bytes left the process and nothing establishes
+that the remote side stopped). An in-process backend reports `Finished`,
+with one exception: a cancelled run that it handed to a worker thread and
+whose end it did not observe is `PossiblyContinuing`, as spec 011 3.12.2
+requires of the embedding backend. A remote adapter reports
+`PossiblyContinuing` exactly when spec 009 3.6 prescribes charge `unknown`
+because the request was sent and no complete answer arrived.
 
 ### 3.2 Runtime derivation
 
@@ -165,6 +167,9 @@ acknowledgement is `Finished` with the reported charge. This replaces the
 sentence above on a report that raced a raised signal. Tests:
 `crates/rustev-runtime/tests/optimization.rs` and
 `crates/rustev-runtime/tests/dynamic.rs`.
+
+**2026-12-26, amended in place (A-107).** 3.1 names the exception spec 011
+makes for a run on a worker thread. The text changes; no behavior does.
 
 ## Verification
 

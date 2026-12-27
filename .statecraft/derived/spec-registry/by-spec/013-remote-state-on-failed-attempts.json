@@ -77,17 +77,17 @@
       }
     ],
     "sectionDigests": {
-      "013-remote-state-on-attempts-that-end-without-a-stop-amends-003": "0fe9fa9700f5b9da6bd31c2572c9767b221a307675ed0e5bdea70bc85b19f9c3",
+      "013-remote-state-on-attempts-that-end-without-a-stop-amends-003": "c41085c344db786216dbdb17f3715d3de00da210eb1ac0e5992ac62bdb06b80a",
       "1-purpose": "054d23e01905baacbfc642b68a01118142f4fe5e8b69f2168b2f485ac6c2a328",
       "2-territory": "aa682f5b3a9b7e276b89512894e8ee6ee2d3dfaf15b2c775c435ffbd2c3cef59",
-      "3-1-the-attempt-report": "aaa985e8ce68b05268f4b0befda1bd2bfece8ab480980a70e72512ec357fe58d",
+      "3-1-the-attempt-report": "882b24646f2f847a943606b5dcb6ca7bd0a9f10f3d5e84d1d55add10239bc4bf",
       "3-2-runtime-derivation": "0ff044e18c16b7b6faecd479352a8132a2776685a46736d706faa8a4d2d5c355",
       "3-3-compatibility": "bd6081541d09f69f26b3627e42be6dee0a334f5f9b13855f5da14dff9bb34a18",
-      "3-behavior": "711f588821a6ed204a0b7080503da1dea7ac58e4e3b401c27ce175c920ec3927",
+      "3-behavior": "f8abc7c1420e4feaae11dccf541b8eb054c6285f85b2062e680f2b2583ddc0a2",
       "4-out-of-scope": "8171fdec67211a083b2a5510cc988235816ad34adb0b968b4769b6459cf9ee2e",
       "5-observable-negative-cases": "3db4090261b6a7967a7390931ce36c3329eb1f2e25517599f5762da5c1e1a1f2",
       "acceptance": "7c61c3f0b0b4195302442d5cd7d7243dcd0f72b89ee4d8b8726ff0e87f9010d8",
-      "implementation-record": "e91340d41207c9a3f90ad53149c4e782ffedb878dc78cc6d098a380902611789",
+      "implementation-record": "8c47ede31eeda65d562fe3d64a36b7bef6cbc8b6197b5862582988a98b1a8190",
       "verification": "ab07cdb0ba2a19ba7b0e1327c8b30defdadd95120e64f2515e7db8670a73b42c"
     },
     "sectionHeadings": [
@@ -109,6 +109,6 @@
     "summary": "A separately reviewable amendment of approved spec 003 (R-16), chosen by the owner in R-28 for the gap spec 009 5.1 records: the runtime derives `possibly_continuing` only from cancellation, so an attempt whose request left the process and whose connection then failed is recorded as `finished` although remote work and charges may continue. This adds one field to the attempt report through which an adapter states that remote work may continue, and one derivation rule in the runtime. The `rustev.run/1` schema and every existing record's bytes are unchanged. Approved (A-07) and implemented.\n",
     "title": "Remote state on attempts that end without a stop (amends 003)"
   },
-  "shardHash": "f4ee8ecc569177a6b2826b7b630687ecd73737c0e012398ff0c6dda4c9583711",
+  "shardHash": "b7e151c73b885cc2107d8ac5bba53c6de2cb286b145da4483435a8cc31ea4046",
   "specVersion": "1.11.0"
 }

@@ -657,9 +657,5 @@ fn bad_page(detail: impl Into<String>) -> Unresolved {
     }
 }
 fn fault(f: crate::expr::Fault) -> Unresolved {
-    match f {
-        crate::expr::Fault::Missing(s) | crate::expr::Fault::Absent(s) => Unresolved::missing([s]),
-        crate::expr::Fault::Conflict(s) => Unresolved::conflict([s]),
-        crate::expr::Fault::Invalid(s) => Unresolved::invalid([], s),
-    }
+    f.unresolved([])
 }

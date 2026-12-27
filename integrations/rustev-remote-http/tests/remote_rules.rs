@@ -12,8 +12,8 @@ use std::time::Duration;
 use common::*;
 use rustev_contract::Identified;
 use rustev_contract::remote::{
-    Batching, Disclosure, ExchangeRecord, InferItem, InferRequest, InferResponse, ItemResult,
-    RemoteCode, RemoteTerms, ServedTerms,
+    Batching, CancelSupport, Disclosure, ExchangeRecord, InferItem, InferRequest, InferResponse,
+    ItemResult, RemoteCode, RemoteTerms, ServedTerms,
 };
 use rustev_contract::run::{Charge, CostBound, CostModel};
 use rustev_contract::{Document, schema};
@@ -22,6 +22,7 @@ use rustev_core::seams::{
 };
 use rustev_remote_http::budget::Budget;
 use rustev_remote_http::client::{RemoteClient, SetupError};
+use rustev_remote_http::cost::UnitRate;
 use rustev_remote_http::exchange::{ExchangeSink, ReconciliationOffer, RetainedBytes};
 use rustev_remote_http::http::{Endpoint, HttpPool, HttpReply, HttpTransport};
 use rustev_remote_http::pool::{OnExhaustion, PoolPolicy};
@@ -511,4 +512,200 @@ async fn a_final_charge_no_caller_waits_for_is_offered() {
         (offers[0].attempt_id.as_str(), offers[0].observed_units),
         ("left/1", 1)
     );
+}
+
+// ---------------------------------------------------------------------------
+// Charges stated as unknown, and what a cancel answer establishes
+// ---------------------------------------------------------------------------
+
+/// A refusal whose charge the hosted backend states as unknown stays
+/// unknown, also when refusals are documented as not charged (3.6).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_refusal_that_states_an_unknown_charge_stays_unknown() {
+    for (class, detail, code) in [
+        (
+            AdapterFailure::Permanent,
+            "SYNTHETIC",
+            RemoteCode::MalformedRequest,
+        ),
+        (
+            AdapterFailure::Overloaded,
+            "SYNTHETIC",
+            RemoteCode::Overloaded,
+        ),
+        (
+            AdapterFailure::Overloaded,
+            "remote:rate_limited: SYNTHETIC",
+            RemoteCode::RateLimited,
+        ),
+    ] {
+        let s = scripted_head(move |_| Answer::Fail(class, detail.into(), Charge::Unknown));
+        let (_srv, h) = serve(ServerConfig::default(), vec![hosted(Handle(s))]).await;
+        let (c, _) = connect(client_config(&h.url(), "synthetic-linear-head")).await;
+        let r = topic_call(&c, "unknown/1").await;
+        let got = failure(&r);
+        assert_eq!((got.0, got.1), (class, Some(code)));
+        assert_eq!(r.charge, Charge::Unknown, "{code:?}");
+    }
+}
+
+/// A stated charge that has no value in the deployment's units is unknown,
+/// for a refusal as for any other answer (3.6).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_refusal_charge_that_cannot_be_converted_is_unknown() {
+    for (units, expected) in [
+        (3, Charge::Observed { units: 6 }),
+        (u64::MAX, Charge::Unknown),
+    ] {
+        let srv = canned_backend(linear_head(), terms(), move |body| {
+            let mut v = infer_answer(
+                body,
+                &linear_head(),
+                json!({"failure": {"code": "capability", "detail": "SYNTHETIC"}}),
+            );
+            v["charge"] = json!({"observed": {"units": units}});
+            ok_json(&v)
+        })
+        .await;
+        let mut cfg = client_config(&srv.url(), "synthetic-linear-head");
+        cfg.unit_rate = UnitRate::parse("2").unwrap();
+        let (c, _) = connect(cfg).await;
+        let r = topic_call(&c, "convert/1").await;
+        assert_eq!(failure(&r).1, Some(RemoteCode::Capability));
+        assert_eq!(r.charge, expected, "{units}");
+    }
+}
+
+/// A remote side that never answers infer, and answers each cancel `stopped`
+/// for `units` under protocol `version`.
+async fn stopping(support: CancelSupport, version: u32, units: u64) -> CannedServer {
+    let describe = describe_body(
+        &linear_head(),
+        RemoteTerms {
+            cancellation: support,
+            ..terms()
+        },
+    );
+    canned(move |path, body| match path {
+        "/rustev/remote/1/describe" => Canned::Reply(200, vec![], describe.clone()),
+        "/rustev/remote/1/cancel" => {
+            let req: Json = serde_json::from_slice(body).unwrap();
+            ok_json(
+                &json!({"schema": "rustev.remote-cancel/1", "version": version,
+                "answers": [{"attempt_id": req["attempt_ids"][0],
+                    "answer": {"stopped": {"charge": {"observed": {"units": units}}}}}]}),
+            )
+        }
+        _ => Canned::Hang,
+    })
+    .await
+}
+
+/// Call `c` and raise the signal once the infer request reached `srv`.
+async fn cancelled_call(c: &RemoteClient, srv: &CannedServer) -> AttemptReport {
+    let signal = CancelSignal::new();
+    let (raised, hits) = (signal.clone(), srv.hits.clone());
+    tokio::spawn(async move {
+        wait_until(|| hits.load(Ordering::SeqCst) >= 2).await;
+        raised.raise();
+    });
+    call(c, "stop/1", &topic_projection(), 2_000, &signal).await
+}
+
+/// A `stopped` answer that comes after the attempt reported is offered for
+/// reconciliation under `confirmed` cancellation, and never under
+/// `best_effort`, whose answer establishes no final charge (3.4.3).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn only_a_confirmed_stop_is_offered_for_reconciliation() {
+    for (support, offered) in [
+        (CancelSupport::Confirmed, vec![4]),
+        (CancelSupport::BestEffort, vec![]),
+    ] {
+        let srv = stopping(support, 1, 4).await;
+        let mut cfg = client_config(&srv.url(), "synthetic-linear-head");
+        cfg.await_cancel_confirmation = false;
+        let (c, sink) = connect(cfg).await;
+        let r = cancelled_call(&c, &srv).await;
+        assert_eq!(
+            (r.cancel, r.charge),
+            (CancelAck::Unconfirmed, Charge::Unknown)
+        );
+        // The cancel is sent under either declaration.
+        wait_until(|| srv.hits.load(Ordering::SeqCst) >= 3).await;
+        sink.until_records(1).await;
+        if offered.is_empty() {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        } else {
+            wait_until(|| !sink.offers().is_empty()).await;
+        }
+        let units: Vec<u64> = sink.offers().iter().map(|o| o.observed_units).collect();
+        assert_eq!(units, offered, "{support:?}");
+    }
+}
+
+/// A cancel answer that names another protocol version than the negotiated
+/// one is refused as `identity_mismatch` and confirms nothing (3.4.3).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cancel_answer_of_another_version_is_refused_by_name() {
+    for (version, ack, charge) in [
+        (1, CancelAck::Stopped, O1),
+        (2, CancelAck::Unconfirmed, Charge::Unknown),
+    ] {
+        let srv = stopping(CancelSupport::Confirmed, version, 1).await;
+        let mut cfg = client_config(&srv.url(), "synthetic-linear-head");
+        cfg.await_cancel_confirmation = true;
+        let (c, sink) = connect(cfg).await;
+        let r = cancelled_call(&c, &srv).await;
+        assert_eq!((r.cancel, r.charge), (ack, charge), "version {version}");
+        let (class, code, detail) = failure(&r);
+        assert_eq!(
+            (class, code),
+            (AdapterFailure::Cancelled, Some(RemoteCode::Cancelled))
+        );
+        assert_eq!(
+            detail.contains("identity_mismatch: protocol version 2 where 1 was negotiated"),
+            version == 2,
+            "{detail}"
+        );
+        assert!(sink.offers().is_empty());
+    }
+}
+
+/// A hosted report whose work may go on reaches the caller as such: possibly
+/// continuing, with an unknown charge whatever the report priced (spec 013,
+/// 3.2.2). It is never sent as a refusal, which would say no work was taken.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_hosted_report_that_may_continue_stays_unpriced_and_continuing() {
+    use AdapterFailure::{Overloaded, Permanent, Transient};
+    for (class, detail, code) in [
+        (Transient, "SYNTHETIC", "remote:remote_error"),
+        (
+            Transient,
+            "remote:remote_deadline: SYNTHETIC",
+            "remote:remote_deadline",
+        ),
+        (
+            Permanent,
+            "remote:malformed_response: SYNTHETIC",
+            "remote:malformed_response",
+        ),
+        (Permanent, "SYNTHETIC", "remote:malformed_response"),
+        (Overloaded, "SYNTHETIC", "remote:remote_error"),
+    ] {
+        let s = scripted_head(move |_| {
+            Answer::Fail(class, detail.into(), Charge::Observed { units: 5 })
+        })
+        .with_remote(RemoteEnd::PossiblyContinuing);
+        let (_srv, h) = serve(ServerConfig::default(), vec![hosted(Handle(s))]).await;
+        let (c, _) = connect(client_config(&h.url(), "synthetic-linear-head")).await;
+        let r = call(&c, "go/1", &topic_projection(), 5_000, &CancelSignal::new()).await;
+        assert_eq!(
+            (r.charge, r.remote),
+            (Charge::Unknown, RemoteEnd::PossiblyContinuing),
+            "{class:?} {detail}: {r:?}"
+        );
+        let told = r.result.unwrap_err().1;
+        assert!(told.starts_with(code), "{class:?} {detail}: {told}");
+        assert!(told.contains("SYNTHETIC"), "{told}");
+    }
 }

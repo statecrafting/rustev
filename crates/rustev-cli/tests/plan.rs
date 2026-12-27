@@ -224,18 +224,12 @@ fn refusal_inputs(s: &Scratch) -> Vec<(u8, Vec<String>)> {
     out
 }
 
-/// The README shows the lodging plan's compile output with a shortened plan
-/// id. The id changes with every release; 0.8.0 to 0.9.0 shipped a stale one.
+/// The README shows a shortened plan id for the lodging plan. `readme.rs`
+/// compiles the package's definition and compares it with that id.
 #[test]
-fn the_readme_shows_the_lodging_plan_id_this_version_compiles() {
+fn the_readme_shows_one_shortened_lodging_plan_id() {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
     let readme = std::fs::read_to_string(format!("{root}/README.md")).unwrap();
-    let golden = std::fs::read(format!(
-        "{root}/crates/rustev-cli/tests/golden/lodging.compile.json"
-    ))
-    .unwrap();
-    let golden: serde_json::Value = serde_json::from_slice(&golden).unwrap();
-    let plan_id = golden["plan_id"].as_str().unwrap();
     let samples: Vec<serde_json::Value> = readme
         .lines()
         .filter(|l| l.starts_with(r#"{"command":"plan compile""#))
@@ -245,10 +239,6 @@ fn the_readme_shows_the_lodging_plan_id_this_version_compiles() {
     let shown = samples[0]["plan_id"].as_str().unwrap();
     let prefix = shown.strip_suffix('…').expect("a shortened plan id");
     assert_eq!(prefix.len(), "sha256:".len() + 8, "{shown}");
-    assert!(
-        plan_id.starts_with(prefix),
-        "README.md shows {shown}, but this version compiles {plan_id}"
-    );
 }
 
 #[test]

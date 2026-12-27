@@ -377,8 +377,11 @@ candidate id ascending.
    transitively, sorted.
 2. A semantic step value is `model-derived`. An input's class is
    `model-derived` when its accepted entry's provenance is `model-derived`,
-   otherwise `exact-derived`. A value computed exactly (an exact step, or the
-   policy producing the judgment) from a set of read values is
+   otherwise `exact-derived`. An unresolved input has the class of its
+   accepted entries: `model-derived` when any accepted entry's provenance is
+   `model-derived`, otherwise, or with no accepted entry, `exact-derived`. A
+   value computed exactly (an exact step, or the policy producing the
+   judgment) from a set of read values is
    `exact-derived` when every read value is `exact-derived` or nothing is
    read, and `mixed-derived` otherwise.
 3. The plan records each step's static class, computed from the declared
@@ -557,6 +560,21 @@ adjustment that saturates (3.11); a backend that lacks an option, and which
 of two capable backends is bound; and the value kinds: masses kept as
 supplied, scores compared only within their scope, and no conversion between
 any two kinds.
+
+**2026-12-26, amended in place: 3.12.2 names the class of an unresolved
+input (A-107).** The class comes from the accepted entries whether or not the
+input resolves, for both snapshot versions. Two rules are held as they were
+written. A fault in a policy rule's predicate has the reason an operator
+gives it (3.8): a missing rate, or a null or absent field (spec 032, 3.4.4),
+is `missing_evidence`, two different rates are `conflict`, and overflow stays
+`invalid_input` with the same detail. The type phase reports the first
+ill-typed step in declaration order (3.9.4); a step that reads an untyped one
+is not itself reported. The text and the code land together, so this spec
+stays `complete`. No golden, schema, public type or `PlanId` changes. Such a
+decision now records another class or reason, so replaying a bundle recorded
+before this change under the same compiler version reports `Diverged` for it;
+after a version change the plan is `compiler-changed`, as for any decision.
+Tests: `tests/evaluation.rs` and `tests/regressions.rs`.
 
 ## Decision history
 

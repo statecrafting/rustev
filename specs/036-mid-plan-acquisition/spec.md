@@ -425,9 +425,9 @@ changes; until then they are reachable through the library only.
    - `item`: the pool's item record (spec 002 record fields);
    - `sources`: 1 to 4 entries, each a source, an operation and `map`, a
      total mapping from every pool item field to a response item field.
-     A mapping is exact: the response field's declared type must equal the
-     pool field's type (spec 002 type equality, including bounds no wider
-     than the pool's), and the pool field takes the response field's
+     The response field's declared type must be the pool field's type with
+     bounds no wider than the pool's: a text or list bound at most as large,
+     and an enum with no other option. The pool field takes the response field's
      declared provenance, grade and freshness. Nothing else is mapped;
      unmapped response fields are dropped and listed in the plan;
    - `base_request`: field values as 3.4.2, shared by every tier; tiers on
@@ -1219,6 +1219,11 @@ differs from the captured one is matched by its identity (3.15.4), so it is
 missing too and the case is `acquisition-not-captured` (3.15.5). Tests:
 `crates/rustev-core/tests/acquisition_eval.rs`,
 `crates/rustev-eval/tests/acquisition_replay.rs`.
+
+**2026-12-26, amended in place (A-107).** 3.5.2: a mapped response field may
+have narrower bounds than its pool field. The refusal's text says "fitting"
+where it said "equal". The text and the code land together, so this spec stays
+`complete`. Test: `crates/rustev-core/tests/acquisition_compile.rs`.
 
 ## Decisions at approval
 

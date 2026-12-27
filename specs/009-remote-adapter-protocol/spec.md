@@ -230,7 +230,13 @@ reach a backend in another process.
    - `unconfirmed` otherwise, with charge `unknown` unless a final charge was
      reported, so the runtime keeps the reservation as liability
      (spec 003, 3.5.4).
-   `best_effort` cancellation never yields `stopped`.
+   `best_effort` cancellation never yields `stopped`: a `stopped` answer
+   under it establishes no final charge, so it is neither reported nor
+   offered for reconciliation (4 below). A cancel answer that names a
+   protocol version other than the negotiated one is refused as
+   `identity_mismatch` (spec 020, 3.7) and confirms nothing: the attempt
+   stays `cancelled`, `unconfirmed`, with charge `unknown`, and when it
+   waited for that answer its failure detail names the refusal.
 4. **Possibly continuing.** Spec 003 records `possibly_continuing` for an
    attempt whose cancellation was not confirmed. An adapter therefore never
    converts "I stopped waiting" into "it stopped". A response that arrives
@@ -293,6 +299,10 @@ decision (spec 003, 3.6). A 4xx status the table does not name is
 `malformed_request`; a status the adapter cannot classify is `remote_error`.
 `observed{0}` for a refusal is permitted only when the remote side
 documents that refused requests are not charged; otherwise `unknown`.
+"As reported" covers every answer that states a charge. A stated `unknown`,
+and a stated amount that has no value in the deployment's units (3.8.1), are
+`unknown` for every code, and never `observed{0}`. The "else" applies only to
+an answer that states no charge, such as a bare HTTP refusal status.
 
 ### 3.7 Model and served identity
 
@@ -566,6 +576,10 @@ Engineering choices made by the implementing agent, not by the owner:
 - The server maps a hosted `permanent` failure to `malformed_request`,
   `transient` to `remote_error` and `overloaded` to `overloaded`, keeping a
   `remote:<code>` prefix of the same class when the hosted detail has one.
+  A hosted failure whose work may go on is sent with charge `unknown` and a
+  code a client reads as possibly continuing: its own when it is one, else
+  `malformed_response` for `permanent` and `remote_error` for the other
+  classes, `overloaded` included. It is never sent as a refusal.
   The hosted backend never sees a principal (3.1.3).
 - `remote_error` and `remote_deadline` with charge `unknown` after the
   request was sent are recorded possibly continuing, like
@@ -645,6 +659,18 @@ caller stops waiting before that, the result is never supplied and its final
 charge is offered for reconciliation. An attempt called directly, not
 through the runtime, can so return after its budget by the time the sink
 takes. No document, schema or public type changes. Tests:
+`tests/remote_rules.rs`.
+
+**2026-12-26, amended in place: the reading where an answer establishes no
+charge (A-107).** The owner decided that 3.4.3 and 3.6 take the safe reading. A
+stated `unknown` charge, and one that cannot be converted, stay `unknown` for
+a refusal; a `stopped` answer under `best_effort` cancellation is not offered
+for reconciliation; and a cancel answer under another protocol version is
+refused with the existing code `identity_mismatch`, the code an infer answer
+of another version already has. A hosted failure whose work may go on is sent
+as such, an `overloaded` one as `remote_error`. The text and the code land together, so this
+spec stays `complete`. No document, schema or public type changes;
+`taxonomy::charge_for` now returns a reported `unknown` unchanged. Tests:
 `tests/remote_rules.rs`.
 
 ## Verification

@@ -43,7 +43,7 @@ use tokio::time::Instant;
 
 use crate::cost::sum_charges;
 use crate::http::Secret;
-use crate::taxonomy::{code_of_detail, failure_class, is_local_only};
+use crate::taxonomy::{code_of_detail, failure_class, is_local_only, remote_end};
 use crate::wire::digest_bytes;
 
 /// Paths of the three documents (3.11).
@@ -790,8 +790,11 @@ fn unconfirmed_deadline() -> Recorded {
 /// The hosted report, one to one: output, or the failure's own code when
 /// its detail carries one of the same class, else the class's code. Codes
 /// only a client can observe (`transport_*`) are never sent on: a hosted
-/// backend's own transport failure is a `remote_error` here.
+/// backend's own transport failure is a `remote_error` here. A report whose
+/// work may go on is sent with charge `unknown` whatever it says (spec 013,
+/// 3.2.2), under a code a client reads as possibly continuing.
 fn map_report(r: AttemptReport, deadline_hit: bool, cancel_requested: bool) -> Recorded {
+    let continuing = r.remote == RemoteEnd::PossiblyContinuing;
     let result = match r.result {
         Ok(o) => ItemResult::Output(o),
         // `remote_deadline` only for a stop the hosted backend confirmed.
@@ -812,8 +815,13 @@ fn map_report(r: AttemptReport, deadline_hit: bool, cancel_requested: bool) -> R
                     .strip_prefix(&format!("remote:{}", c.as_str()))
                     .unwrap_or("")
                     .trim_start_matches(": ");
-                failure(c, rest)
+                if continuing && !may_continue(c) {
+                    failure(continuing_code(class), &d)
+                } else {
+                    failure(c, rest)
+                }
             }
+            _ if continuing => failure(continuing_code(class), &d),
             _ => failure(
                 match class {
                     AdapterFailure::Transient => RemoteCode::RemoteError,
@@ -826,9 +834,29 @@ fn map_report(r: AttemptReport, deadline_hit: bool, cancel_requested: bool) -> R
     };
     Recorded {
         result,
-        charge: r.charge,
+        charge: if continuing {
+            Charge::Unknown
+        } else {
+            r.charge
+        },
         ack: r.cancel,
         remote: r.remote,
+    }
+}
+
+/// Whether a client reads `code` with an `unknown` charge as possibly
+/// continuing.
+fn may_continue(code: RemoteCode) -> bool {
+    remote_end(code, true, Charge::Unknown) == RemoteEnd::PossiblyContinuing
+}
+
+/// The code of a failure whose work may go on and whose own code does not
+/// say so. Never a refusal, which would say that no work was taken: the
+/// request was taken and no complete answer came back.
+fn continuing_code(class: AdapterFailure) -> RemoteCode {
+    match class {
+        AdapterFailure::Permanent => RemoteCode::MalformedResponse,
+        _ => RemoteCode::RemoteError,
     }
 }
 

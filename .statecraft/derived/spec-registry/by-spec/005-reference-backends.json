@@ -42,7 +42,7 @@
     "id": "005-reference-backends",
     "implementation": "complete",
     "sectionDigests": {
-      "005-deterministic-rules-backend": "d2209f13979bd2908eb91a564639b44af61a772db847c71985c558e181b77f54",
+      "005-deterministic-rules-backend": "cb81522ebc0015683ec26228fa7c530a0bea47b71f6be3fc41da986735bf6733",
       "1-purpose": "8a10dc63a855787396e38a7b59b3f00ab8eaa8eb64081e27d7feb2fd0926c249",
       "2-territory": "455cf037b0000dafdbc216f998eb256263a4a82c136ae25656efea8b7716e6ea",
       "3-1-scope": "9c83521a6e32243d456373b8589403b6488c67b7004db9f50f64c469b4a0b484",
@@ -53,7 +53,7 @@
       "3-14-provenance": "0a8bfb74a167d2a81f35f6244722d427e79a98b31122ae8f988acad5019fc1ef",
       "3-15-dependencies-and-partial-adoption": "cf5bf560e0e3eb11e2e3606aea4ea8108a74d086cbe5dd9404efa30ee5b74b18",
       "3-16-reference-programs": "6e3ad4ec887fad3eba035c26ea4424e2fc2cc51e5a6e278396f5c745baf919ef",
-      "3-2-the-rules-program-rustev-rules-1": "0a550d130b1752832ac9a939bb8c31a7c7c8c34ee2e8de247a2b399dfef1b757",
+      "3-2-the-rules-program-rustev-rules-1": "a1328c61e2de46847112939088776e9681dfaef31d0ad68b136c8ac2b5af01e6",
       "3-3-validation-and-limits": "d88f9057d33242082e9244dbb3a8340d1dcfce5fd04ef5e1e5b33b08e5ae2bc2",
       "3-4-field-access-and-validation": "d80954ca090ae7e2b894ef5eee4491329bc77fde731f2af23b45a866a3fadb39",
       "3-5-choosing-the-task": "872f51b1f228a05809f81630ad0c5fe2e1b3e8b0936b43a6c9f808c00193017b",
@@ -61,12 +61,13 @@
       "3-7-evaluation": "62a5b9153a72202d063296da1ad5a46ae8293d8aa4808d014aed0e339362e5b9",
       "3-8-interpretation": "0bf504217dffee5ffe219875aa254722b0ef93df7ac1aac1a6dc5ddd881ecc7c",
       "3-9-disclosure-the-derived-descriptor": "fe60336625d85c32f2e9e1d903d0f5faeb4f361bdf791b50428f6fe674abfe6b",
-      "3-behavior": "9d13c674350ef732f2c307be1cedd1baaa368bf4e318843252cdcd33fce47ab8",
+      "3-behavior": "b43d55d6d9888bd905f0f49b36496aa44beb3a7dd5f049a87fac35f4740c468e",
       "4-out-of-scope": "f5cb5511a94803765faa5f71bc8551926bf2c5b6948990ce3940b77d1cbe671e",
       "5-observable-negative-cases": "fe6780d28db2526b525c6f91bdf2d8e69e7fe55c7dcaf84b27703d3b27f208e0",
       "acceptance": "b1ae93f0cb786f695f1fb247c1b0128abb56d12e10d829f56407fd62fd7c5b15",
+      "amendment-record-2026-12-26": "ac59038c377814a5442f31b1e22a554c7d2a98608d684864c5c619133606592a",
       "clarifications-of-the-approved-text": "30ab5574da78f59372adec7a53cdece5858d90f6f74eb33f7772e198a2a80e09",
-      "contract-compatibility-record-2026-10-18": "f2b0d883c3138a59588dd6f77c3141529936a5428301705ae3eaa6560cf211bd",
+      "contract-compatibility-record-2026-10-18": "3653caf0b52b2130cffc345f2d3218ca4e92f4022fed2abbe4acc8ddd4635036",
       "decision-history": "2239d51bc7f71b50084638d97137596bddc6a3c11f0409551f8f15d5a67526d3",
       "engineering-choices": "fcfd20d47cc140bda651bdccc67006cf115ec748cfe6f2dd627f699c62aaf8ea",
       "implementation-record": "2b1b218b04aadd25bb2dc29cbf620deee4357c255780b8638ffde4e7ed79b091",
@@ -105,13 +106,14 @@
       "Decision history",
       "Engineering choices",
       "Tooling compatibility record (2026-10-02)",
-      "Contract compatibility record (2026-10-18)"
+      "Contract compatibility record (2026-10-18)",
+      "Amendment record (2026-12-26)"
     ],
     "specPath": "specs/005-reference-backends/spec.md",
     "status": "approved",
     "summary": "Increment 2: `rustev-backend-rules`, a deterministic, in-process backend that implements the backend seam of spec 003 by evaluating a bounded, versioned rules program (`rustev.rules/1`): typed field access into the canonical projection, ordered rules with explicit precedence and no-match behavior, constant, linear and lookup contributions to authored logits in exact fixed-point arithmetic, and a descriptor derived from the program so the program's digest is the artifact identity plans bind. Metered logical cost units, bounded work, local cancellation observed at declared points. Narrowed by owner decision R-13; the semantic backend is spec 011.\n",
     "title": "Deterministic rules backend"
   },
-  "shardHash": "b3f6ec17d5adb349678c8b998403a169244ebe3f3d2b2e9a2d829559d9deaec9",
+  "shardHash": "78ad667499771d2ee4ffd19320ae265e366d8285928e3016a495301f27a4eedd",
   "specVersion": "1.11.0"
 }
