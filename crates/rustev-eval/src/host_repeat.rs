@@ -511,7 +511,13 @@ pub fn reassemble(
             ),
         ));
     }
-    let again = import(inputs)?;
+    // Inputs that no longer import do not reproduce the report either; the
+    // import's own code stays in the detail.
+    let again = import(inputs).map_err(|e| HostError {
+        detail: format!("{}: {}", e.code, e.detail),
+        code: code::RECONCILE,
+        ..e
+    })?;
     let bytes = |d: &dyn Fn() -> Result<Vec<u8>, rustev_contract::canonical::CanonicalError>| {
         d().map_err(|e| HostError::new(code::RECONCILE, e.to_string()))
     };

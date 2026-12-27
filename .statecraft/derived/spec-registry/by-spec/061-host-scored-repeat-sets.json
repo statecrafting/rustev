@@ -93,7 +93,7 @@
       }
     ],
     "sectionDigests": {
-      "061-host-scored-repeat-sets-for-the-selection-gate-amends-029-and-041": "35c344325d51a2513fea185503690a079c917abc1ce334cc2fee993f7155150d",
+      "061-host-scored-repeat-sets-for-the-selection-gate-amends-029-and-041": "217895ee49946546008c9a1a16e5672579a8f433e387ac60ecbbe9a4b32789f4",
       "1-purpose": "e0e945acfb149dd3823a4e0cdd70f3833c1dadd08482a4c3f1730be68a88bb95",
       "2-1-binding-principles": "fef8a7d588d20a51b226a36b2ca83239449dafec22cc2b9c2534682596ce17ae",
       "2-territory": "5838886673898938359c85b02bd20efad963b0563751f0ef620f4613d578520b",
@@ -112,7 +112,7 @@
       "5-observable-negative-cases": "7c1307b592cf9ca928a1bd2fa0d4ee3e3061d0a2ce86ecd490c8ca2f0c190b4d",
       "acceptance": "ec4bf9213fa93afddf3b3eaf4cb4a28de7277961d8f2dc6654b6307143fb21ca",
       "decisions-at-approval": "8a8d71a91897b90df809f4f67d7fcb888bdca1d7699c380b8148c5b1481bc3dd",
-      "implementation-record": "76d0380e9970eecb5d4345e63189ca0c3287193aeca7b57e807460909b29364f",
+      "implementation-record": "974aa456a3797cdb8056fcc2b1aa6a80181b61efe9ec889f3056c90296c05eda",
       "verification": "ef831759065371950ae3bad69ceae4edaefc25c0a31595dd1897e379cc51b590"
     },
     "sectionHeadings": [
@@ -143,6 +143,6 @@
     "summary": "A proposed amendment of approved specs 029 and 041 (and of spec 006's command table through 029 3.13), for release 0.4.1. Today `rustev gate select` reads only repeat sets Rustev evaluated itself: every run is a spec 004 evaluation of a Rustev plan over a Rustev dataset manifest. A host whose baseline and candidate runs execute in its own runtime, and whose outputs are scored through `scoreViews` into `rustev.scores/1`, has no supported way in. This spec adds a host run record (`rustev.host-run/1`) carrying host dataset, flow, version and run identities with per-case outcomes, latency and cost; an import command, `rustev eval repeat import`, that verifies the host's views and scores and builds a host repeat set with spec 029's statistics; a host baseline; and selection over host sets. Host documents have their own schema names, so no existing document changes bytes or meaning and a host set can never be compared with a Rustev-evaluated one. Every figure is labeled host-asserted. Ratified (A-77) for release 0.4.1.\n",
     "title": "Host-scored repeat sets for the selection gate (amends 029 and 041)"
   },
-  "shardHash": "ad4842d768d99bf5e4fdcb606565bc93e38559307bb2eda9d9dd35da362d8db2",
+  "shardHash": "5f7ad74c3a857d7c3203b204f00e85d6db0f141b089f86dbfe548de38fc68162",
   "specVersion": "1.11.0"
 }

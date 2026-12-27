@@ -446,11 +446,12 @@ fn a_candidate_whose_documents_do_not_read_back_is_unknown_beside_the_others() {
     let s = Scratch::new("host-damaged");
     record_baseline(&s);
     write_gate(&s);
-    let damages: [(&str, Option<&[u8]>); 6] = [
+    let damages: [(&str, Option<&[u8]>); 7] = [
         ("run-1.host-run.json", None),
         ("run-1.host-run.json", Some(b"{")),
         ("run-2.cases.json", None),
         ("run-0.views.json", Some(b"{}")),
+        ("run-0.views.json", None),
         ("config.json", None),
         ("repeat-config.json", Some(b"[]")),
     ];
