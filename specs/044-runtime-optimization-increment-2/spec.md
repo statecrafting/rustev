@@ -572,7 +572,10 @@ snapshot, a refreshed acquisition fails, or a refreshed request fails.
      The rerun is a full independent run over the same request, snapshot
      and evaluation time: nothing is supplied from the entry or from the
      served run, and request-level caches and shared calls apply as they
-     would to any decision.
+     would to any decision. A request-level cache may therefore hold the
+     output of an abandoned attempt that succeeded, and the rerun may use
+     it: the entry is valid for exactly the same request (3.5), and the
+     request's record names the attempt it came from, as for any hit.
   2. The rerun's attempts have their own namespace. This amends spec 003
      3.9.2 item 2 for a rerun only: its attempt ids are
      `<decision id>/<step>/<instance ids joined by ','>/r<n>`, with `n`
@@ -585,7 +588,8 @@ snapshot, a refreshed acquisition fails, or a refreshed request fails.
      would record them, so replay (spec 004) reads them as it reads any
      record, and the record's `acquisitions` are the rerun's. The
      abandoned attempts are in the `decision_cache` member's `abandoned`
-     (3.6.6) and are never supplied to the core or to replay.
+     (3.6.6) and are never supplied to the core or to replay from there; a
+     cached output (item 1) is supplied as a cache hit.
   4. The record's cost summary covers both runs: the served run's charges
      and retained liability count against the decision's budget before
      the rerun reserves anything, and a late charge for an abandoned
@@ -758,7 +762,7 @@ latency, cost or quality claim.
 | A volatile input changes between two identical decisions | Hit; the closure is dispatched again; the judgment reflects the new value. |
 | Refresh fails under `serve_cached_within_freshness`, value inside its maximum age | Served with `refresh_failed`; past the maximum age it is `stale_evidence`. |
 | A refreshed request or acquisition fails under `serve_cached_within_freshness` | Nothing stored is supplied for it; the failure is supplied as under `unresolved`, and the core yields `Unresolved`. |
-| Refresh fails under `recompute` | Full independent run with `r<n>` attempt ids; outcome `miss` with `refresh_failed`; the served run's requests and acquisitions are in `abandoned` with their charges, counted in the cost summary; requests, capture and core evidence equal independent execution. |
+| Refresh fails under `recompute` | Full independent run with `r<n>` attempt ids; outcome `miss` with `refresh_failed`; the served run's requests and acquisitions are in `abandoned` with their charges, counted in the cost summary; requests, capture and core evidence equal independent execution, except that a request may be a request-level cache hit from an abandoned attempt (3.6.5 item 1). |
 | A stored request key differs from the new one outside the closure | That request alone is dispatched, the others are supplied from the entry; `closure_mismatch`; the decision is not admitted. |
 | A persistent entry is corrupt (integrity digest mismatch) | Miss with `entry_corrupt`; the entry is deleted. |
 | A persistent entry is from the future, of an old schema, or older than the store generation | Miss with its diagnostic; the entry is kept (expiry and generations are the store's to reclaim). |
@@ -2292,6 +2296,12 @@ both admission policies (3.2.1 item 5) and that a rerun reserves only what the
 served run left of the budget (3.6.5). Tests:
 `crates/rustev-runtime/tests/persistent.rs`, `tests/shared_calls.rs` and
 `tests/decision_cache.rs`.
+
+**2026-12-27, amended by the owner's decision of 2026-12-27 (A-108).** 3.6.5
+states that a rerun may use a request-level cache's result of an abandoned
+attempt, for exactly the same request. Text only; the runtime already did so.
+Test: `a_rerun_may_use_a_cached_result_of_an_abandoned_attempt` in
+`crates/rustev-runtime/tests/decision_cache.rs`.
 
 ## Decisions at approval
 

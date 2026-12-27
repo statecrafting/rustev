@@ -105,8 +105,9 @@ impl Future for Waiting<'_> {
         loop {
             let at = {
                 let mut lanes = lock(&this.pacer.lanes);
-                // A target with no entry has no declared limit; the spend
-                // step refuses it.
+                // A target with no entry has no declared limit. The
+                // probe's configuration check refuses a candidate that
+                // reaches one before anything is sent (3.7.1).
                 let Some(lane) = lanes.get_mut(&this.binding) else {
                     return Poll::Ready(Box::new(()));
                 };

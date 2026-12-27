@@ -18,9 +18,9 @@ use rustev_contract::execution::{CostPolicy, ExecutionPolicy};
 use rustev_contract::ids::ContentDigest;
 use rustev_contract::judgment::{Outcome, Unresolved};
 use rustev_contract::optimization::{
-    DecisionCacheOutcome, DecisionCachePolicy, DecisionCacheRecord, DecisionCacheTier, ExpiryBasis,
-    OptimizationAdmission, OptimizationMechanism, OptimizationOutcome, OptimizationPolicy,
-    RefreshFailurePolicy, SubstitutedInput,
+    DecisionCacheOutcome, DecisionCachePolicy, DecisionCacheRecord, DecisionCacheTier,
+    EvictionOrder, ExpiryBasis, MemoryCachePolicy, OptimizationAdmission, OptimizationMechanism,
+    OptimizationOutcome, OptimizationPolicy, RefreshFailurePolicy, SubstitutedInput,
 };
 use rustev_contract::run::{Charge, RequestResult, RunRecord};
 use rustev_contract::schema;
@@ -139,6 +139,10 @@ struct Cached {
 }
 
 fn cached_with(policy: &ExecutionPolicy, backend: Arc<Scripted>) -> Cached {
+    cached_over(&definition(), policy, backend)
+}
+
+fn cached_over(d: &Definition, policy: &ExecutionPolicy, backend: Arc<Scripted>) -> Cached {
     let rt = Runtime::builder(
         Arc::new(ManualClock::new()),
         Arc::new(Sink),
@@ -148,8 +152,7 @@ fn cached_with(policy: &ExecutionPolicy, backend: Arc<Scripted>) -> Cached {
     .build()
     .unwrap();
     let compiled =
-        rustev_core::compile_with(&definition(), &descriptors_with_fallbacks(), &cal(), policy)
-            .unwrap();
+        rustev_core::compile_with(d, &descriptors_with_fallbacks(), &cal(), policy).unwrap();
     assert_eq!(compiled.plan.schema, schema::PLAN_V3);
     let plan = rt.prepare(compiled).unwrap();
     Cached { rt, plan, backend }
@@ -830,6 +833,73 @@ async fn a_failed_refreshed_request_is_recomputed() {
             (&b.step, &b.instance, &b.result)
         );
     }
+}
+
+/// Spec 044, 3.6.5 item 1: a refreshed request of the abandoned run that
+/// succeeded was admitted to the request-level cache, so the rerun may take
+/// its output from there. The record names the abandoned attempt, and the
+/// judgment is an independent run's.
+#[tokio::test(flavor = "current_thread")]
+async fn a_rerun_may_use_a_cached_result_of_an_abandoned_attempt() {
+    let mut p = recomputing();
+    let o = p.optimization.as_mut().unwrap();
+    // Every request reads the message, so each is in the closure.
+    o.decision_cache.as_mut().unwrap().volatile = vec!["ticket.message".into()];
+    o.memory_cache = Some(MemoryCachePolicy {
+        acquisition_pages: false,
+        max_bytes: 100_000,
+        max_entries: 16,
+        max_entry_bytes: 10_000,
+        max_scope_bytes: 50_000,
+        ttl_ms: 60_000,
+        eviction: EvictionOrder::Fifo,
+    });
+    // A volatile input declares its freshness.
+    let mut def = definition();
+    let message = def.inputs.iter_mut().find(|i| i.name == "ticket.message");
+    message.unwrap().freshness = Freshness::MaxAgeMs(HOUR as u64);
+    let c = cached_over(
+        &def,
+        &p,
+        Scripted::new(linear_head(), |c| {
+            if c.attempt_id == "d2/frustration//1" {
+                let charge = Charge::Observed { units: 1 };
+                return Answer::Fail(AdapterFailure::Transient, "down".into(), charge);
+            }
+            ok(c.task(), 1)
+        }),
+    );
+    decide(&c, request("d1")).await;
+    let mut changed = request("d2");
+    changed
+        .snapshot
+        .entries
+        .iter_mut()
+        .find(|e| e.field == "ticket.message")
+        .unwrap()
+        .value = serde_json::json!("SYNTHETIC: another message");
+    let before = c.backend.dispatched().len();
+    let d = decide(&c, changed.clone()).await;
+    let abandoned = &dc(&d).abandoned.as_ref().unwrap().requests;
+    for step in ["topic", "explicit_deadline"] {
+        let find = |rs: &[rustev_contract::run::RequestRecord]| {
+            rs.iter().find(|r| r.step == step).unwrap().clone()
+        };
+        let (served, rerun) = (find(abandoned), find(&d.record.requests));
+        let source = format!("d2/{step}//1");
+        assert_eq!(served.attempts[0].attempt_id, source);
+        assert_eq!(served.result, RequestResult::Output { target: 0 });
+        assert!(rerun.attempts.is_empty(), "{rerun:?}");
+        let o = rerun.optimization.as_ref().unwrap();
+        assert_eq!(o.mechanism, OptimizationMechanism::MemoryCache);
+        assert_eq!(o.outcome, OptimizationOutcome::Hit);
+        assert_eq!(o.source_attempt_id.as_ref(), Some(&source));
+    }
+    // The request that failed was never cached, so it was sent again.
+    let seen = &c.backend.dispatched()[before..];
+    assert!(seen.iter().any(|a| a == "d2/frustration//r1"), "{seen:?}");
+    let alone = cached_over(&def, &p, answering(linear_head()));
+    same_judgment(&d, &decide(&alone, changed).await);
 }
 
 /// Spec 044, 3.6.5 item 4: the served run's charges count against the

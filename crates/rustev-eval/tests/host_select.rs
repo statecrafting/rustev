@@ -9,6 +9,7 @@ use rustev_contract::eval_report::Split;
 use rustev_contract::scope::Handle;
 use rustev_eval::baseline::Reproducibility;
 use rustev_eval::config::EvaluatorConfig;
+use rustev_eval::dataset::Label;
 use rustev_eval::host_repeat::{HostSet, HostSetInputs};
 use rustev_eval::host_run::HostRunInputs;
 use rustev_eval::host_select::{
@@ -588,6 +589,126 @@ fn selection_unknowns() {
     let sel = select(&gate(&v), &base, &[("faster", &faster)]);
     assert!(unknown_reason(&sel, "faster").contains("opaque scorer"));
     assert_eq!(sel.exit_code(), 12);
+}
+
+#[test]
+fn another_cost_unit_is_another_configuration() {
+    let (c, rc) = (config(), repeat_config());
+    let base = Set::new(&c, &rc, &base_specs());
+    let runs = base.inputs();
+    let b = record("base", &evidence(&base, &runs, &c, &rc), 0).unwrap();
+    for unit in [Some("eur"), None] {
+        let mut specs = base_specs();
+        for s in &mut specs {
+            s.cost_unit = unit.map(Into::into);
+        }
+        let other = Set::new(&c, &rc, &specs);
+        let Reproducibility::Unknown { reasons } = reproducibility(&b, &other.set.report, &rc)
+        else {
+            panic!("{unit:?}")
+        };
+        assert_eq!(
+            reasons,
+            ["the host set's cost unit is not the baseline's"],
+            "{unit:?}"
+        );
+    }
+}
+
+/// A set of runs, each edited by its index.
+fn edited_runs(specs: &[RunSpec], edit: impl Fn(usize, &mut HostRunDocs)) -> Set {
+    let (c, rc) = (config(), repeat_config());
+    let mut docs = set_docs(&c, specs);
+    for (i, d) in docs.iter_mut().enumerate() {
+        edit(i, d);
+        rebind(d);
+    }
+    Set {
+        set: host_support::import(&c, &rc, &docs).unwrap(),
+        runs: docs.len(),
+        docs,
+    }
+}
+
+/// Puts a case in these subgroups, in the record and in its view.
+fn regroup(d: &mut HostRunDocs, case: &str, groups: &[&str]) {
+    let groups: Vec<String> = groups.iter().map(|g| g.to_string()).collect();
+    for c in d.record.cases.iter_mut().filter(|c| c.case == case) {
+        c.subgroups = groups.clone();
+    }
+    for v in d.views.cases.iter_mut().filter(|v| v.case == case) {
+        v.case_view.subgroups = groups.clone();
+    }
+}
+
+/// Points the record and the scores at the edited views.
+fn rebind(d: &mut HostRunDocs) {
+    let views = d.views.record_digest().unwrap();
+    for s in &mut d.scores {
+        s.views = views.clone();
+    }
+    d.record.views = views;
+    d.record.scores = d
+        .scores
+        .iter()
+        .map(|s| s.record_digest().unwrap())
+        .collect();
+}
+
+#[test]
+fn a_candidate_with_other_subgroups_or_labels_is_unknown() {
+    let faster = candidate(|s| s.latency_base = 500);
+    let base = Set::new(&config(), &repeat_config(), &base_specs());
+    let judge = |cand: &Set| select(&gate(&gate_json()), &base, &[("cand", cand)]);
+    // Another slice, for an answered case and for one with no view.
+    for case in ["c1", "c6"] {
+        let sel = judge(&edited_runs(&faster, |_, d| {
+            regroup(d, case, &["elsewhere"])
+        }));
+        assert_eq!(
+            unknown_reason(&sel, "cand"),
+            format!("subgroups differ for case {case:?}")
+        );
+        assert_eq!(sel.exit_code(), 12);
+    }
+    // Another label, in every run or in the last only.
+    for first in [0, 2] {
+        let sel = judge(&edited_runs(&faster, |i, d| {
+            if i >= first {
+                d.views.cases[0].case_view.label = Label::Missing;
+            }
+        }));
+        assert_eq!(
+            unknown_reason(&sel, "cand"),
+            "labels differ for case \"c1\""
+        );
+        assert_eq!(sel.exit_code(), 12);
+    }
+}
+
+#[test]
+fn an_order_of_subgroups_and_a_case_without_a_view_are_no_difference() {
+    // The order of a case's subgroups says nothing.
+    let base = edited_runs(&base_specs(), |_, d| regroup(d, "c1", &["north", "vip"]));
+    let turned = edited_runs(&candidate(|s| s.latency_base = 500), |_, d| {
+        regroup(d, "c1", &["vip", "north"])
+    });
+    // The candidate failed a case the baseline answered: it states no label.
+    let failed = edited_runs(&candidate(|s| s.extra_failed = vec!["c4"]), |_, d| {
+        regroup(d, "c1", &["north", "vip"])
+    });
+    let sel = select(
+        &gate(&gate_json()),
+        &base,
+        &[("turned", &turned), ("failed", &failed)],
+    );
+    assert_eq!(*verdict(&sel, "turned"), Verdict::Qualifies);
+    for c in &sel.candidates {
+        assert!(
+            matches!(c.clauses[0].result, ClauseOutcome::Pass { .. }),
+            "{sel:?}"
+        );
+    }
 }
 
 #[test]

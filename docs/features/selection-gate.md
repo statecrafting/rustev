@@ -165,7 +165,7 @@ that decides:
 
 | Step | Checks | If it does not hold |
 |---|---|---|
-| 1. Comparable | Both sides evaluated the same dataset, split, evaluator configuration and repeat configuration; the baseline matches its evaluation. | **unknown**, naming the precondition |
+| 1. Comparable | Both sides evaluated the same dataset, split, evaluator configuration and repeat configuration; the baseline matches its evaluation. Host-scored runs also need the same cost unit, cases, subgroups and labels. | **unknown**, naming the precondition |
 | 2. Integrity (optional) | No run on either side exceeds the gate's `integrity` limits on invalid results or upstream failures. | **unknown**, naming the run. Nothing else is evaluated, so a broken run can never reject or qualify a candidate. |
 | 3. Coverage minimums | Every run on each side meets `min_comparable_coverage` and `min_labeled_coverage`. | Below the minimum: **rejected**, naming the run. Not countable (zero denominator): an **unknown** result, combined like a rule's below. |
 | 4. Rules | Every `require` rule, and at least one `and_any` rule when declared. | See below |

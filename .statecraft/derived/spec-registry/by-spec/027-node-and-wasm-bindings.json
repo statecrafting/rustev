@@ -180,7 +180,7 @@
       }
     ],
     "sectionDigests": {
-      "027-node-api-binding-and-webassembly-build": "a92a2a3bed09dd489f1fe617acc338c6bf34ada35891debc724f4b3123a6242a",
+      "027-node-api-binding-and-webassembly-build": "773bc611c296e083575394c8c911af9012f6b54bf90f9896a8fcf6788864ff68",
       "1-purpose": "8248211a41b85b51d1bfae9bc8fdbc1c3e326401ca9a926d748c532ffe36120d",
       "2-territory": "01c60a7d58cbc5c98a9af18fab1fc80ce6caa06e9bd86e299bd7fd0a54c7cf33",
       "3-1-surfaces-and-crates": "2edf806df6ee8344f0f4a1ded63a0cae7c800f18fd15075656c0519f104a72bc",
@@ -192,18 +192,18 @@
       "3-15-binding-principles": "e625525d3596218ae2fd16cf8c2b190b666468d7d0d068abbd2f39e9a8fc67fe",
       "3-2-typed-boundary-and-generated-types": "02e0123c671a8c3cb5c65fffa9e5da3f846c29ea240c4f5e4f24bf2751cfff90",
       "3-3-engine-lifecycle-and-the-typescript-api": "a1040377eae30104a6641e6a161b63e1c51ade97de2052905f02720182e3d34e",
-      "3-4-errors-and-unresolved-results": "57c1d3914bd74dff6aa3cb648439b37e08744914789855144d946f3bed28dc8b",
+      "3-4-errors-and-unresolved-results": "a53f8918ebc4312c436a93353e9f9697d283e72780f2a511ee304768eda7ffee",
       "3-5-async-execution-and-cancellation": "22c7548e35d4706de8d961cc57223ccf91aab90ef87a8f5ce5604a6feeaff5b8",
-      "3-6-host-implemented-seams": "6d71a5cff64502e1a3d1fd68b8e5cf933d5bc3c0559834c184d63330545e59a9",
-      "3-7-seams-available-today-and-seams-that-join-later": "e6e9fcc264e5d7e6342e1c132000db826cef69d4a1c46e4c2e3fe0707e15b9dd",
+      "3-6-host-implemented-seams": "0ccff68e33e14e4deb52153c6e428710e329d6dac08139c7cd3caeb6a47991ce",
+      "3-7-seams-available-today-and-seams-that-join-later": "ab05752fe759954ade2e48d660996e65443cdae5e9f06b8170d4ff2e81c41708",
       "3-8-trace-context": "d002a5fe4b634384100b257c5282270cb4857ab0e8467369705ba59e51279e6a",
       "3-9-memory-shutdown-and-observability": "d43098aed896056d07e32839e17ffd8f89843fa0320f8f1bd4a7fbb00f77d654",
-      "3-behavior": "c7d2459d2bc113c9848ff7460170ac07eeae1d00b3aca6a78fd68b4c774dbf40",
+      "3-behavior": "bf2dbcabf3fde147c1b8004f566ef0a479156e280801b09e142a7cc25952de74",
       "4-out-of-scope": "c08d31aad7ebde696420dabb7655112dd3cc51d01b992eb146df8db754533908",
-      "5-observable-negative-cases": "ee56c10e4a806e990283b1ac16005970128ba627473abc36bef812ee50a4d971",
+      "5-observable-negative-cases": "b95f1d48ca364e8a8cc4a711ab9ccf4d4eeda28572bbf2b4cb7bcf5eb2bd31d4",
       "acceptance": "ede76f03d4516dab9362c7e567698c16b1ac066490b717b68e0adf3fa27a6482",
       "decisions-at-approval": "19951ed3bcdf1fb4be7400ba6a13c8772ae82231ec28253c8e7c7e07bdfbb42f",
-      "implementation-record": "c1f240e6f0e9ed230eaf70d086e0649f773c89faac2a54b39055957120cc390e",
+      "implementation-record": "eae5981607382a8d1c2584de88d0871e8d864b40ab7cb82cf0be79b3c537dc60",
       "verification": "7750ba7aa6555acfd0d2c31a2041faaf8d97be744ed3130ecc91b0ffc98961c5"
     },
     "sectionHeadings": [
@@ -238,6 +238,6 @@
     "summary": "Approved (A-23). Two host surfaces over the existing engine: `rustev-node`, a napi-rs Node-API binding through which a TypeScript service compiles plans, runs decisions, replays and evaluates in-process and implements Rustev's seams in TypeScript as explicit composition (R-38); and `rustev-wasm`, a wasm-bindgen build of the pure crates for browsers, edge runtimes and tooling. Documents cross as the contract's canonical JSON, TypeScript types are generated from JSON Schema emitted by `rustev-contract`, command rendering moves into one pure crate shared by every surface, and every surface (CLI, native binding, WebAssembly, later HTTP and gRPC) runs one shared conformance suite. Approval does not authorize npm or crates.io publication, name reservation, a release, a live provider call, spend, or a claim that cross-target floating point agrees beyond what the parity suite measures.\n",
     "title": "Node-API binding and WebAssembly build"
   },
-  "shardHash": "f1859ea5579f7ed56c7a0dad43cc178ca64d0a26f55b3d587fbb3d2cc1bacc2d",
+  "shardHash": "a3d818fbc3db1917bdf4876ab20d2fc68a47836d4453dca4a36654afaca536ea",
   "specVersion": "1.11.0"
 }

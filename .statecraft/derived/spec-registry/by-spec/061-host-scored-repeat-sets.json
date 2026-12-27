@@ -93,7 +93,7 @@
       }
     ],
     "sectionDigests": {
-      "061-host-scored-repeat-sets-for-the-selection-gate-amends-029-and-041": "217895ee49946546008c9a1a16e5672579a8f433e387ac60ecbbe9a4b32789f4",
+      "061-host-scored-repeat-sets-for-the-selection-gate-amends-029-and-041": "7cdcc6cbf83d66cee7bac3fa975a1d7a76ca91909cec1fc76d4e46c4f5ceff65",
       "1-purpose": "e0e945acfb149dd3823a4e0cdd70f3833c1dadd08482a4c3f1730be68a88bb95",
       "2-1-binding-principles": "fef8a7d588d20a51b226a36b2ca83239449dafec22cc2b9c2534682596ce17ae",
       "2-territory": "5838886673898938359c85b02bd20efad963b0563751f0ef620f4613d578520b",
@@ -104,15 +104,15 @@
       "3-4-statistics-sources-and-bands": "8eef387b5f9cb93f1da61b3cd1ca5875f3d2b6526a8846f753a7c218f80b718a",
       "3-5-derivation-lineage-and-labels": "14467d59b9a83eaa4641c35f9c17364a96ec70afd9223e72688e8577de8f9a25",
       "3-6-provenance-separation": "2fa3a1cc188f57ccf68be8b82447695aded787302acc043a3c1620b31e5df20f",
-      "3-7-host-baselines-and-selection": "91eac7a97fd93a6775d3ea7242c4eccb2e22b6a39716fa419077fdb6af39d7bc",
+      "3-7-host-baselines-and-selection": "0de15ae934bc86f313f063366846c4c191a978fd08f70c977154ed1d7bfa7a6e",
       "3-8-held-out-splits": "76058e472c153e76a8692c61290a960aee716f3f398bed9c9bebfc4942076195",
       "3-9-exit-codes": "039ebdc686271e806a3723468c30827049d1b64288bf327afd05e6af4d4426fb",
-      "3-behavior": "8050d85f8ba9f198ba09ed2ffc1c18e5d9c58f8d57155f1239ee3d46ffda4edc",
+      "3-behavior": "82f59b84b8415e62f8539005d43d57188325d41cac0b5afd70bc6b0e8fbdbf7b",
       "4-out-of-scope": "29677a62b3eaf4f5bcad021a42d77080a19d4b2faa9c0a30258491f39ed5d56b",
-      "5-observable-negative-cases": "7c1307b592cf9ca928a1bd2fa0d4ee3e3061d0a2ce86ecd490c8ca2f0c190b4d",
+      "5-observable-negative-cases": "0a7ad233c0adbd2e19c9606cd990b34223020ab392e6dfe33cd55f2741f06f43",
       "acceptance": "ec4bf9213fa93afddf3b3eaf4cb4a28de7277961d8f2dc6654b6307143fb21ca",
       "decisions-at-approval": "8a8d71a91897b90df809f4f67d7fcb888bdca1d7699c380b8148c5b1481bc3dd",
-      "implementation-record": "974aa456a3797cdb8056fcc2b1aa6a80181b61efe9ec889f3056c90296c05eda",
+      "implementation-record": "607aa36792efdd2dd87a9b1cb23b58a47cb5b686a302aa46b2d1d56b867ab275",
       "verification": "ef831759065371950ae3bad69ceae4edaefc25c0a31595dd1897e379cc51b590"
     },
     "sectionHeadings": [
@@ -143,6 +143,6 @@
     "summary": "A proposed amendment of approved specs 029 and 041 (and of spec 006's command table through 029 3.13), for release 0.4.1. Today `rustev gate select` reads only repeat sets Rustev evaluated itself: every run is a spec 004 evaluation of a Rustev plan over a Rustev dataset manifest. A host whose baseline and candidate runs execute in its own runtime, and whose outputs are scored through `scoreViews` into `rustev.scores/1`, has no supported way in. This spec adds a host run record (`rustev.host-run/1`) carrying host dataset, flow, version and run identities with per-case outcomes, latency and cost; an import command, `rustev eval repeat import`, that verifies the host's views and scores and builds a host repeat set with spec 029's statistics; a host baseline; and selection over host sets. Host documents have their own schema names, so no existing document changes bytes or meaning and a host set can never be compared with a Rustev-evaluated one. Every figure is labeled host-asserted. Ratified (A-77) for release 0.4.1.\n",
     "title": "Host-scored repeat sets for the selection gate (amends 029 and 041)"
   },
-  "shardHash": "5f7ad74c3a857d7c3203b204f00e85d6db0f141b089f86dbfe548de38fc68162",
+  "shardHash": "c60dfa2da73fcad5cbc1d8828d2f301a0e2bcf10a57339e656c5222cc81ab5ad",
   "specVersion": "1.11.0"
 }

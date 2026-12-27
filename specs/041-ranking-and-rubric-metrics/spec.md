@@ -485,7 +485,9 @@ pub trait Scorer: Send + Sync {
    entry per view entry in the same order, `{ case, subject, outcome,
    judge_run }`, where `outcome` is `{ score: number }` or `{ unscored:
    reason }` and `judge_run` is the judge's run record digest for a model
-   scorer and null otherwise.
+   scorer and null otherwise. It is also null for a model scorer's entry
+   when `judge_scores` (3.8.3) did not reproduce the judge's run or did not
+   accept it as a run over this subject: there is no run to name.
 3. **Scoring in Rust.** `score_views(&dyn Scorer, &ScoreViews) -> Scores`
    calls the scorer once per entry in order, synchronously. The host
    composes its scorers in code (D-06).
@@ -1207,6 +1209,9 @@ bounds of gold maps (3.3.2); the exclusions, list paths and origin metrics of
 `judge_scores` checks the derivation class of a reproduced judgment before the
 reasons that only leave a case unscored, so an exact-derived judge refuses the
 call whatever its subject is. Tests: `crates/rustev-eval/tests/reports.rs`.
+
+**2026-12-27, amended by the owner's decision of 2026-12-27 (A-108).** 3.7.2 says
+when `judge_run` is null for a model scorer. Text only; the code did so.
 
 ## Decisions at approval
 

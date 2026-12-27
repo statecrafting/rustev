@@ -210,7 +210,7 @@
       }
     ],
     "sectionDigests": {
-      "044-runtime-optimization-increment-2-amends-017-003-002-009-012-and-020": "5b37e9d3f2644b539c4a218edcc2e2b2c66b3552fd2f5ce714a6c6c2d8a08d1f",
+      "044-runtime-optimization-increment-2-amends-017-003-002-009-012-and-020": "fb2f929d634fbc98441f3ccfcf0da92cdd1da3e3a53c8da76bbd2782fa7a7549",
       "1-purpose": "ea80bf0f3f36a7db47061ac339b96e60d520ebbcc03c92a97ed01ffbc636bba3",
       "2-1-binding-principles-of-76": "fa0b4f40e2c3a80864d8c109330c03767c14d25dbdc6379f5666ffd220addf77",
       "2-territory": "4f44666fa2f2dffb9d94fca73faed5147c92ad9e431868f211db198a0ffbf84c",
@@ -233,18 +233,18 @@
       "3-6-2-volatile-sources-and-the-refresh-closure": "9e6d375fb0aefaf62d4d93de86b56edcf280160fbb328405dd5f96dedf59a653",
       "3-6-3-lookup-and-serving": "ee2eada15a8ebed80e033a69f425cc237254d94789887b07c0787d027b30b600",
       "3-6-4-admission": "1e9d2ad525c0a107c18e481ed63771855d0150affd719d38fe1d459e3f5ee8af",
-      "3-6-5-refresh-failure": "ff75735cde4494a5618f75faba4d499e9eae3b5ecc583df544ce90fddbd49a7d",
+      "3-6-5-refresh-failure": "0bc695f4eee6c176b2884bd2d08428351df073657d5dc220d5448e150f5b862f",
       "3-6-6-evidence-and-origins": "6d9bc4222e748a382d5cda90afaac31c22d89a4d97b08730239b60ca38a9eacc",
-      "3-6-decision-result-cache": "5b771cd8e3b2396d20700ef0fd4be997295a837e260a22363b7c73c8009b1521",
+      "3-6-decision-result-cache": "be7e514daab6b16587d6fe3494f8ea82906d28084de697b232d59f0845670832",
       "3-7-per-item-isolation": "5e2cbd11bad364062ead24c432aaa5abaee37c23485d0d3501fc7f633f438110",
       "3-8-adapter-scoped-batching-qualification": "bee071c6014446e25317db78048a6f032ef5ad920593027f617c8e35aa7a4adc",
       "3-9-refusal-and-diagnostic-codes": "c867fd96610a06e3a25b6ca071e49708849095336ee69f9d88861111ab2dafb8",
-      "3-behavior": "85407aeac8ab3e3e8a5fd72724315200e3b2a54f9940d3123fb2208512a922c8",
+      "3-behavior": "270a40640b91234872ecb309a33cfb732a0d161fe039aa90aadaa13396507c71",
       "4-out-of-scope": "e61b9a31ae2244ab1ca8775ba2cc8bce6e1e01d5197af9531323c5883e294e33",
-      "5-observable-negative-cases": "c653937453576e9ce359f14155800abc24d4923e1e011fec999f1bad17962d00",
+      "5-observable-negative-cases": "4f0ae297553776ff1204344c04e0a06301e79715d38175de6915c25c08a75dad",
       "acceptance": "4fc00601fae7e454380245eb44b604e7b8d5dc1376bde84c5e15d663ec91a0c8",
       "decisions-at-approval": "07d8eec0785d785c4dec888d094e4ed84e5c519f1e57d0d7385b4f64aa91ba9c",
-      "implementation-record": "0c921be86d3fa9108c21a8f669d3f47335bf996e8a8545d8168cb850c3568d41",
+      "implementation-record": "f376926429c37fbf1e808c4fb53d942b70a6b698582932b45fc987c231fbf586",
       "verification": "c7b06d76296fc76191252a3a57a7c36ac76b8225847e84f3978b7d29b3b1713f"
     },
     "sectionHeadings": [
@@ -290,6 +290,6 @@
     "summary": "An amendment of approved spec 017 (and, through it, of spec 003's concurrency and cancellation rules) for #76 child F1, which also amends specs 002, 009, 012 and 020 where its members and batching rules reach them. Completes 017 increment 2 and adds a decision-result cache. Concurrent duplicate suppression keeps spec 003's rule that the runtime spawns no task per request: a shared attempt lives in a runtime-owned slot that is driven by whichever waiter is polled, a waiter that cancels returns at once and hands charge ownership to the oldest remaining waiter, and the last waiter to leave cancels the attempt under spec 003's existing rules. Persistent caches sit behind a host-implemented `RuntimeStore` seam with durable generations, conditional writes, byte budgets and integrity-checked `rustev.cache-entry/1` entries. The decision-result cache reuses a whole decision's semantic work under a compiler-derived key that always holds plan identity, the complete authorized scope, the profile and declared upstream-origin dimensions; on a hit the core recomputes the judgment and the runtime re-runs the compiler-derived dependency closure of every declared volatile source, with a declared policy when refresh fails that never serves stale evidence as a value. Capabilities may declare `isolation: per_item`, which every batching path honours, and adapter-scoped batching gains a qualification procedure and report (`rustev.batch-qualification/1`). Plans, descriptors and records that use none of this keep their bytes and identities. Approved (A-41); implementation is in progress.\n",
     "title": "Runtime optimization increment 2: duplicate suppression, persistent and decision-result caches, batching qualification (amends 017, 003, 002, 009, 012 and 020)"
   },
-  "shardHash": "02672fb3280aa43e4d49c679a3a073c638f3a9d7e739a73485821c93c6af0981",
+  "shardHash": "83c1c88de61784c5139241380d5c9470fab6cd2fa17aa4679d7b4fec2bca6ce7",
   "specVersion": "1.11.0"
 }

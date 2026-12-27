@@ -79,9 +79,12 @@ export interface DecisionBackend {
  * the reason given at `SinkCall`. */
 export interface ContextCall {
   decisionId: string;
-  /** The deadline the decision will have: the plan's, or a tighter one. */
+  /** The deadline the decision will have: the plan's, or a tighter one. The
+   * fetch has it too: once it passes, `decide` rejects with `DeadlineExceeded`
+   * (`context_deadline`). */
   remainingMs?: number;
-  /** Aborted when the decision's own signal is, or at shutdown. */
+  /** Aborted when the decision's own signal is, when that deadline passes, or
+   * at shutdown. */
   signal?: AbortSignal;
   traceparent?: string;
 }

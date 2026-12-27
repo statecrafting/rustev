@@ -268,7 +268,7 @@ regressions; changes to 065's counts or verdicts; repeating runs.
 | Section 5's reproduction (below), without the member | Clause unknown, first unresolved `c01` `unpaired` `candidate`; candidate `unknown`, exit 12 (064, unchanged). |
 | The same with the member | Clause passes, `compared: 45`, `excluded.total: 1`; candidate `qualifies`, exit 0. |
 | A candidate case failed in 1 of 3 runs, measured in the others | Excluded (candidate excused); never computed over the 2 measured runs. |
-| A candidate case failed in one run and `unknown` in another | Unresolved `unknown`; not excluded. |
+| A candidate case failed in one run and `unknown` in another | Unresolved `partial` (064 3.2.4: a run holds no measure); not excluded. |
 | A candidate case missing in one run with no upstream failure (abstained) | Unresolved `partial`; not excluded. |
 | A case unmeasured on the baseline (no failure) and failed on the candidate | Unresolved; not excluded (baseline side is other). |
 | A baseline case failed upstream, candidate measured | Excluded, `side: "baseline"`. |
@@ -386,6 +386,10 @@ plan golden is byte-identical.
 held are now tested. Over Rustev-evaluated sets, each upstream failure spec
 065 counts is excluded on its side, the baseline's or the candidate's, and
 an outcome it does not count stays unresolved (3.2).
+
+**2026-12-27, amended by the owner's decision of 2026-12-27 (A-108).** A row of
+section 5 names the reason `partial`, which 064 3.2.4 gives, instead of
+`unknown`. Text only; the code did so.
 
 ## Decisions at approval
 

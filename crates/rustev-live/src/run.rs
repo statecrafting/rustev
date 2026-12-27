@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::JournalGate;
 use crate::documents::*;
-use crate::gate::{JOURNAL_IO, journal_unwritable};
+use crate::gate::{JOURNAL_IO, journal_unwritable, met_cap};
 use crate::journal::{
     BudgetKind, JournalError, JournalIdentity, JournalOpening, RunSpend, SpendClock, SpendJournal,
     SpendSummary,
@@ -570,9 +570,15 @@ impl PreparedRun {
                         .push(ItemState::Interrupted { attempt_ids: ids });
                 }
             }
-            if matches!(item.states.last(), Some(ItemState::Interrupted { .. }))
-                && self.opts.rerun_interrupted
-            {
+            // An item that met a cap is sent again by every resume (3.10.6).
+            // Its attempts have all ended, so it needs no flag, but its
+            // attempt ids are taken, so it runs as a rerun.
+            let again = match item.states.last() {
+                Some(ItemState::Interrupted { .. }) => self.opts.rerun_interrupted,
+                Some(ItemState::Refused { code }) => met_cap(code),
+                _ => false,
+            };
+            if again {
                 let k = rerun(item).unwrap_or(0) + 1;
                 item.states.push(if k > 99 {
                     ItemState::Refused {

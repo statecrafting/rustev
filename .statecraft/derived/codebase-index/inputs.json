@@ -70,7 +70,7 @@
       "contentHash": "94ba0acf233d9d4f05bdabc69b50880028d4cc320218036652f9c5082abf84b0"
     },
     "docs/decisions/00-founding-decisions.md": {
-      "contentHash": "501a1ccb665aae1c62b0b82de2a674cadaa5b32eee695436b705cb342bef1155"
+      "contentHash": "dde299f65b579700e407f1d403ac3756e1a3939e49f6e6f3a79b06dd36206103"
     },
     "docs/design/001-decision-engine-architecture.md": {
       "contentHash": "a0ed37cb903408a734f31724cc3f5647ee9bd402dd34f6831131966bad08c3ab"
@@ -109,7 +109,7 @@
       "contentHash": "c7df0ab376e0e837439039e52f433c68b312bea5ed89bfdd1e39a421b6ec2969"
     },
     "docs/features/selection-gate.md": {
-      "contentHash": "0af43ccb77fd0a0b5ab3111cc83506f5dd0417eee03f257d636ac67dfd82d164"
+      "contentHash": "2fbb30f3bee83050aa7cfe94effc13123eaff9e8ab6b14b4a5dea18b37a93e94"
     },
     "docs/features/selection-gate/example/expected-gate-strict.json": {
       "contentHash": "5b42edab3131df7cec90a5277ea189a24420fac2c2d20ec69cb30baaa019a5c8"

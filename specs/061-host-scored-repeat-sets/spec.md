@@ -316,8 +316,11 @@ dependency, no I/O in eval, no clock: `recorded_at_ms` is supplied.
 2. **Reproducibility.** `rustev eval reproducibility` over a host baseline
    and a host import output applies 029 3.9 unchanged (exit 13 for
    `not_reproducible`), with "same configuration" meaning equal host
-   system, flow, flow version, dataset (id, digest, count), split,
-   evaluator configuration id and repeat configuration id.
+   system, flow, flow version, dataset (id, digest, count), split, cost
+   unit, evaluator configuration id and repeat configuration id. A baseline
+   has bound its set's cost unit since the first release, so one recorded
+   earlier is read as it is: a set in another unit, or in none when the
+   baseline has one, is now `unknown` with that reason.
 3. **Selection.** `rustev gate select --baseline <host baseline>
    --baseline-eval <import dir> --candidates <dir>` reads each immediate
    subdirectory of `--candidates` as one candidate's import output, named
@@ -329,8 +332,14 @@ dependency, no I/O in eval, no clock: `recorded_at_ms` is supplied.
    candidate `unknown` with the reason): the baseline verifies against
    its import output; each candidate re-assembles; equal host system,
    dataset (id, digest, count), split, case id list and order, evaluator
-   configuration id, repeat configuration id and cost unit. Flow and flow
-   version may differ: they are what is being selected. Equal stable
+   configuration id, repeat configuration id and cost unit; and, for each
+   case, the same set of subgroups and the same label in every run of both
+   sides. A label is what a run's views state, so a case that a run did not
+   answer states none and differs from nothing. The reason names the first
+   case that differs (`subgroups differ for case "<id>"`, `labels differ for
+   case "<id>"`). These are read from the import outputs, so a baseline
+   recorded earlier needs no new record. Flow and flow version may differ:
+   they are what is being selected. Equal stable
    cohorts are **not** required (decision 4): a host `failed` case is an
    observed outcome of the flow, gated through `host/failed_rate`, not a
    Rustev incomparability.
@@ -391,6 +400,8 @@ document, identity, plan or golden.
 | A case with `latency_us: { unknown }` among answered cases | `host/latency_ms/*` unknown for that run; a clause over it unknown, exit 12. |
 | `cost_unit` null | `host/cost_per_1000` unknown (`cost-not-declared`); never zero. |
 | Baseline and candidate with different cost units | Candidate `unknown`. |
+| A set in another cost unit than its baseline's, `eval reproducibility` | `unknown`, naming the cost unit. |
+| A candidate whose record puts a case in other subgroups, or whose views label it otherwise | Candidate `unknown`, naming the case. |
 | A host set with N = 1 under `k_sd` | Band unknown; `within: noise` unknown, exit 12. |
 | A repeat configuration with `top_k` | `invalid_input`, `top-k-not-observed`. |
 | A clause over a metric of an `opaque` scorer | Clause unknown (041 3.12.2). |
@@ -671,6 +682,16 @@ in the detail. A missing or invalid `repeat.json` is refused as before. Tests al
 must share, the limit of 64 runs, and the coverage minimums at equality. Tests:
 `crates/rustev-cli/tests/host_sets.rs` and `host_repeat.rs`, `host_run.rs` and
 `host_select.rs` under `crates/rustev-eval/tests/`.
+
+**2026-12-27, amended by the owner's decision of 2026-12-27 (A-108).** The cost
+unit is part of "same configuration" (3.7.2), and equal subgroups and labels
+are preconditions of a selection (3.7.4). Before, costs in two units were
+compared as numbers, and a slice of a candidate could hold other cases than the
+baseline's. No document changes, and no baseline has to be recorded again.
+Tests: `another_cost_unit_is_another_configuration`,
+`a_candidate_with_other_subgroups_or_labels_is_unknown` and
+`an_order_of_subgroups_and_a_case_without_a_view_are_no_difference` in
+`crates/rustev-eval/tests/host_select.rs`.
 
 ## Decisions at approval
 

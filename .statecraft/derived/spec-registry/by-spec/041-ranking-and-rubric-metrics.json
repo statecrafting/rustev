@@ -155,7 +155,7 @@
       }
     ],
     "sectionDigests": {
-      "041-ranking-constraint-match-and-rubric-metrics-pluggable-scorers-amends-004-014-and-029": "aad3db1cb4a4445ef2f240014f324483ab8ecac8c001f6243100652e76f67ae4",
+      "041-ranking-constraint-match-and-rubric-metrics-pluggable-scorers-amends-004-014-and-029": "b0047ee29c7ae87bb798d38a0bedf68a333f453522996f5e233e2de36eb43bc8",
       "1-purpose": "51e08a00cd8e097638290d693e2250388a20657c51c40a9cbbfc7a284c15fe6b",
       "2-1-binding-principles-of-76": "4577bc59b9d80257a80e0a7e7fabaf4af2495ecd1bd37a24db0b490679cbaf36",
       "2-territory": "10bf11315180583b5619e68cd08324c7ec7bed0213cbb3dc4c2f9e77aec184eb",
@@ -169,15 +169,15 @@
       "3-4-adapter-measures-ranking-constraint-and-field-declarations": "0428701a195d899a266778bb44c167cbc8e43342069ec525d32ad024aab1fc7c",
       "3-5-origin-and-evidence-quality-metrics": "e66ddb39886413219b70520355bea40eb744b6ae6827a959c00a8fb78eb4050e",
       "3-6-scorers": "c48c3e41637c1343c993cb174160dc26a2a167368426ffbe40ad93e1f8bdd535",
-      "3-7-scorers-views-and-scores": "65caf41f8174f1772f1a081a5d9b2fa9c56631a721ebae083f244115d43f994b",
+      "3-7-scorers-views-and-scores": "8c0d29e273c1231777f290953cfab6f1f790c5b6c8838c857b3b205a5fe1852a",
       "3-8-model-judges": "784800bbbf3dabecb8aa8caf79e158af0b200a46ce1ba7e172bc19529ec30f4d",
       "3-9-host-scorers-through-the-node-binding": "249969daa52b526f42c4210e9ba49e7da624615ca84710ca33d33ab4fe1489c3",
-      "3-behavior": "9b8494d02a3346b026f86e12f9af75e9cb8f622cf4b98a7cbbd60cb4d841fda2",
+      "3-behavior": "da1378a3abb28770c1e235db44a08ed5682a291f35a308baa6c71ff4ce77e818",
       "4-out-of-scope": "5533901c6cb9a07f7a0265f6d0b6129c00450bf43061c59af827a40f141a2c74",
       "5-observable-negative-cases": "cbb8b613b8740522d26156dba3477032ef7242915d01e71a9c7d4ca4654e13bc",
       "acceptance": "db750e1fabffd0367dce0d09f43304fe9164a2fcb1b959fe30d5f86ff0eb7824",
       "decisions-at-approval": "ed38f237ae942b3c0f7c28bece0f5bf1e5c629ba0d57999b8ba6d1c34d7f1e3e",
-      "implementation-record": "c4498351f0d7bbde1814cb1e2ff628d54482eb856cc4c4862e0d9667ccbc263e",
+      "implementation-record": "49f34b89b2284a11e16fbf8e617a417b76c8cc140b1cf3a4d134bfee468980b1",
       "verification": "af794b3fa8ae405be60ce2bcf37dfa61c9061528d56791dca89eaa9ad902338d"
     },
     "sectionHeadings": [
@@ -211,6 +211,6 @@
     "summary": "An amendment of approved specs 004, 014 and 029 (R-16), for #76 child E1. Under a new `rustev.evaluator-config/3`, evaluation adds ranking metrics (precision, recall, nDCG, MRR and hit at k over graded gold relevance, with unjudged items excluded and counted, and per-position backfill rate), declarative constraint-match metrics declared in a new `rustev.task-adapter/2` and bound into evaluation identity, origin and evidence-quality rates for the constructs of #76 B1, B2, B5, B6, B7 and C2 (specs 036, 032, 037, 038, 035 and 039), and rubric metrics from pluggable scorers. Scorers are composed at compile time (a Rust trait, or a TypeScript object through the Node binding under R-38); their scores travel as `rustev.scores/1` documents bound to `rustev.score-views/1`. Model judges are ordinary plans with a `rubric` step whose retained bundles eval reproduces; their metrics are model-derived, named under `model/` and never pooled with deterministic ones, with judge agreement statistics. Gold records arrive in a new `rustev.dataset/2`. Every new metric defines its per-case measure, so spec 029's repeat statistics, intervals, slices and selection gates apply. Existing documents, identities, plans and CLI outputs keep their bytes. Approved (A-38); implementation is complete. Approval authorizes no live run, provider call or spend, and no quality claim (R-37).\n",
     "title": "Ranking, constraint-match and rubric metrics; pluggable scorers (amends 004, 014 and 029)"
   },
-  "shardHash": "e06feaf0a702a3e87fdba942ceed98fb11bc6ef11f0cb44a7e988a082fbf62f0",
+  "shardHash": "67974b898ecdb155bd5248d73a2a86661dc86dcb7eb414aff5eac56772a9a82a",
   "specVersion": "1.11.0"
 }

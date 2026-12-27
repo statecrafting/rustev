@@ -457,7 +457,7 @@ may be implemented before that record; `rustev-serve` may not.
    | `idempotency_window_full` | 429 | `RESOURCE_EXHAUSTED` | 3.6.2 |
    | `queue_deadline` | 503 | `UNAVAILABLE` | Deadline passed while queued |
    | `shutting_down` | 503 | `UNAVAILABLE` | 3.14 |
-   | `not_ready` | 503 | `UNAVAILABLE` | 3.13 |
+   | `not_ready` | 503 | `UNAVAILABLE` | Reserved: no request is refused with it today; readiness is reported by `/readyz` alone (3.13) |
    | `context_unavailable` | 502 | `UNAVAILABLE` | 3.4.2, with the remote code in `detail` |
    | `cancelled_before_admission` | 409 | `ABORTED` | Cancelled while queued |
    | `decision_id_conflict`, `registration_conflict` | 409 | `ALREADY_EXISTS` | 3.6, 3.3 |
@@ -864,8 +864,10 @@ immediately):
 5. the service writes `rustev.serve-shutdown/1` to standard error: counts
    of drained, cancelled, delivered, failed, dropped (`drop_counted`) and
    unflushed records, with the decision id of every failed and unflushed
-   record (bounded list plus a total). It exits 0 when nothing is
-   unflushed and no failure was hidden from a caller, and 3 otherwise.
+   record (bounded list plus a total). It exits 3 when the report counts
+   any failed or unflushed record, also when the caller was told of the
+   failure, and 0 otherwise. A record that `drop_counted` dropped is
+   counted and is no failure.
 
 An immediate stop skips 2 and 4 and reports every pending record as
 unflushed. No record leaves the accounting.
@@ -1023,6 +1025,7 @@ workflows; deployment; live provider calls or spend; real-user data.
 | Explain before D2 is implemented | `endpoint_unavailable`. |
 | Decision task panics | `internal_error` (500, `INTERNAL`), as the response or the stream's one `final` event; counted; a resubmission is answered again; the service keeps serving (3.7.2). |
 | Shutdown with records still queued after `flush_ms` | Listed as unflushed in the shutdown report; exit 3. |
+| Shutdown after a delivery failed and its caller was told | Listed as failed in the shutdown report; exit 3. |
 | A crate outside `integrations/` depends on `tonic` or `sigstore` | `make boundaries` fails. |
 
 ## Acceptance
@@ -1792,6 +1795,10 @@ poll, which drops what was cached before it, and a pushed source a contiguous
 batch. An erasure reports only responses that are retained and unexpired.
 Tests: `integrations/rustev-serve/tests/handlers.rs`,
 `tests/unit/invalidations.rs` and the unit tests of `src/offline.rs`.
+
+**2026-12-27, amended by the owner's decision of 2026-12-27 (A-108).** `not_ready`
+is reserved (3.5.1), and the service exits 3 after any failed delivery (3.14).
+Text only; the code did so.
 
 ## Decisions at approval
 

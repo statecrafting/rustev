@@ -674,6 +674,82 @@ async fn spend_refusal_stops_admission_and_keeps_unsent_items_pending() {
     assert_eq!(std::fs::read(j.path()).unwrap(), bytes);
 }
 
+/// 3.10.6: the item that met the cap is sent by the resume, without a flag
+/// and under a new decision id; another refusal stays.
+#[tokio::test(flavor = "current_thread")]
+async fn a_resume_after_a_spend_cap_sends_the_item_that_met_it() {
+    let dir = Dir::new();
+    let head = answering(linear_head());
+    let r = rig(config(8, 0, 1), &[(head.clone(), 8)]);
+    let j = dir.journal();
+    // Room for the three probe calls and nothing more.
+    let held = j.reserve("other", TESTING_CAP_UNITS - 3).unwrap();
+    let run = async |resume: bool| {
+        let mut opts = dir.options();
+        opts.resume = resume;
+        let mut s = spec();
+        // `y` is refused by the authorizer before `x` meets the cap.
+        s.cases.swap(0, 1);
+        prepare(s, opts)
+            .unwrap()
+            .execute(
+                &r.rt,
+                j.clone(),
+                &Host(Some("/y")),
+                &r.clock,
+                &CancelSignal::new(),
+            )
+            .await
+            .unwrap()
+    };
+    let states =
+        |out: &RunOutcome| -> Vec<ItemState> { out.items.iter().map(|(_, s)| s.clone()).collect() };
+    let refused = |code: &str| ItemState::Refused { code: code.into() };
+    let out = run(false).await;
+    assert_eq!(out.status, RunStatus::SpendCapped);
+    assert_eq!(
+        states(&out),
+        [
+            refused("authorization_refused"),
+            refused("spend-cap-exceeded")
+        ]
+    );
+    // An attempt of the item that ended before the refusal keeps its id.
+    let earlier = format!("live/run/a/1/x/{}topic/1", attempt_prefix("live/run/a/1/x"));
+    j.settle(held, Charge::Observed { units: 0 });
+    let spent = j.reserve(&earlier, 1).unwrap();
+    j.settle(spent, Charge::Observed { units: 1 });
+    // The cap still stands: nothing is sent and no rerun number is spent.
+    let block = j.reserve("block", TESTING_CAP_UNITS - 4).unwrap();
+    for _ in 0..2 {
+        let sent = head.dispatched().len();
+        let out = run(true).await;
+        assert_eq!(out.status, RunStatus::SpendCapped);
+        assert_eq!(head.dispatched().len(), sent);
+        assert_eq!(states(&out)[1], ItemState::Rerun { k: 1 });
+    }
+    j.settle(block, Charge::Observed { units: 0 });
+    let out = run(true).await;
+    assert_eq!(out.status, RunStatus::EvaluatedLive);
+    assert_eq!(states(&out)[0], refused("authorization_refused"));
+    assert!(matches!(states(&out)[1], ItemState::Completed { .. }));
+    let sent: Vec<_> = head
+        .dispatched()
+        .into_iter()
+        .filter(|id| id.contains("%2Fx"))
+        .collect();
+    assert!(!sent.is_empty() && sent.iter().all(|id| id.contains("%2Frerun-1/")));
+    assert_eq!(
+        dir.checkpoint().items[1].states,
+        [
+            ItemState::Pending,
+            refused("spend-cap-exceeded"),
+            ItemState::Rerun { k: 1 },
+            states(&out)[1].clone(),
+        ]
+    );
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn authorization_refusal_continues_and_probe_statuses_send_no_cases() {
     let dir = Dir::new();
