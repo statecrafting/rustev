@@ -201,6 +201,10 @@ fn token_after_takes_the_whole_run_or_nothing() {
     let both = json!({"token_after":{"source":"body","terms":["Ref","Re"],"charset":["upper","lower"],
         "min_len":1,"max_len":8}});
     assert_eq!(value(t(), both, "Ref X"), s("X"));
+    // The earliest occurrence of any term wins over declared order.
+    let first = json!({"token_after":{"source":"body","terms":["Code","Ref"],"charset":["upper"],
+        "min_len":1,"max_len":8}});
+    assert_eq!(value(t(), first, "Ref AAA Code BBB"), s("AAA"));
 }
 
 #[test]
@@ -320,6 +324,9 @@ fn every_date_format_with_valid_invalid_and_pre_1970_dates() {
     }
     // A calendar-invalid match ends the search: no later match is tried.
     assert_eq!(value(d(), date("dmy_slash", 1), "31/2/2026 1/3/2026"), None);
+    // Also when the match asked for is a later one (3.3.3).
+    let dates = "31/2/2026 1/3/2026 4/3/2026";
+    assert_eq!(value(d(), date("dmy_slash", 2), dates), None);
     // The second occurrence.
     assert_eq!(
         value(d(), date("dmy_slash", 2), "1/3/2026 to 4/3/2026"),

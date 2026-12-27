@@ -770,6 +770,15 @@ cargo test -p rustev-conformance --locked --test runtime --test manifest
   `runtime.rules-first-partial` (`tools/rustev-conformance/tests/runtime.rs`).
   070 joins `make verify` and CI's `integrations-base` group.
 
+**2026-12-27, test only (no claim of this spec changes).** Rules no test
+held are now tested. A hint carries the provenance, sources and age of what
+it read, and a record subfield is graded on its own, statically and in the
+evidence (3.8). A condition reads an unprojected enum, integer or boolean
+input and is unavailable when its source is withheld (3.4). Rules first
+takes no value from a withheld source (3.7), the earliest occurrence of any
+term wins over declared order (3.2.1), and a date that is no calendar date
+ends the search before a later occurrence (3.3.3).
+
 ## Decisions at approval
 
 Fixed by the owner's design of 2026-11-08 and decided in this text, with
