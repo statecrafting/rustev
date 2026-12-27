@@ -382,6 +382,11 @@ the feature page's rule; and the five seeds of `seeds.sh "spec 074"`, each
 detected. Every existing eval, CLI, 029, 061, 064, 065, conformance and
 plan golden is byte-identical.
 
+**2026-12-27, test only (no claim of this spec changes).** Rules no test
+held are now tested. Over Rustev-evaluated sets, each upstream failure spec
+065 counts is excluded on its side, the baseline's or the candidate's, and
+an outcome it does not count stays unresolved (3.2).
+
 ## Decisions at approval
 
 Ratified by the owner on 2026-11-24 (A-94), with every question the draft
