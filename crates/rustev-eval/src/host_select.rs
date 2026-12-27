@@ -9,6 +9,8 @@
 //! refuses with `mixed-provenance`. A selection is evidence for the host's
 //! choice, never the choice and never a grant.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use rustev_contract::eval_report::Split;
 use rustev_contract::ids::{ContentDigest, EvaluatorConfigId};
 use rustev_contract::judgment::Derivation;
@@ -238,7 +240,8 @@ fn as_cohorts(cohorts: &[HostCohortReport]) -> Vec<CohortReport> {
 
 /// The reproducibility check over host sets (3.7.2): spec 029 3.9 with
 /// "same configuration" meaning equal host system, flow, flow version,
-/// dataset, split, evaluator configuration and repeat configuration.
+/// dataset, split, cost unit, evaluator configuration and repeat
+/// configuration.
 pub fn reproducibility(
     baseline: &HostBaseline,
     run: &HostRepeatReport,
@@ -259,6 +262,9 @@ pub fn reproducibility(
              configuration or repeat configuration is not the baseline's"
                 .into(),
         );
+    }
+    if run.cost_unit != baseline.cost_unit {
+        reasons.push("the host set's cost unit is not the baseline's".into());
     }
     let base: Vec<baseline::BaselineCohort> = baseline
         .cohorts
@@ -337,9 +343,9 @@ pub struct NamedHostCandidate<'a> {
 }
 
 /// The preconditions of 3.7.4 that compare the two sides: equal host
-/// system, dataset, split, case list and order, evaluator configuration,
-/// repeat configuration and cost unit. Flow and flow version may differ;
-/// stable cohorts are not compared (decision 4).
+/// system, dataset, split, case list and order, subgroups, labels,
+/// evaluator configuration, repeat configuration and cost unit. Flow and
+/// flow version may differ; stable cohorts are not compared (decision 4).
 fn comparable(b: &HostSetEvidence<'_>, c: &HostSetEvidence<'_>) -> Result<(), String> {
     let (br, cr) = (b.report, c.report);
     if br.host.system != cr.host.system {
@@ -369,6 +375,29 @@ fn comparable(b: &HostSetEvidence<'_>, c: &HostSetEvidence<'_>) -> Result<(), St
     };
     if ids(b) != ids(c) {
         return Err("case lists or order differ".into());
+    }
+    same_ground(b, c)
+}
+
+/// Each case's subgroups and label, in every run of both sides, against the
+/// first run that states them. A label is stated only by a run's views, so a
+/// case with no view states none and disagrees with nothing.
+fn same_ground(b: &HostSetEvidence<'_>, c: &HostSetEvidence<'_>) -> Result<(), String> {
+    let mut groups = BTreeMap::new();
+    let mut labels = BTreeMap::new();
+    for run in b.inputs.runs.iter().chain(c.inputs.runs) {
+        for case in &run.record.cases {
+            let set: BTreeSet<_> = case.subgroups.iter().collect();
+            if *groups.entry(&case.case).or_insert_with(|| set.clone()) != set {
+                return Err(format!("subgroups differ for case {:?}", case.case));
+            }
+        }
+        for v in run.views.iter().flat_map(|v| &v.cases) {
+            let label = &v.case_view.label;
+            if *labels.entry(&v.case).or_insert(label) != label {
+                return Err(format!("labels differ for case {:?}", v.case));
+            }
+        }
     }
     Ok(())
 }

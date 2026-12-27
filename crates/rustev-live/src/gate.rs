@@ -18,6 +18,13 @@ pub struct JournalGate {
 
 /// The refusal of a reservation the journal could not write.
 pub(crate) const JOURNAL_IO: &str = "journal-io";
+const RUN_CAP: &str = "run-cap-exceeded";
+const JOURNAL_CAP: &str = "spend-cap-exceeded";
+
+/// A refusal by the run cap or the journal cap (3.6.4), and no other.
+pub(crate) fn met_cap(code: &str) -> bool {
+    [RUN_CAP, JOURNAL_CAP].contains(&code)
+}
 
 /// Spec 043, 3.14: a journal that cannot be written durably is `io_error`.
 pub(crate) fn journal_unwritable() -> LiveError {
@@ -96,8 +103,8 @@ impl JournalGate {
             )
             .map_err(|e| {
                 SpendRefusal::new(match e {
-                    JournalRefusal::RunCap => "run-cap-exceeded",
-                    JournalRefusal::OverCap { .. } => "spend-cap-exceeded",
+                    JournalRefusal::RunCap => RUN_CAP,
+                    JournalRefusal::OverCap { .. } => JOURNAL_CAP,
                     JournalRefusal::Journal(_) => JOURNAL_IO,
                 })
             })?;

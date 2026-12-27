@@ -972,11 +972,15 @@ impl PlanHandle {
             (None, Some(source)) => {
                 // The deadline the decision will have (spec 003, 3.4.1), in
                 // full: nothing has been submitted yet.
+                // It bounds the fetch on the engine's clock (3.6.3).
                 let limit = self.plan.compiled().plan.definition.limits.deadline_ms;
                 let asked = request
                     .deadline_ms
                     .map(|d| integer(d, "deadlineMs"))
                     .transpose()?;
+                let remaining = asked.map_or(limit, |d| d.min(limit));
+                let clock = &self.engine.clock;
+                let late = clock.sleep_until(clock.now().saturating_add(remaining));
                 let fields = self
                     .plan
                     .compiled()
@@ -992,10 +996,11 @@ impl PlanHandle {
                             call_id: String::new(),
                             fields,
                             decision_id: request.decision_id.clone(),
-                            remaining_ms: asked.map_or(limit, |d| d.min(limit)) as f64,
+                            remaining_ms: remaining as f64,
                             traceparent: request.traceparent.clone(),
                         },
                         &cancel.signal,
+                        late,
                     )
                     .await?
             }

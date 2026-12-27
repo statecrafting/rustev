@@ -106,7 +106,7 @@
       }
     ],
     "sectionDigests": {
-      "074-selection-gate-case-regressions-may-leave-out-cases-that-failed-within-the-integrity-allowance-amends-064-and-065": "2e8b0648b71072145222d171fa7b350d72db31503629a291e1242ecda7ebdabd",
+      "074-selection-gate-case-regressions-may-leave-out-cases-that-failed-within-the-integrity-allowance-amends-064-and-065": "f1a3e0f6ea064dc1e5ae11fde7b5a7cea7a707667540beafe3fe1b153727cb1b",
       "1-purpose": "97464c928b567f6d8bdc090127a059a09358c0f2e14ee67d2d07786dc7163f83",
       "2-1-binding-principles": "3a05748f44bb19a7f5ccd18af830371913adde69c45abddd84b5c40f42a9056a",
       "2-territory": "4701f0a09344547cd000d0de85bd05b26d982854544fda7bfdc468c86eb3065c",
@@ -118,10 +118,10 @@
       "3-6-compatibility": "c6c77596a189b02b7b658b194c14726922ea95d01096bf4baace8cfbfc9d5de5",
       "3-behavior": "5b3bb2fe40435960943b24de6dcf4a4d36155e4eb0b181410f1cdf4480078498",
       "4-out-of-scope": "18ea7a3378a88ffd630e30ecd6428c23034e7b25987a37ef210c46a0ba2ac8a6",
-      "5-observable-negative-cases": "c8633427f1ad96850b394b26878c28806d0a396796b5122caa34923b7a29308e",
+      "5-observable-negative-cases": "e50bf2d59d0f28a1c2cc214857ccb6ca519d15690da6dcc2badb0182dfcba8c9",
       "acceptance": "47650cae98819db2df22511c7879e4726b8f04a3f749cdda8d0290088855a650",
       "decisions-at-approval": "0513a1fe45a88c3dae633ee9ea6c76a1c7115ab5aff93c5a3ecb3a8383de2c2a",
-      "implementation-record": "57fae949e4f9383bf8c854af78da4c2aac7f008b75ff22b2457469a062a68d70",
+      "implementation-record": "8457d2da72a82deacf16a2f5e1f6e647d0ff61c37d772ed5d3d0bf33ce33bd69",
       "increments": "9d1fea0410747263082bd649733b491fe7038a8be9769b0f2a81b9af0064e1c3",
       "verification": "dbce13f309fc0b8335d520624ed6b942f19b2f2e375472d34823548a333bdc75"
     },
@@ -150,6 +150,6 @@
     "summary": "An amendment of approved specs 064 (3.1, 3.2.5, 3.5, 3.6) and 065 (3.3.4), for #597, ratified by the owner on 2026-11-24 (A-94) for release 0.8.0. A selection gate that declares both a spec 065 `integrity` allowance for upstream failures and a spec 064 `case_regressions` clause can never qualify a candidate that uses the allowance: a case that failed upstream has no measure on that side, so 064 makes it `unpaired` or `partial`, the clause is unknown unless it already fails, and the candidate ends `unknown` (exit 12) or `rejected`. This spec adds an opt-in member to the clause, `unresolved: \"exclude_failed_within_integrity\"`, allowed only when the gate declares `integrity.max_upstream_failures`. With it, a case that would be unresolved only because of upstream failures that 065 counts is left out of the clause and counted as `excluded`, never compared and never a regression or a non-regression; every other unresolved case keeps 064's meaning. Without the member, every gate, selection, stdout and exit code keeps its bytes.\n",
     "title": "Selection gate: case regressions may leave out cases that failed within the integrity allowance (amends 064 and 065)"
   },
-  "shardHash": "75cb8218d79dc89f13d68a9bbffa2dec0e020750aaac7ca84f8b92ba198de806",
+  "shardHash": "4ec81b9f82de5a780b785712dd931e38fcfa7672107d3112bc32543a35789ab2",
   "specVersion": "1.11.0"
 }

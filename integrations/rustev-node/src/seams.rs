@@ -588,9 +588,15 @@ impl HostContext {
 
     /// Fetch a snapshot once, before admission (3.7): a full queue, a throw
     /// or a rejection is `ContextUnavailable`, and nothing is defaulted. A
-    /// cancellation raised first ends the wait before admission (3.5.3): the
-    /// host's signal is aborted and its later answer discarded.
-    pub async fn snapshot(&self, mut call: ContextCall, cancel: &CancelSignal) -> Result<Vec<u8>> {
+    /// cancellation (3.5.3) or the deadline, `late` (3.6.3), that comes first
+    /// ends the wait before admission: the host's signal is aborted and its
+    /// later answer discarded.
+    pub async fn snapshot(
+        &self,
+        mut call: ContextCall,
+        cancel: &CancelSignal,
+        mut late: BoxFuture<'static, ()>,
+    ) -> Result<Vec<u8>> {
         let Some(slot) = self.stats.admit(self.capacity) else {
             return Err(fail(
                 "ContextUnavailable",
@@ -622,18 +628,17 @@ impl HostContext {
         });
         let answer = std::future::poll_fn(|cx| {
             if let std::task::Poll::Ready(r) = std::pin::Pin::new(&mut rx).poll(cx) {
-                return std::task::Poll::Ready(Some(r));
+                return std::task::Poll::Ready(Ok(r));
             }
-            cancel.poll_raised(cx).map(|()| None)
+            if cancel.poll_raised(cx).is_ready() {
+                return std::task::Poll::Ready(Err(("CancelledBeforeAdmission", "cancelled")));
+            }
+            late.as_mut()
+                .poll(cx)
+                .map(|()| Err(("DeadlineExceeded", "context_deadline")))
         })
         .await;
-        let Some(answer) = answer else {
-            return Err(fail(
-                "CancelledBeforeAdmission",
-                "cancelled",
-                serde_json::Value::Null,
-            ));
-        };
+        let answer = answer.map_err(|(class, code)| fail(class, code, serde_json::Value::Null))?;
         if let Some(a) = &mut abort {
             a.settled();
         }

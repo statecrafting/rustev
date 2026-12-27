@@ -296,6 +296,7 @@ await engine.shutdown({ drainMs });
    | `PrepareError` | `PlanPrepareRefused` | `missing_backend`, `descriptor_mismatch`, `hard_budget_unenforceable` |
    | `Rejection::Overloaded`, `Rejection::InvalidRequest` | `AdmissionRejected` | `overloaded`, `invalid_request` |
    | `Rejection::QueueDeadline` | `DeadlineExceeded` | `queue_deadline` |
+   | the deadline passes while a context source is fetching (3.6.3) | `DeadlineExceeded` | `context_deadline` |
    | `Rejection::Cancelled` | `CancelledBeforeAdmission` | `cancelled` |
    | `DecideError::EvidenceNotDelivered` | `SinkFailure` | the delivery failure name; `detail` carries the run record bytes |
    | `DecideError::GenerationFailed` (spec 037 3.12.6) | `GenerationFailed` | `generation_failed`; `detail` carries the invariant description for the in-process host, unlike spec 042's service wire, whose `internal_error` carries none |
@@ -372,7 +373,11 @@ rules bind every host-implemented seam, today's and later ones:
    milliseconds, its attempt or delivery identity, an `AbortSignal` linked
    to the Rust `CancelSignal`, and, for a backend, the reserved cost bound
    for that attempt. The host decides what to do with them; the runtime
-   enforces its own deadline regardless.
+   enforces its own deadline regardless. A context source's call has the
+   deadline its decision will have, counted from the call on the engine's
+   clock; when it passes first, the call ends as `DeadlineExceeded` before
+   admission and no decision runs. A decision whose snapshot arrives in time
+   has its own deadline from its admission, as before.
 4. **Late resolution.** A Promise that settles after the runtime has
    finished the call (deadline, cancellation or shutdown) is discarded and
    counted in the seam's `late_resolutions_discarded` statistic. Its value
@@ -401,7 +406,7 @@ Wave 1 implements the binding over today's surface:
 |---|---|---|
 | `DecisionBackend` | yes | Section 3.6. |
 | `EvidenceSink` | yes | Delivery under the engine's spec 003 sink policy. |
-| `ContextSource` | yes | The runtime takes a snapshot in the request today. When a host passes a context source instead of a snapshot, the binding calls it once, before admission, with the plan's declared input fields, parses the result with the snapshot's bounded parser, and then decides. A failure is `ContextUnavailable` and no decision runs; nothing is defaulted. |
+| `ContextSource` | yes | The runtime takes a snapshot in the request today. When a host passes a context source instead of a snapshot, the binding calls it once, before admission, with the plan's declared input fields, parses the result with the snapshot's bounded parser, and then decides. A failure is `ContextUnavailable`, a deadline that passes first is `DeadlineExceeded` (3.6.3), and no decision runs; nothing is defaulted. |
 
 These join the bindings when their owning specs land, through the same seam
 mechanism (section 3.6), the same error mapping (section 3.4) and the same
@@ -670,6 +675,7 @@ spans (#76 D1); any change to plan, identity or evidence bytes.
 | The deadline passes while queued for admission | `DeadlineExceeded` (`queue_deadline`); no record. |
 | `AbortSignal` aborted after dispatch, backend unconfirmed | Result records `unconfirmed` and possibly continuing work, as the Rust runtime does. |
 | The evidence sink rejects delivery under fail-decision policy | `SinkFailure` with the run record bytes in `detail`. |
+| The deadline passes while the context source is fetching | `DeadlineExceeded` (`context_deadline`); the call's signal is aborted, its later answer is discarded and counted; no decision runs. |
 | The context source throws | `ContextUnavailable`; no decision runs; no snapshot is defaulted. |
 | `traceparent` is malformed | `InvalidTraceContext` before admission. |
 | A document exceeds its parse bound | `InvalidDocument` before unbounded allocation, on native and `wasm32`. |
@@ -1355,8 +1361,7 @@ reads a bundle that parses and fails its structural checks as that case's
   run on, and `shutdown` drains them as 3.9.2 states.
 - A signal raised while the context source is still fetching ends the call as
   `CancelledBeforeAdmission` (3.5.3), also when `shutdown` raises it; the
-  source's later answer is discarded and counted (3.6.4). The fetch has no
-  deadline of its own: 3.4.1 names no error for one.
+  source's later answer is discarded and counted (3.6.4).
 - A sink and a context source are given `remainingMs` and `signal` with their
   decision's id (3.6.3). A delivery's time is `sinkTimeoutMs` and its signal is
   aborted when the engine stops waiting; cancelling a decision does not abort
@@ -1376,6 +1381,12 @@ no host call can bring about by itself.
 **2026-12-27, host set documents (spec 061).** `repeat/host_sets.rs` reads each
 candidate's documents so that one that does not read back is `unknown`
 (`reconcile`), as spec 061 3.7.4 states; no claim of this spec changes.
+
+**2026-12-27, amended by the owner's decision of 2026-12-27 (A-108).** A deadline
+that passes while a context source is fetching ends the call with
+`DeadlineExceeded`, code `context_deadline` (3.4.1, 3.6.3). Before, the call
+waited for the source without a limit. No type in `index.d.ts` changes. Test:
+`test/negative.test.mjs`.
 
 ## Decisions at approval
 

@@ -211,7 +211,7 @@
       }
     ],
     "sectionDigests": {
-      "042-decision-service-sidecar-and-remote-context-and-sink-protocols-amends-010": "e437d69cb8e322c858e054b86f886383b76ddab067411befe9cd214ae9d47740",
+      "042-decision-service-sidecar-and-remote-context-and-sink-protocols-amends-010": "ba1475cf753a92a4baa4e2e03d80f7ad42d613095ceb8c07e45be31340bf16e9",
       "1-purpose": "ff7983dfa100f7656f25eca5742c5a2871bed14513bce1a1b61748760a6b2840",
       "2-1-binding-principles-of-76": "fb78e4bf06930e7788cf73a75e3943a4e9ebe77673de71b2eec54f5ce6127896",
       "2-2-relation-to-spec-010-and-the-binding-record-gate": "686daeca68b7adec5084445de04ac9aa275c36c9fc1ca680756c6ba5a97c0059",
@@ -221,7 +221,7 @@
       "3-11-the-remote-sink-protocol": "f8d376923164a362264db620b81b61ec1848898689c8d80f0a37cbbf181d0a80",
       "3-12-bounded-callback-seams": "b53b6489bda525e0e8a6abf68c524dc49be0e4d001fbea0ece9d47255160ac12",
       "3-13-health-readiness-and-metrics": "f05910adef7c1a415c399ed5772e3ae88ddffd2f7ddff212b668fa498db2664c",
-      "3-14-graceful-shutdown": "03afad90b565bd22f50444ecc601b14443115715876cad33e70cbc1fe0ae1357",
+      "3-14-graceful-shutdown": "123fa9b363a76f173a02a952ce2d65c72b19cb645db4884565874eb2ea87856d",
       "3-15-configuration-and-service-identity": "233174a2b37940cfecc7104164ecf7fa595fb83ae67e62aefcc536209c837989",
       "3-16-container-image-and-binary": "6b4335e4173236b7c166b8dce1c9edde659d1cb96a9159c8ba4910cc40370fd6",
       "3-17-shared-conformance": "a151e0f1573bcb8eb7c3ddd3ac16e20997599bd69f6029fbda56fe137f3f142c",
@@ -230,17 +230,17 @@
       "3-2-caller-authentication-and-the-principal-handle": "fd04f4973f2a44075a9684483de1894d6fe70ea07ca2fa7bf1ea8565b6ca8cdc",
       "3-3-plan-registration-and-signed-bundles": "87acb68ece60773e788abfdd7c8aa1bdfe0c1205bbdd19339dc9663cddccff29",
       "3-4-running-decisions": "6074016cb99b417b966644a94e226dee5e0bc32d8d84b1bd2846362460c27f86",
-      "3-5-admission-refusals-and-limits": "55ac97e64e57adc21b45c5e55dadcbf8ec3a4edaabda1694d22eaafd9a2c75c2",
+      "3-5-admission-refusals-and-limits": "2a8dd900b9e15c78cf300c88d1d3da633ddedcb2511302dafa7283126d7dbca6",
       "3-6-idempotency-lookup-and-cancellation": "52a3a8838ac3291088f63f7c6eae50161644b9898e6cc28adc2bffa2b99af60f",
       "3-7-streaming": "2cfc6b70ba56f244eb09f035cfc2d079d20f7932b64295c7eb0d1aec77f1da8c",
       "3-8-replay-evaluation-and-explanation": "c5ca6af59f7a5498a19b3f73f4114ba6ccf9a1ac1a720699327d7a7bf5215117",
       "3-9-the-grpc-transport": "42824be56a3bd655595daa90226bbfc3c9674f116bedab1e8647be92e1d7f411",
-      "3-behavior": "5706e36384634e0f74f2fd78f01acfefdd417dbc95c24ce95c359577fd763c3c",
+      "3-behavior": "b4fad9288f34046b9db7f1bb857be898d4f5e426b5f09a651be29a65a37da5ca",
       "4-out-of-scope": "7d2fd43ef8fa068cfc83ca548c3fac36fe35089f12c6d9a30003ec4d56bee396",
-      "5-observable-negative-cases": "5db3d183804ca0b6c7f8fee127b835c4fad3a4c028b6a79216994b3c3530f4e4",
+      "5-observable-negative-cases": "be500f52594ab095245a7296593c5d21e1526fec8f2ec80c7edf0e33fe3d835e",
       "acceptance": "cf6a6046487b594adf5d88d0cdb5e5fd8cc7e0b249ec1546afaff2f765667458",
       "decisions-at-approval": "b2cc55ca8f777ed1ccf05f15c22b44845b99c34e7792a010e727b7dd1ff2fe04",
-      "implementation-record": "71db0cdd25812dcfc4609aaa98512f08ed6c25eb1aaa8329fe0b213610cf43b5",
+      "implementation-record": "b7c380d6032f3bda11f44a2145b31d55719c1c4bc8bc9ea55e395c6675029d4f",
       "verification": "0a75bf7b4443e8a178a5e74bfc3009053ed6c1f9d5a7aed7395cee55575f71cd"
     },
     "sectionHeadings": [
@@ -281,6 +281,6 @@
     "summary": "An amendment of approved spec 010 (R-16), for #76 child A2 (#57). Makes the `rustev-serve` service API concrete as `rustev.serve/1`: plan registration by content identity from plain or signed plan bundles, decisions, cancellation, lookup, server-sent event streaming, offline replay, evaluation and explanation, health, readiness and OpenMetrics, served over HTTP/1.1 and HTTP/2 with JSON and over gRPC from one handler layer, on TCP and Unix domain socket listeners. Defines two new transport-neutral callback protocols with an HTTP binding, `rustev.remote-context/1` (describe, fetch, acquire, cancel and invalidation by push or poll) and `rustev.remote-sink/1` (describe and deliver with receipts), behind bounded queues with deadlines, cancellation and typed refusals when full. Adds no plan construct: every `PlanId`, run record and judgment byte is unchanged. Approved (A-39) under the 2026-10-16 delivery work order; implementation is complete (2026-11-03), after the owner approved `rustev-serve`'s spec 010 section 3.4 binding record (R-44).\n",
     "title": "Decision service sidecar and remote context and sink protocols (amends 010)"
   },
-  "shardHash": "232a958c5429c7fe56e65297adb142f7bc57aaf26e4f191645c1d317c5c7e816",
+  "shardHash": "91bbdac0d4de38bf70b90ed34a68359c9706523d45212a0c912245b087ec3b88",
   "specVersion": "1.11.0"
 }

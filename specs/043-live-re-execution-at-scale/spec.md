@@ -408,7 +408,8 @@ plans without acquisitions.
    new attempt of the run: a cheaper case is not run in place of a
    refused one, which would bias the sample. In-flight attempts finish or
    are cancelled under spec 026 3.5, settle, and are checkpointed; the run
-   ends `spend_capped` (exit 14) with no repeat report (3.11).
+   ends `spend_capped` (exit 14) with no repeat report (3.11). A resume
+   sends the refused case itself (3.10.6), so the sample does not lose it.
 6. **Settlement.** The charge an attempt ends with settles its ticket:
    `observed`, `estimated`, or `unknown` (kept as liability). A cancelled
    attempt that sent nothing releases its ticket.
@@ -550,6 +551,12 @@ plans without acquisitions.
    already reached stays reached; a run stopped by a cap can complete
    only after the owner raises the cap or the run cap is raised in a new
    configuration (a new run).
+6. A resume also sends the items that met a cap, those `refused` with
+   `run-cap-exceeded` or `spend-cap-exceeded`. Their earlier attempts have
+   ended and are settled, so no flag is needed. Each runs as a rerun under
+   3.10.4's next `/rerun-<k>` id, reserving anew, with the same limit of 99.
+   While the cap still stands the resume ends `spend_capped` again. Every
+   other `refused` item is terminal and is not sent again.
 
 ### 3.11 Reports into E1 and E2
 
@@ -561,7 +568,8 @@ plans without acquisitions.
    and cost observations are the candidate's own (spec 029 3.11.2:
    `observation: candidate`).
 2. When every work item has a terminal status (`completed`,
-   `unavailable`, `refused` for authorization, or `interrupted`), each
+   `unavailable`, `refused` for any reason but a cap (3.10.6), or
+   `interrupted`), each
    candidate's N runs form a spec 029 repeat set with source `live`: the
    output directory holds spec 029 3.13.1's files per candidate, and
    `comparison.json` and `comparison.md` across candidates, as
@@ -677,6 +685,7 @@ objective API (#76 future).
 |---|---|
 | `rustev eval live` without `--live` | Usage error, exit 2, nothing read, no journal opened. |
 | Attempt whose reservation would pass the journal's cap | Refused before any byte, `spend-cap-exceeded`; run ends `spend_capped`, exit 14; backend call count unchanged. |
+| A run stopped by a cap, resumed once the cap has room | The item that met the cap is sent under its next `/rerun-<k>` id, without a flag; the pending items follow; items refused for another reason are not sent (3.10.6). |
 | Attempt over the run cap but under the journal cap | `run-cap-exceeded`, exit 14, nothing sent. |
 | Backend discloses `unknown` exposure | `spend-exposure-unknown`, nothing sent. |
 | `cost_unit: none` through the CLI on a backend it does not link, or any binding with an `unknown` cost model | `invalid_input`, `spend-unit`, before probe. |
@@ -1220,6 +1229,17 @@ earlier limit per work item:
 `output_failure_drains_in_flight_work_and_stops_admission`. Tests: these,
 `outstanding_attempts_per_binding_count_retries_and_fallbacks` and the unit
 tests of `pace.rs`.
+
+**2026-12-27, amended by the owner's decision of 2026-12-27 (A-108).** A resume
+sends the items that met a cap (3.10.6, 3.6.5, 3.11.2). Before, such an item
+stayed `refused` and incomparable after the resume, so the report lost the case
+that cost the most. A checkpoint written by an earlier release resumes the same
+way; a run that already ended `evaluated_live` with such an item sends it when
+it is resumed, and its reports are written again. Test:
+`a_resume_after_a_spend_cap_sends_the_item_that_met_it` in
+`crates/rustev-live/tests/run.rs`. A comment in `pace.rs` now says that the
+probe's configuration check refuses a binding with no entry (3.7.1), not the
+spend step.
 
 ## Decisions at approval
 

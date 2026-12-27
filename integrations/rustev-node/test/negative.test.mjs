@@ -569,6 +569,38 @@ test('aborting while the context source is still fetching ends the call before a
   assert.deepEqual([dispatched, delivered, context().queueDepth], [0, 0, 0]);
 });
 
+test('a deadline that passes while the context source is fetching ends the call (3.4.1)', async () => {
+  let call, answer, dispatched = 0, delivered = 0;
+  const { e, p } = await engine({
+    infer: async (c) => (dispatched++, ok(c)),
+    sink: { queueCapacity: 8, deliver: async () => (delivered++, 'ack') },
+    contextSource: { queueCapacity: 1, fetch: (_f, c) => new Promise((resolve) => { call = c; answer = resolve; }) },
+  });
+  const context = () => e.gauges().seams.find((g) => g.name === 'context');
+  const d = settled(p.decide({ decisionId: 'd1', evaluationTimeMs: NOW, deadlineMs: 150 }));
+  await until(() => call !== undefined);
+  e.advanceClock(149);
+  for (let turn = 0; turn < 100; turn++) await new Promise((r) => setImmediate(r));
+  assert.ok(!d.done, 'ended before its deadline');
+  e.advanceClock(1);
+  await until(() => d.done);
+  assert.ok(d.error instanceof rustev.DeadlineExceeded, String(d.error));
+  assert.equal(d.error.code, 'context_deadline');
+  assert.equal(call.remainingMs, 150);
+  await until(() => call.signal.aborted);
+  // The call holds its place in the queue until the host's answer, which is
+  // discarded and counted (3.6.4).
+  assert.deepEqual([context().queueDepth, context().lateResolutionsDiscarded], [1, 0]);
+  answer(fx('support.snapshot.json'));
+  await until(() => context().lateResolutionsDiscarded === 1);
+  assert.deepEqual([dispatched, delivered, context().queueDepth], [0, 0, 0]);
+  // A fetch that ends in time decides, with the whole deadline of its own.
+  const next = p.decide({ decisionId: 'd2', evaluationTimeMs: NOW });
+  await until(() => call.decisionId === 'd2');
+  answer(fx('support.snapshot.json'));
+  assert.equal((await next).completion, 'judged');
+});
+
 test('shutdown ends a call whose context source is still fetching (3.9.2)', async () => {
   let call;
   const { e, p } = await engine({
