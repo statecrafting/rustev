@@ -101,10 +101,10 @@ fn check_ids<'a>(
 
 /// The bundles of `cases` from `dir` (spec 015, 3.3): absent files are left
 /// out for the library to judge (`bundle-missing`); a file that exists but
-/// cannot be read, is past the document limit or does not parse is
-/// supplied as that case's load failure, and the command continues. Only
-/// an exhausted read budget stops it, because that depends on read order
-/// rather than on the bundle.
+/// cannot be read, is past the document limit, does not parse or fails the
+/// bundle's structural checks is supplied as that case's load failure, and
+/// the command continues. Only an exhausted read budget stops it, because
+/// that depends on read order rather than on the bundle.
 pub fn read_bundles<'a>(
     command: &str,
     host: &dyn Host,
@@ -133,7 +133,12 @@ fn read_bundles_of<'a>(
                 &format!("more than {} bytes", REPLAY_V1.max_bytes),
             )
             .into(),
-            Ok(Some(bytes)) => match ReplayBundle::parse(&bytes) {
+            // Parsing checks the structure of version 2 only; either version
+            // that fails it is corrupt (spec 015, 3.1.1).
+            Ok(Some(bytes)) => match ReplayBundle::parse(&bytes)
+                .map_err(|e| e.to_string())
+                .and_then(|b| b.check(None).map(|()| b).map_err(|e| e.to_string()))
+            {
                 Ok(b) => b.into(),
                 Err(e) => LoadFailure::new(BundleLoad::Corrupt, &e.to_string()).into(),
             },

@@ -1343,6 +1343,10 @@ crosses to the native layer, so any other value is `ConfigRefused` with
 `out_of_range` and the field's name (3.3.5, 3.6.2); a scorer's two bounds use
 the same check. Tests: `test/negative.test.mjs` and `test/scorer.test.mjs`.
 
+**2026-12-26, code (no requirement of this spec changes).** The shared surface
+reads a bundle that parses and fails its structural checks as that case's
+`bundle-corrupt`, for an evaluation, a fit and a live run (spec 015, 3.1.1).
+
 ## Decisions at approval
 
 1. **npm package names and scope** (left to the implementer by #56; decided

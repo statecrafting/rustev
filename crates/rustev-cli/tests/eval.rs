@@ -853,6 +853,67 @@ fn a_bundle_of_exactly_the_document_limit_is_evaluated() {
     assert_ne!(c.outcome, "incomparable", "{c:?}");
 }
 
+/// Spec 015, 3.1.1 and 3.3.1: a version 1 bundle that parses and fails the
+/// structural checks is corrupt, for `eval` and for `calibrate fit`.
+#[test]
+fn a_version_1_bundle_failing_its_structural_checks_is_corrupt() {
+    let s = Scratch::new("eval-structure");
+    support_setup(&s);
+    for id in ["s-1", "s-7"] {
+        let path = format!("bundles/{id}.json");
+        let mut b: Json = serde_json::from_slice(&s.read(&path)).unwrap();
+        assert_eq!(b["schema"], "rustev.replay/1");
+        // The second supply repeats the first one's step and instance.
+        b["supplies"][1] = b["supplies"][0].clone();
+        b["supplies"][1]["sequence"] = json!(1);
+        let bytes = serde_json::to_vec(&b).unwrap();
+        let parsed = rustev_contract::replay::ReplayBundle::parse(&bytes).unwrap();
+        assert!(parsed.check(None).is_err());
+        s.write(&path, &bytes);
+    }
+    std::fs::create_dir(s.path("o")).unwrap();
+    s.rustev_owned(&eval_args(
+        "support.dataset.json",
+        "final_test",
+        "support.config.json",
+        "support.adapter.json",
+        "o",
+    ))
+    .expect(0, "reported");
+    let d = detail(&s, "o");
+    d.reconcile().unwrap();
+    let c = d.cases.iter().find(|c| c.case == "s-1").unwrap();
+    assert_eq!(c.outcome, "incomparable", "{c:?}");
+    assert_eq!(c.reason.as_deref(), Some("bundle-corrupt"), "{c:?}");
+    assert_eq!(c.scope, None, "{c:?}");
+    let cov = d.count("coverage").unwrap();
+    assert_eq!((cov.numerator, cov.denominator), (4, 5));
+
+    let mut fit: Vec<String> = [
+        "calibrate",
+        "fit",
+        "--dataset",
+        "support.dataset.json",
+        "--config",
+        "support.config.json",
+        "--step",
+        "topic",
+        "--bundles",
+        "bundles",
+        "--now-ms",
+        LATER,
+        "--out",
+        "fit",
+    ]
+    .map(String::from)
+    .into();
+    fit.extend(scope());
+    std::fs::create_dir(s.path("fit")).unwrap();
+    let j = s.rustev_owned(&fit).expect(0, "fitted");
+    assert_eq!(j["fitted"], 2, "{j}");
+    assert_eq!(j["skipped"], json!({ "bundle-corrupt": 1 }), "{j}");
+}
+
 #[test]
 fn fitting_uses_the_calibration_split_and_qualification_needs_lineage() {
     let s = Scratch::new("calibrate");
