@@ -15,6 +15,8 @@ struct State {
     target: Option<usize>,
     trace: Vec<String>,
     killed: bool,
+    /// A write phase, and how many of them still succeed.
+    unwritable: Option<(String, usize)>,
 }
 thread_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
@@ -41,6 +43,17 @@ impl Scope {
         Self(PhantomData)
     }
 
+    /// From the `after`+1st write at `point` (`kind:name:phase`) on, every
+    /// one returns an error, as a full disk does. Nothing unwinds.
+    #[doc(hidden)]
+    pub fn unwritable(point: &str, after: usize) -> Self {
+        let scope = Self::new(None);
+        STATE.with(|s| {
+            s.borrow_mut().as_mut().unwrap().unwritable = Some((point.into(), after));
+        });
+        scope
+    }
+
     #[doc(hidden)]
     pub fn trace(&self) -> Vec<String> {
         STATE.with(|s| s.borrow().as_ref().unwrap().trace.clone())
@@ -61,7 +74,14 @@ pub(crate) fn point(kind: &str, name: &str, phase: &str) -> std::io::Result<()> 
         if s.killed {
             return Err(std::io::Error::other("simulated process has ended"));
         }
-        s.trace.push(format!("{kind}:{name}:{phase}"));
+        let point = format!("{kind}:{name}:{phase}");
+        if let Some((_, left)) = s.unwritable.as_mut().filter(|(p, _)| *p == point) {
+            match left.checked_sub(1) {
+                Some(n) => *left = n,
+                None => return Err(std::io::Error::other("simulated write failure")),
+            }
+        }
+        s.trace.push(point);
         s.killed = s.target == Some(s.trace.len());
         Ok(s.killed)
     })?;

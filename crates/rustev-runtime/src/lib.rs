@@ -1644,8 +1644,8 @@ fn fit_remote_evidence(record: &mut RunRecord) {
 
 mod spend;
 pub use spend::{
-    AcquisitionPosture, AcquisitionSpendAttempt, LiveAcquisition, LiveSources, LiveSpend,
-    SpendAttempt, SpendBinding, SpendGate, SpendRefusal, SpendTicket, SpendUnit,
+    AcquisitionPosture, AcquisitionSpendAttempt, AttemptPass, LiveAcquisition, LiveSources,
+    LiveSpend, SpendAttempt, SpendBinding, SpendGate, SpendRefusal, SpendTicket, SpendUnit,
 };
 
 #[cfg(test)]

@@ -2,6 +2,8 @@
 
 use std::any::Any;
 
+use rustev_core::seams::BoxFuture;
+
 use rustev_contract::{
     definition::Operation,
     ids::ArtifactId,
@@ -39,6 +41,9 @@ pub struct SpendAttempt {
 /// This is never authorization for an action executor.
 pub type SpendTicket = Box<dyn Any + Send>;
 
+/// Held by one attempt from its admission until it ends or is dropped.
+pub type AttemptPass = Box<dyn Any + Send>;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpendRefusal {
     pub code: String,
@@ -53,6 +58,17 @@ impl SpendRefusal {
 /// A reservation must be durable before returning success. Settlement
 /// failures must retain liability. Implementations must not panic.
 pub trait SpendGate: Send + Sync {
+    /// Wait until this target may start another attempt (spec 043, 3.8.1).
+    /// Asked for every attempt, retries and fallbacks included, before
+    /// anything is reserved or authorized for it. The wait ends with the
+    /// decision's cancellation or deadline. By default there is no limit.
+    fn admit<'a>(
+        &'a self,
+        _backend_id: &'a str,
+        _artifact: &'a ArtifactId,
+    ) -> BoxFuture<'a, AttemptPass> {
+        Box::pin(std::future::ready(Box::new(()) as AttemptPass))
+    }
     fn reserve(&self, attempt: &SpendAttempt) -> Result<SpendTicket, SpendRefusal>;
     /// Source costs are monetary units. Older gates refuse source attempts.
     fn reserve_acquisition(

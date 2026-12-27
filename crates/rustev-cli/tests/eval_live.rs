@@ -408,6 +408,36 @@ fn first_matching_authorization_rule_decides_and_unknown_backends_refuse_early()
     }
 }
 #[test]
+fn an_authorization_rule_covers_exposure_up_to_its_maximum() {
+    // The largest exposure any attempt of this run reserves.
+    let f = Fixture::new();
+    expect(&f.run(), 0, "completed=2");
+    let mut largest = 0;
+    for dir in ["out/probe", "out/cases"] {
+        for entry in std::fs::read_dir(f.s.path(dir)).unwrap() {
+            let name = entry.unwrap().file_name().to_string_lossy().into_owned();
+            if name.ends_with(".live.json") {
+                for effect in f.json(&format!("{dir}/{name}"))["effects"]
+                    .as_array()
+                    .unwrap()
+                {
+                    largest = largest.max(effect["exposure"]["reserved_units"].as_u64().unwrap());
+                }
+            }
+        }
+    }
+    assert!(largest > 0);
+    for (max, allowed) in [(largest, true), (largest - 1, false)] {
+        let f = Fixture::new();
+        f.change("live.json", |c| {
+            c["authorize"][0]["max_exposure_units"] = json!(max);
+        });
+        let r = f.run();
+        let all = String::from_utf8_lossy(&r.stdout).contains("completed=2");
+        assert_eq!((r.code == 0 && all), allowed, "{max}: {r:?}");
+    }
+}
+#[test]
 fn source_time_requires_bundles_and_resume_binds_input_bytes() {
     let f = Fixture::new();
     f.change("live.json", |c| c["evaluation_time"] = json!("source"));

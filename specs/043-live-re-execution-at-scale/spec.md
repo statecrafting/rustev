@@ -1194,6 +1194,33 @@ refused as before. Tests: `crates/rustev-live/tests/journal.rs`
 `crates/rustev-live/tests/run.rs`
 (`checkpoint_under_superseded_header_resumes_after_migration`).
 
+**2026-12-27, code follows the text of 3.3.4, 3.7, 3.8.1 and 3.14 (no claim of
+this spec changes).** A `rank` step's binding is reached and probed (3.7). A
+journal that cannot be written ends the run `io_error`, exit 3 (3.14), and the
+run stays resumable. A live decision never takes the id of a source decision
+(`identity-mismatch`), also at a rerun (3.3.4). Work items above the runtime's
+own admission room stay pending and wait for it. Tests also hold the case
+deadline of a plan with several bindings, the last rerun number and the maximum
+exposure of an authorization rule. Tests: `crates/rustev-live/tests/run.rs`,
+`crates/rustev-live/crash/tests/crash.rs` and
+`crates/rustev-cli/tests/eval_live.rs`.
+
+**2026-12-27, attempts are paced per binding, as 3.8.1 states (no claim of this
+spec changes).** Per binding, at most `max_in_flight` attempts are outstanding
+and dispatch starts are `min_interval_ms` apart, whatever work item they belong
+to: retries, fallbacks and the probe count too. An attempt waits in the order it
+asked, before anything is reserved for it, and the wait counts in the case
+deadline; one that ends, is cancelled or meets its deadline makes room for the
+next. The runtime's `SpendGate` has a new method, `admit`, with no limit by
+default, and `crates/rustev-live/src/pace.rs` joins the reviewed archive list.
+Three tests of `crates/rustev-live/tests/run.rs` changed because they held the
+earlier limit per work item:
+`concurrent_items_finish_in_reverse_but_checkpoint_order_is_stable`,
+`binding_capacity_and_spacing_use_manual_time` and
+`output_failure_drains_in_flight_work_and_stops_admission`. Tests: these,
+`outstanding_attempts_per_binding_count_retries_and_fallbacks` and the unit
+tests of `pace.rs`.
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child
