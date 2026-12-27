@@ -769,6 +769,14 @@ cargo test -p rustev-conformance --locked --test runtime --test manifest
   conformance cases `runtime.rules-first-skipped` and
   `runtime.rules-first-partial` (`tools/rustev-conformance/tests/runtime.rs`).
   070 joins `make verify` and CI's `integrations-base` group.
+- **2026-12-27 (3.4.4).** The lineage of an extract step holds what its
+  rules read, projected or not, and that of an accept step holds what the
+  rules read for the fields it names, never for their siblings; both reach
+  everything read from them and the judgment. Under `rules_first` a field
+  the model was asked for, or that stayed absent, also names the condition
+  sources read for it. No plan, `PlanId` or golden changed. Tests:
+  `crates/rustev-core/tests/extraction_rules_lineage.rs` and
+  `integrations/rustev-otel/tests/condition_source.rs`.
 
 **2026-12-27, test only (no claim of this spec changes).** Rules no test
 held are now tested. A hint carries the provenance, sources and age of what

@@ -1318,6 +1318,10 @@ an extraction takes that input's class; an option the plan declares stays
 from the registered plan (`src/options.rs`). Tests: `tests/redaction.rs` in the
 contract, and `tests/projection.rs` and `tests/step_kinds.rs` here.
 
+**2026-12-27, test only (no claim of this spec changes).** A number that an
+extraction rule chose by an input takes the class of that input (3.3.2 with
+070, 3.4.4). Tests: `tests/condition_source.rs`.
+
 ## Decisions at approval
 
 Each open point of #70 and of the work order, with the answer this spec

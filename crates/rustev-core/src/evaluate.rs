@@ -1897,8 +1897,13 @@ impl<'c> Evaluation<'c> {
     }
 
     fn lineage_of(&self, deps: &[String]) -> Lineage {
-        let mut inputs = BTreeSet::new();
-        let mut steps = BTreeSet::new();
+        self.lineage_with(deps, &[])
+    }
+
+    /// The lineage of `deps` joined with `others`.
+    fn lineage_with(&self, deps: &[String], others: &[Lineage]) -> Lineage {
+        let mut inputs: BTreeSet<_> = others.iter().flat_map(|l| &l.inputs).cloned().collect();
+        let mut steps: BTreeSet<_> = others.iter().flat_map(|l| &l.steps).cloned().collect();
         for d in deps {
             if let Some(n) = d.strip_prefix("input:") {
                 inputs.insert(n.to_string());
@@ -1965,10 +1970,19 @@ impl<'c> Evaluation<'c> {
                 }
                 progressed = true;
                 let key = format!("step:{id}");
-                let lineage = self.lineage_of(deps);
+                let lineage = match &info.steps[id] {
+                    StepInfo::Accept(a) => self.accept_lineage(id, a),
+                    _ => self.lineage_of(deps),
+                };
                 match &info.steps[id] {
                     StepInfo::Generate => unreachable!("generation is a separate stage"),
-                    StepInfo::Extract => self.start_extract(id),
+                    StepInfo::Extract => {
+                        // The step's lineage includes its fields', which it
+                        // stores when it completes, at once or after its request.
+                        self.lineage.insert(key, lineage);
+                        self.start_extract(id);
+                        continue;
+                    }
                     StepInfo::Accept(a) => self.eval_accept(id, a),
                     StepInfo::Ranking => self.start_ranking(id, deps),
                     // Acquisition lineage is stored by the shared insertion after this match.
@@ -2065,19 +2079,6 @@ impl<'c> Evaluation<'c> {
                             self.metas.insert(key.clone(), Meta { whole: m, node });
                         }
                     }
-                }
-                let mut lineage = lineage;
-                if let StepInfo::Accept(a) = &info.steps[id] {
-                    // Lineage is keyed by the step, never by a field path within it.
-                    if let Some(source) = self.lineage.get(&crate::expr::base_ref_v2(&a.field)) {
-                        lineage.inputs.extend(source.inputs.clone());
-                        lineage.steps.extend(source.steps.clone());
-                    }
-                    lineage.steps.push(id.clone());
-                    lineage.inputs.sort();
-                    lineage.inputs.dedup();
-                    lineage.steps.sort();
-                    lineage.steps.dedup();
                 }
                 self.lineage.insert(key, lineage);
             }
