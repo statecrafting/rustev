@@ -119,6 +119,35 @@ fn hit_supplies_the_miss_bits_without_a_run_and_is_charged_per_call() {
     assert!(stats.bytes > 0);
 }
 
+/// 3.14.2: heads are applied after the lookup, so one entry answers each head
+/// that reads the same text, with that head's own logits.
+#[test]
+fn a_hit_is_answered_by_the_head_that_was_asked() {
+    let b = new_bundle();
+    let uncached = EmbedLinearBackend::open(config(&b, 1, 0)).unwrap();
+    let route = projection();
+    let mut v: Value = serde_json::from_slice(&route).unwrap();
+    v["operation"] = json!("proposition");
+    v["task"] = json!("urgent");
+    v["question"] = json!("Which urgent?");
+    v["options"] = json!(["false", "true"]);
+    let urgent = serde_json::to_vec(&v).unwrap();
+    for order in [[&route, &urgent], [&urgent, &route]] {
+        let backend = EmbedLinearBackend::open(cached(&b, 4, usize::MAX)).unwrap();
+        let (cx, notice) = (principal(b"alice"), Arc::new(Notice::default()));
+        for (p, units) in order.into_iter().zip([11, 1]) {
+            let run = |backend: &EmbedLinearBackend| {
+                finish(&mut attempt(backend, p, &cx, &CancelSignal::new()), &notice)
+            };
+            let r = run(&backend);
+            assert_charge(&r, units);
+            assert_eq!(r.result, run(&uncached).result);
+        }
+        let stats = backend.cache_stats();
+        assert_eq!((stats.hits, stats.misses, stats.admitted), (1, 1, 1));
+    }
+}
+
 #[test]
 fn hits_never_cross_principal_handles() {
     let b = new_bundle();

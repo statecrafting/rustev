@@ -298,6 +298,110 @@ fn manifest_consistency_refusals() {
     refused(|v| v["schema"] = json!("rustev.embed-linear/2"), "");
 }
 
+/// 3.4.3: each bound at its limit is accepted, and one past it is refused by
+/// its member's name.
+#[test]
+fn manifest_bounds_are_each_enforced_at_their_limit() {
+    let text = |n: usize| json!("x".repeat(n));
+    let interpretation = |n: usize| json!(format!("SYNTHETIC{}", "x".repeat(n - 9)));
+    let options = |n: usize| json!((0..n).map(|i| format!("o{i}")).collect::<Vec<_>>());
+    let fields = |n: usize| {
+        let f = |i| json!({"label": "", "ref": format!("input:f{i}")});
+        Value::Array((0..n).map(f).collect())
+    };
+    // Pointer, the member a refusal names, accepted and refused values.
+    let table: Vec<(&str, &str, Vec<Value>, Vec<Value>)> = vec![
+        (
+            "/heads/0/text/fields",
+            "heads[0].text.fields",
+            vec![fields(8)],
+            vec![fields(9)],
+        ),
+        (
+            "/heads/0/options",
+            "heads[0].options",
+            vec![options(2), options(64), json!(["a", "b".repeat(256)])],
+            vec![options(1), options(65), json!(["a", "b".repeat(257)])],
+        ),
+        (
+            "/heads/0/text/fields/1/label",
+            "heads[0].text.fields[1].label",
+            vec![text(64)],
+            vec![text(65)],
+        ),
+        (
+            "/heads/0/text/separator",
+            "heads[0].text.separator",
+            vec![text(0), text(16)],
+            vec![text(17)],
+        ),
+        (
+            "/heads/0/interpretation",
+            "heads[0].interpretation",
+            vec![interpretation(1024)],
+            vec![interpretation(1025)],
+        ),
+        (
+            "/limits/max_text_bytes",
+            "limits.max_text_bytes",
+            vec![json!(1), json!(65_536)],
+            vec![json!(0), json!(65_537)],
+        ),
+        (
+            "/runtime/intra_op_threads",
+            "runtime.intra_op_threads",
+            vec![json!(64)],
+            vec![json!(65)],
+        ),
+        (
+            "/runtime/inter_op_threads",
+            "runtime.inter_op_threads",
+            vec![json!(64)],
+            vec![json!(0), json!(65)],
+        ),
+        (
+            "/encoder/hidden_size",
+            "encoder.hidden_size",
+            vec![json!(1), json!(4096)],
+            vec![json!(0), json!(4097)],
+        ),
+        (
+            "/encoder/inputs",
+            "encoder.inputs[1]",
+            vec![json!(["input_ids", "attention_mask"])],
+            vec![json!(["input_ids", "input_ids"])],
+        ),
+        (
+            "/runtime/libraries",
+            "runtime.libraries[1]",
+            vec![json!([
+                {"platform": "macos-aarch64", "sha256": "a".repeat(64)},
+                {"platform": "linux-x86_64-gnu", "sha256": "a".repeat(64)},
+            ])],
+            vec![json!([
+                {"platform": "macos-aarch64", "sha256": "a".repeat(64)},
+                {"platform": "macos-aarch64", "sha256": "b".repeat(64)},
+            ])],
+        ),
+        (
+            "/checkpoint/files",
+            "checkpoint.files[1]",
+            vec![json!([{"name": "a", "sha256": "a".repeat(64)},
+                        {"name": "b", "sha256": "a".repeat(64)}])],
+            vec![json!([{"name": "a", "sha256": "a".repeat(64)},
+                        {"name": "a", "sha256": "b".repeat(64)}])],
+        ),
+    ];
+    for (pointer, at, good, bad) in table {
+        for value in good {
+            accepted(|v| *v.pointer_mut(pointer).unwrap() = value);
+        }
+        for value in bad {
+            refused(|v| *v.pointer_mut(pointer).unwrap() = value, at);
+        }
+    }
+}
+
 #[test]
 fn an_onnx_graph_source_must_be_a_checkpoint_file_with_its_digest() {
     let onnx = |v: &mut Value, listed_sha: &str| {
@@ -458,6 +562,18 @@ fn every_member_and_file_byte_is_identity() {
     let reordered: Value =
         serde_json::from_str(&serde_json::to_string_pretty(&b.manifest).unwrap()).unwrap();
     assert_eq!(parse(&reordered).unwrap().artifact_id().unwrap(), base);
+}
+
+/// 3.9.2: the pooled vector is the mean over the masked tokens, before any
+/// normalization.
+#[test]
+fn pooling_without_normalization_is_the_masked_mean() {
+    let vectors = [1.0, -2.0, 100.0, 100.0, 4.0, 6.0];
+    let mean = |mask: &[u32]| pool(&vectors, mask, 2, Normalize::None).unwrap();
+    assert_eq!(mean(&[1, 0, 1]), [2.5, 2.0]);
+    assert_eq!(mean(&[1, 0, 0]), [1.0, -2.0]);
+    let l2 = pool(&[3.0, 4.0, 3.0, 4.0], &[1, 1], 2, Normalize::L2).unwrap();
+    assert_eq!(l2, [0.6, 0.8]);
 }
 
 #[test]
