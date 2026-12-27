@@ -1300,6 +1300,14 @@ templates (3.6); the join's time to live (3.7); batches of whole trees, the
 defaults and each limit (3.8, 3.9.4); a tee whose primary fails (3.9.1); every
 endpoint variable; and the cut of an oversized line (3.10).
 
+**2026-12-26, code follows the text (no claim of this spec changes).** An
+exchange record joins each member whose decision is still to come, also when
+another member's decision was already exported, and is counted as unjoined once
+(3.7.3). Each tree of a batch is counted by what happened to it, so a tree that
+was written is exported when a later one finds the file full (3.8.4, 3.10.2):
+`TelemetryExporter::export_trees`, provided, answers for each tree. Tests:
+`integrations/rustev-otel/tests/whole_trees.rs`.
+
 ## Decisions at approval
 
 Each open point of #70 and of the work order, with the answer this spec
