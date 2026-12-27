@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex};
 
 use common::*;
 use rustev_contract::Identified;
+use rustev_contract::definition::Operation;
 use rustev_contract::execution::{CostPolicy, Delay, FailureClass as F};
 use rustev_contract::ids::{ContentDigest, SnapshotId};
 use rustev_contract::judgment::{Outcome, Unresolved};
@@ -201,6 +202,16 @@ fn refused_topic(r: &LiveResult, why: AuthorizationRefusal) {
         topic(r).transitions.last(),
         Some(Transition::Stop { reason, .. }) if reason.starts_with("authorization_refused")
     ));
+}
+
+/// The fixture's semantic steps and the operation each one asks for.
+fn operation(step: &str) -> Operation {
+    match step {
+        "topic" => Operation::Classify,
+        "frustration" => Operation::Rubric,
+        "explicit_deadline" => Operation::Proposition,
+        other => panic!("{other}"),
+    }
 }
 
 fn plain() -> (Rig, Arc<Scripted>, Arc<PreparedPlan>) {
@@ -484,6 +495,7 @@ async fn every_attempt_is_presented_exactly_before_dispatch_and_allowed_ones_run
     assert_eq!(head.dispatched().len(), 3);
     for (a, e) in asked.iter().zip(&r.document.effects) {
         assert_eq!(a.decision_id, "live-1");
+        assert_eq!(a.operation, operation(&a.step));
         assert_eq!(a.subject, h("subject-1"));
         assert_eq!(a.scope, scope());
         assert_eq!(a.role, AttemptRole::Primary);
@@ -530,6 +542,36 @@ async fn every_attempt_is_presented_exactly_before_dispatch_and_allowed_ones_run
     ));
     assert_eq!(rig.sink.received().len(), 1, "an ordinary run record");
     assert_eq!(rig.sink.received()[0], *r.record);
+}
+
+/// 3.6: host and sink text is cut to the document's bound; `live` checks the
+/// document.
+#[tokio::test(flavor = "current_thread")]
+async fn long_host_and_sink_text_keeps_the_document_within_its_bounds() {
+    let (rig, _, plan) = plain();
+    let host = Host::new(&rig.clock, |r, _| {
+        Ok(Some(if r.step == "topic" {
+            DispatchAnswer::Refuse {
+                reference: None,
+                detail: "d".repeat(300),
+            }
+        } else {
+            allow(r)
+        }))
+    });
+    // The scripted receipt carries the decision id.
+    let r = live(&rig, &plan, live_request(&"i".repeat(250)), &host).await;
+    match &effects(&r, "topic")[0].authorization {
+        AuthorizationOutcome::Refused { detail, .. } => assert_eq!(*detail, "d".repeat(256)),
+        other => panic!("{other:?}"),
+    }
+    match &r.document.delivery {
+        DeliveryObservation::Acknowledged { receipt } => {
+            assert_eq!(receipt.len(), 256);
+            assert!(receipt.starts_with("receipt:iii"));
+        }
+        other => panic!("{other:?}"),
+    }
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -634,8 +676,12 @@ async fn every_retry_is_authorized_again_and_a_refused_retry_is_not_sent() {
         )],
     );
     let plan = Arc::new(rig.rt.prepare(support_compiled(Some(&policy))).unwrap());
-    // Allow the primary and the first retry; refuse the second retry.
-    let host = Host::new(&rig.clock, |r, _| {
+    // Allow the primary and the first retry; refuse the second retry. The
+    // host takes 100 ms over each topic answer.
+    let host = Host::new(&rig.clock, |r, clock| {
+        if r.step == "topic" {
+            clock.advance(100);
+        }
         Ok(Some(if r.attempt_id.ends_with("/3") {
             refuse(r)
         } else {
@@ -667,6 +713,17 @@ async fn every_retry_is_authorized_again_and_a_refused_retry_is_not_sent() {
         2
     );
     refused_topic(&r, AuthorizationRefusal::Refused);
+    // 3.3: each attempt is presented with the time still left to it, and the
+    // document records what was presented.
+    let topics: Vec<_> = host
+        .asked()
+        .into_iter()
+        .filter(|a| a.step == "topic")
+        .map(|a| a.remaining_ms)
+        .collect();
+    assert_eq!(topics[1], topics[0] - 100);
+    assert_eq!(topics[2], topics[0] - 200);
+    assert_eq!(e.iter().map(|e| e.remaining_ms).collect::<Vec<_>>(), topics);
     // Each retry was its own reservation, presented with its own exposure.
     assert!(e.iter().all(|e| e.exposure.reserved_units == 1));
 }
@@ -1096,6 +1153,9 @@ async fn spend_retry_and_fallback_reserve_new_tickets_after_authorization() {
             .collect();
         assert!(positions[0] < positions[1] && positions[1] < positions[2]);
         assert_eq!(a.decision_id, "live/run/c/1/case");
+        // The step is the attempt id's third part from the end.
+        let step = a.attempt_id.rsplit('/').nth(2).unwrap();
+        assert_eq!(a.operation, operation(step));
     }
     let topic_ids: std::collections::BTreeSet<_> =
         topic(&r).attempts.iter().map(|a| &a.attempt_id).collect();

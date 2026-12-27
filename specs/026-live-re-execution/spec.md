@@ -438,6 +438,12 @@ implementation.
 **Owner review, 2026-10-21 (R-47).** The owner accepted the defaults
 and engineering choices in this implementation record as recorded.
 
+**2026-12-26, test only (no claim of this spec changes).** Tests now hold the
+operation and the remaining time of each presented attempt (3.3); that host and
+sink text is cut to the document's bounds, and each bound of the document (3.6);
+that a case that cannot be verified is not compared; and that each side keeps
+its own attempts and cost, with each change its own member (3.8).
+
 ## Questions settled by R-34
 
 The owner accepted each recommendation below when approving this spec.

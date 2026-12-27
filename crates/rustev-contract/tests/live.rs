@@ -241,20 +241,8 @@ fn oversized_handles_and_references_are_refused_before_keeping_them() {
     ));
 }
 
-#[test]
-fn oversized_effect_lists_and_comparisons_are_refused() {
-    let mut doc = document();
-    let e = doc.effects[0].clone();
-    doc.effects = vec![e; MAX_EFFECTS + 1];
-    assert!(matches!(
-        doc.check(),
-        Err(LiveDocError::TooMany {
-            what: "effects",
-            ..
-        })
-    ));
-
-    let comparison = |notes: usize, note_len: usize| LiveComparison {
+fn comparison(notes: usize, note_len: usize) -> LiveComparison {
+    LiveComparison {
         definition: ComparisonDefinition {
             adapter: "support-routing".into(),
             adapter_version: "1".into(),
@@ -300,7 +288,22 @@ fn oversized_effect_lists_and_comparisons_are_refused() {
         },
         exclusions: vec![],
         limitations: vec!["n".repeat(note_len); notes],
-    };
+    }
+}
+
+#[test]
+fn oversized_effect_lists_and_comparisons_are_refused() {
+    let mut doc = document();
+    let e = doc.effects[0].clone();
+    doc.effects = vec![e; MAX_EFFECTS + 1];
+    assert!(matches!(
+        doc.check(),
+        Err(LiveDocError::TooMany {
+            what: "effects",
+            ..
+        })
+    ));
+
     let mut doc = document();
     doc.comparison = ComparisonSection::Completed(Box::new(comparison(MAX_NOTES, 256)));
     doc.check().unwrap();
@@ -314,6 +317,130 @@ fn oversized_effect_lists_and_comparisons_are_refused() {
     ));
     doc.comparison = ComparisonSection::Completed(Box::new(comparison(1, 257)));
     assert!(matches!(doc.check(), Err(LiveDocError::TextTooLong { .. })));
+}
+
+/// Acceptance 6: every text and list of the document has its own bound, met
+/// exactly and refused one past it.
+#[test]
+fn every_text_and_list_of_a_document_is_bounded() {
+    use rustev_contract::execution::FailureClass;
+    use rustev_contract::retention::Availability;
+    const TEXT: usize = MAX_TEXT_BYTES;
+    type Fill = fn(&mut LiveReexecution, usize);
+    fn note(doc: &mut LiveReexecution, edit: impl FnOnce(&mut LiveComparison)) {
+        let mut c = comparison(1, 1);
+        edit(&mut c);
+        doc.comparison = ComparisonSection::Completed(Box::new(c));
+    }
+    fn items(doc: &mut LiveReexecution, n: usize, location: usize) {
+        let item = ItemObservation {
+            location: "l".repeat(location),
+            availability: Availability::Missing,
+        };
+        doc.retention.historical = HistoricalRetention::Observed {
+            observed_at_ms: Timestamp::from_ms(0).unwrap(),
+            bundle_expires_at_ms: Timestamp::from_ms(0).unwrap(),
+            unavailable: vec![item; n],
+        };
+    }
+    let texts: Vec<(&str, usize, Fill)> = vec![
+        ("an authorization detail", TEXT, |d, n| {
+            d.effects[1].authorization = AuthorizationOutcome::Refused {
+                refusal: AuthorizationRefusal::Refused,
+                reference: None,
+                detail: "x".repeat(n),
+            }
+        }),
+        ("an attempt detail", TEXT, |d, n| {
+            d.effects[0].dispatch = Dispatch::Dispatched {
+                end: AttemptEnd::Failed {
+                    class: FailureClass::Transient,
+                    detail: "x".repeat(n),
+                },
+                cancellation: Cancellation::NotRequested,
+                remote: RemoteState::Finished,
+                charge: Charge::Unknown,
+            }
+        }),
+        ("a receipt", TEXT, |d, n| {
+            d.delivery = DeliveryObservation::Acknowledged {
+                receipt: "x".repeat(n),
+            }
+        }),
+        ("a delivery detail", TEXT, |d, n| {
+            d.delivery = DeliveryObservation::NotDelivered {
+                detail: "x".repeat(n),
+                uncertain: true,
+            }
+        }),
+        ("an item location", TEXT, |d, n| items(d, 1, n)),
+        ("the adapter name", TEXT, |d, n| {
+            note(d, |c| c.definition.adapter = "x".repeat(n))
+        }),
+        ("the adapter version", TEXT, |d, n| {
+            note(d, |c| c.definition.adapter_version = "x".repeat(n))
+        }),
+        ("a compared field", TEXT, |d, n| {
+            note(d, |c| c.definition.fields = vec!["x".repeat(n)])
+        }),
+        ("a note", TEXT, |d, n| {
+            note(d, |c| c.exclusions = vec!["x".repeat(n)])
+        }),
+        ("an outcome name", 64 * TEXT, |d, n| {
+            note(d, |c| c.historical_result = Some("x".repeat(n)))
+        }),
+        ("an outcome name", 64 * TEXT, |d, n| {
+            note(d, |c| c.live_result = Some("x".repeat(n)))
+        }),
+        ("a location", TEXT, |d, n| {
+            note(d, |c| {
+                c.outcome = ComparisonOutcome::Unavailable {
+                    location: "x".repeat(n),
+                    availability: Availability::Missing,
+                }
+            })
+        }),
+        ("a reason", TEXT, |d, n| {
+            note(d, |c| {
+                c.outcome = ComparisonOutcome::Incomparable {
+                    reason: "x".repeat(n),
+                }
+            })
+        }),
+    ];
+    for (what, max, fill) in texts {
+        let mut doc = document();
+        fill(&mut doc, max);
+        assert_eq!(doc.check(), Ok(()), "{what}");
+        fill(&mut doc, max + 1);
+        assert_eq!(doc.check(), Err(LiveDocError::TextTooLong { what }));
+    }
+    let lists: Vec<(&str, usize, Fill)> = vec![
+        ("unreconciled attempts", MAX_EFFECTS, |d, n| {
+            d.unreconciled = vec!["live-1/topic//1".into(); n]
+        }),
+        (
+            "historical item observations",
+            MAX_HISTORICAL_ITEMS,
+            |d, n| items(d, n, 1),
+        ),
+        ("compared fields", MAX_NOTES, |d, n| {
+            note(d, |c| c.definition.fields = vec!["x".into(); n])
+        }),
+        ("exclusions", MAX_NOTES, |d, n| {
+            note(d, |c| c.exclusions = vec!["x".into(); n])
+        }),
+    ];
+    for (what, max, fill) in lists {
+        let mut doc = document();
+        fill(&mut doc, max);
+        assert_eq!(doc.check(), Ok(()), "{what}");
+        fill(&mut doc, max + 1);
+        match doc.check() {
+            Err(LiveDocError::TooMany { what: found, .. }) => assert_eq!(found, what),
+            other => panic!("{what}: {other:?}"),
+        }
+    }
 }
 
 #[test]
