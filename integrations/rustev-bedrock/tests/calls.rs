@@ -87,15 +87,18 @@ async fn serve(
     let url = format!("http://{}", listener.local_addr().unwrap());
     let task = tokio::spawn(async move {
         let (mut stream, _) = listener.accept().await.unwrap();
-        let mut seen = vec![];
-        let mut buf = [0; 4096];
-        while !seen.ends_with(b"}") {
-            let n = stream.read(&mut buf).await.unwrap();
-            if n == 0 {
-                break;
-            }
-            seen.extend_from_slice(&buf[..n]);
+        // The whole request: its head, then as many bytes as it declares.
+        let mut head = vec![];
+        while !head.ends_with(b"\r\n\r\n") {
+            head.push(stream.read_u8().await.unwrap());
         }
+        let head = String::from_utf8(head).unwrap().to_ascii_lowercase();
+        let length = head
+            .lines()
+            .find_map(|l| l.strip_prefix("content-length:"))
+            .expect("a request declares its length");
+        let mut sent = vec![0; length.trim().parse().unwrap()];
+        stream.read_exact(&mut sent).await.unwrap();
         let head = format!(
             "HTTP/1.1 {status} Test\r\nContent-Length: {}\r\n{headers}\r\n",
             body.len()
