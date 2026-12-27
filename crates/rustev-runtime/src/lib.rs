@@ -1630,3 +1630,55 @@ pub use spend::{
     AcquisitionPosture, AcquisitionSpendAttempt, LiveAcquisition, LiveSources, LiveSpend,
     SpendAttempt, SpendBinding, SpendGate, SpendRefusal, SpendTicket, SpendUnit,
 };
+
+#[cfg(test)]
+mod remote_evidence_tests {
+    use rustev_contract::Document;
+    use rustev_contract::limits::RECORD_V1;
+
+    use super::*;
+
+    /// Spec 020, 3.2: a record beyond its byte bound gives up remote
+    /// evidence entries from the end, only as many as it must, and says so.
+    #[test]
+    fn a_record_beyond_its_bound_keeps_its_first_entries_and_says_so() {
+        const ID: &str = "sha256:00000000000000000000000000000000000000000000000000000000000000aa";
+        let entry = |n: usize| {
+            serde_json::json!({
+                "attempt_id": format!("d/s//{n}"), "step": "s", "instance": [],
+                "exchange": {"unavailable": {"reason": "no_locator"}},
+                "requested_identity": null,
+                "served": {"identity": null, "disclosure": "unknown"},
+                "binding": ID, "protocol": "rustev.remote/1",
+                "endpoint_class": "synthetic", "code": null,
+                "remote_state": "finished", "charge_provenance": "reported"
+            })
+        };
+        let whole: RunRecord = serde_json::from_value(serde_json::json!({
+            "schema": schema::RUN_V2, "decision_id": "", "plan_id": ID,
+            "execution": "none", "termination": "cancelled", "core": "not_produced",
+            "timing": {"queued_ms": 0, "elapsed_ms": 0, "deadline_ms": 1, "deadline_expired": false},
+            "requests": [],
+            "cost": {
+                "mode": "unlimited", "limit": 0, "observed": 0, "estimated": 0, "liability": 0,
+                "bound_violations": 0, "final_cost": "known", "within_guaranteed_cap": false
+            },
+            "remote_evidence": (0..4).map(entry).collect::<Vec<_>>()
+        }))
+        .unwrap();
+        let size = |r: &RunRecord| r.record_canonical().unwrap().len();
+        let one = serde_json::to_vec(&entry(0)).unwrap().len();
+        // Filled to the bound, then by one and by two entries past it.
+        for (over, kept) in [(0, 4), (1, 3), (one + 200, 2)] {
+            let mut r = whole.clone();
+            r.decision_id = "x".repeat(RECORD_V1.max_bytes + over - size(&whole));
+            fit_remote_evidence(&mut r);
+            assert!(size(&r) <= RECORD_V1.max_bytes);
+            assert_eq!(
+                r.remote_evidence.as_deref(),
+                whole.remote_evidence.as_ref().map(|l| &l[..kept])
+            );
+            assert_eq!(r.remote_evidence_truncated, kept < 4);
+        }
+    }
+}

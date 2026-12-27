@@ -152,7 +152,7 @@
       }
     ],
     "sectionDigests": {
-      "020-remote-protocol-and-evidence-refinements": "f7e442a35a7ed1cebb60e4164db8fbb0f6be55c7d7ca4db35deaa46f70eb962a",
+      "020-remote-protocol-and-evidence-refinements": "8ad5d8b4117528d801e94d9e6bb353adbbeac9d21e5bf133ebf4ef53611c81a9",
       "1-purpose": "cd00ba5a53f35045c907ea3cdce177cdbe5bba971cc946ff103e28240b4ea6a3",
       "2-territory-versions-and-compatibility": "e8777389583e391c67215692e80100ddbd042bcdf01c5cfad4eae256f3b21e55",
       "3-1-identified-configuration": "76ad82b56d06cece13b93933d00a40f990b7bb4a6dfca9f6537eafe05980d22d",
@@ -166,7 +166,7 @@
       "4-out-of-scope": "620527646aedf8f66febeff70113353edd3b9bfa11695cd1aac31356dda533d3",
       "5-observable-negative-cases": "e2d118fdbdb851ec7dc9826622c706e5dc0e3477c2314bface45ea0ecbd5d8be",
       "acceptance": "002f4a8729da09ff90bdb359ed264064012a06ca1a8fbfc1b628a4ccee601069",
-      "implementation-record": "e67bd258bd5de8314e4f98eed543ccc6d16aabfbf4e7cf3076b21860099e53cf",
+      "implementation-record": "4bca5f934240281011e35e317287ac92615ac3ee797544300751a9544964061c",
       "questions-settled-by-r-34": "bd7de3ca783fc231f3b1df0a823cde967a0cba761da40838ac22967fe2cb8290",
       "verification": "d4d96c978a1bcab24a209c5504c43a5e048869a885195a4bb5979c59c01f8cd1"
     },
@@ -194,6 +194,6 @@
     "summary": "A separately reviewable refinement of the approved runtime and remote contracts: `rustev.run/2` references bounded remote exchange evidence, the runtime may dispatch an explicitly compatible general batch, transport phases receive identified ceilings inside one total attempt budget, connection reuse is bounded and isolation-keyed, and a host-operated endpoint may receive an opt-in opaque principal reference. All features default off or preserve version 1 behavior. Approval authorizes implementation only: no migration, qualification, deployment, live call, spend, or publication is authorized or claimed.\n",
     "title": "Remote protocol and evidence refinements"
   },
-  "shardHash": "d7de0ac937b78f25ec1430a9954022d86f13443835e808b9ae84b0a2dabb46e7",
+  "shardHash": "fd034b110b5f70dcc8dd238f4a3619399a970af128b5dadaea7aa015c6338361",
   "specVersion": "1.11.0"
 }

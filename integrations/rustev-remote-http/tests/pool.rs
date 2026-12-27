@@ -22,6 +22,8 @@ use rustev_remote_http::http::{HttpPool, Secret};
 use rustev_remote_http::pool::{OnExhaustion, PoolPolicy};
 use rustev_remote_http::principal::{EndpointOperator, HandleAsReference, PrincipalPosture};
 use rustev_remote_http::server::ServerConfig;
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::pki_types::CertificateDer;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Notify;
@@ -393,4 +395,144 @@ async fn exhaustion_refuses_before_any_byte_when_the_policy_says_refuse() {
     assert_eq!(srv.hits.load(Ordering::SeqCst), 2, "nothing more was sent");
     let _ = held.await;
     let _ = RemoteCode::TransportUnsent;
+}
+
+/// 3.5: the endpoint's authority is a key member. Two endpoints of one class
+/// hosting one artifact have equal bindings and never share a connection.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_endpoints_never_share_a_connection() {
+    let (sa, ha) = topic_backend(ServerConfig::default()).await;
+    let (sb, hb) = topic_backend(ServerConfig::default()).await;
+    let (fa, fb) = (front(ha.addr).await, front(hb.addr).await);
+    let pool = HttpPool::new(policy()).unwrap();
+    let (a, sink_a) = connect(pooled(&fa.url(), &pool)).await;
+    let (b, sink_b) = connect(pooled(&fb.url(), &pool)).await;
+    assert_eq!(a.binding(), b.binding());
+    let before = (fa.accepted(), fb.accepted());
+    ok_call(&a, "h/1").await;
+    ok_call(&b, "h/2").await;
+    assert_eq!(
+        (fa.accepted() - before.0, fb.accepted() - before.1),
+        (1, 1),
+        "one connection to each endpoint"
+    );
+    assert_eq!((sa.dispatched(), sb.dispatched()), (1, 1));
+    let ka = sink_a.until_records(1).await[0].connection.clone().unwrap();
+    let kb = sink_b.until_records(1).await[0].connection.clone().unwrap();
+    assert_ne!(ka.key_digest, kb.key_digest);
+    assert_eq!(kb.reuse, ConnectionReuse::Fresh);
+}
+
+/// SYNTHETIC TLS for loopback: a certificate that is not one, a key that
+/// signs nothing, and a client verifier that takes both. It lets a test open
+/// TLS connections; it verifies nothing.
+#[derive(Debug)]
+struct NoIdentity;
+
+const SCHEME: rustls::SignatureScheme = rustls::SignatureScheme::ECDSA_NISTP256_SHA256;
+
+impl rustls::sign::Signer for NoIdentity {
+    fn sign(&self, _: &[u8]) -> Result<Vec<u8>, rustls::Error> {
+        Ok(vec![0; 64])
+    }
+    fn scheme(&self) -> rustls::SignatureScheme {
+        SCHEME
+    }
+}
+
+impl rustls::sign::SigningKey for NoIdentity {
+    fn choose_scheme(
+        &self,
+        _: &[rustls::SignatureScheme],
+    ) -> Option<Box<dyn rustls::sign::Signer>> {
+        Some(Box::new(NoIdentity))
+    }
+    fn algorithm(&self) -> rustls::SignatureAlgorithm {
+        rustls::SignatureAlgorithm::ECDSA
+    }
+}
+
+impl rustls::server::ResolvesServerCert for NoIdentity {
+    fn resolve(
+        &self,
+        _: rustls::server::ClientHello<'_>,
+    ) -> Option<Arc<rustls::sign::CertifiedKey>> {
+        Some(Arc::new(rustls::sign::CertifiedKey::new(
+            vec![CertificateDer::from(b"SYNTHETIC".to_vec())],
+            Arc::new(NoIdentity),
+        )))
+    }
+}
+
+impl ServerCertVerifier for NoIdentity {
+    fn verify_server_cert(
+        &self,
+        _: &CertificateDer<'_>,
+        _: &[CertificateDer<'_>],
+        _: &rustls::pki_types::ServerName<'_>,
+        _: &[u8],
+        _: rustls::pki_types::UnixTime,
+    ) -> Result<ServerCertVerified, rustls::Error> {
+        Ok(ServerCertVerified::assertion())
+    }
+    fn verify_tls12_signature(
+        &self,
+        _: &[u8],
+        _: &CertificateDer<'_>,
+        _: &rustls::DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        Ok(HandshakeSignatureValid::assertion())
+    }
+    fn verify_tls13_signature(
+        &self,
+        _: &[u8],
+        _: &CertificateDer<'_>,
+        _: &rustls::DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        Ok(HandshakeSignatureValid::assertion())
+    }
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        vec![SCHEME]
+    }
+}
+
+/// 3.5: the host's label for its own TLS configuration is a key member.
+/// Equal labels may share a connection and other labels may not; without a
+/// label the key material is unknown and no connection is reused.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_custom_tls_configuration_is_reused_only_under_its_label() {
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let server_tls = rustls::ServerConfig::builder_with_provider(provider.clone())
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_cert_resolver(Arc::new(NoIdentity));
+    let client_tls = Arc::new(
+        rustls::ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(NoIdentity))
+            .with_no_client_auth(),
+    );
+    let server = rustev_remote_http::server::RemoteServer::new(ServerConfig::default());
+    server.host(hosted(Handle(scripted_head(|c| ok(c.task(), 1)))));
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let h = server.serve(listener, Some(Arc::new(server_tls))).unwrap();
+    let f = front(h.addr).await;
+    let pool = HttpPool::new(policy()).unwrap();
+    let mut clients = vec![];
+    for label in [Some("roots-a"), Some("roots-a"), Some("roots-b"), None] {
+        let mut cfg = pooled(&format!("https://{}", f.addr), &pool);
+        cfg.tls = Some(client_tls.clone());
+        cfg.tls_label = label.map(str::to_string);
+        clients.push(connect(cfg).await.0);
+    }
+    // Each exchange: its client, and the connections opened so far.
+    let before = f.accepted();
+    let steps = [(0, 1), (1, 1), (2, 2), (3, 3), (3, 4), (0, 4)];
+    for (n, (client, opened)) in steps.into_iter().enumerate() {
+        ok_call(&clients[client], &format!("l/{n}")).await;
+        assert_eq!(f.accepted() - before, opened, "exchange {n}");
+    }
 }
