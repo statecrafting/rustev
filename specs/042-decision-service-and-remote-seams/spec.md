@@ -1783,6 +1783,16 @@ a listener checks before a handler (3.2.1, 3.12), the retained-bytes bound
 bindings (3.5.3), and what the service reports about itself (3.13). File:
 `integrations/rustev-serve/tests/listener_limits.rs`.
 
+**2026-12-27, code follows the text of 3.4.1, 3.6.1, 3.10.6 and 3.13.3 (no
+claim of this spec changes).** A gRPC call's own deadline (`grpc-timeout`)
+tightens the decision's, and a malformed one is `invalid_deadline`. Compile,
+offline and explanation refusals are counted under their codes. A gap inside an
+invalidation batch is a gap; after one a polled source needs a fresh baseline
+poll, which drops what was cached before it, and a pushed source a contiguous
+batch. An erasure reports only responses that are retained and unexpired.
+Tests: `integrations/rustev-serve/tests/handlers.rs` and the unit tests of
+`src/invalidations.rs` and `src/offline.rs`.
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child
