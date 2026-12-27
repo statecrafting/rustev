@@ -29,9 +29,15 @@ const descriptors = ['synthetic-linear-head', 'synthetic-label-only', 'synthetic
 // keeps it reachable, so the binding must (3.4.5).
 const never = () => new Promise(() => {});
 const tick = () => new Promise((r) => setImmediate(r));
+// The engine answers on its own threads, so a wait is bounded by wall time and
+// not by event loop turns, which pass in a few milliseconds while a loaded
+// runner has not yet run those threads (as in negative.test.mjs).
+const UNTIL_MS = 120_000;
 async function until(what, cond) {
-  for (let i = 0; i < 2000; i++) { if (cond()) return; await tick(); }
-  throw new Error(`waited forever for ${what}`);
+  const start = Date.now();
+  while (Date.now() - start < UNTIL_MS) { if (cond()) return; await tick(); }
+  if (cond()) return;
+  throw new Error(`waited ${UNTIL_MS} ms for ${what}`);
 }
 
 /** An engine over `store` with a backend answering every task; `calls`
