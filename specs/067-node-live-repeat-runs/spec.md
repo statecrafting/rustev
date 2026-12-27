@@ -761,6 +761,11 @@ increment that satisfies it.
    `VERIFIED_SPECS` and an acceptance group, and the implementation
    record.
 
+**2026-12-27, tests added (no requirement changes).** Tests now hold the
+journal's creation time and the spend before the run in the result, and that a
+candidate whose plan declares an acquisition source is refused before any output.
+Tests: `integrations/rustev-node/test/live.test.mjs`.
+
 ## Decisions at approval
 
 Decided in this text, with the reason beside each: the exposure is the
