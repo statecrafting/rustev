@@ -743,6 +743,18 @@ fn a_calibration_fitted_on_the_final_test_voids_the_qualification() {
         frozen_with(&r, &m, Some(&a), &c, &forged).unwrap_err(),
         QualificationError::CalibrationVoid { .. }
     ));
+    // A fit on any other split than calibration: void (3.3.2, 3.4.3).
+    let mut on_selection = fit.clone();
+    on_selection.split = Split::ModelSelection;
+    on_selection.cases = vec!["m1".into()];
+    on_selection.sources = vec!["src-m1".into()];
+    on_selection.snapshots = vec![m.cases[0].snapshot.clone()];
+    let forged = [(art.clone(), Some(on_selection))];
+    assert!(matches!(
+        frozen_with(&r, &m, Some(&a), &c, &forged).unwrap_err(),
+        QualificationError::CalibrationVoid { reason, .. }
+            if reason.contains("not fitted on the calibration split")
+    ));
     let mut leaking = fit.clone();
     leaking.sources.push("src-f2".into());
     let leaking = [(art.clone(), Some(leaking))];
@@ -754,6 +766,73 @@ fn a_calibration_fitted_on_the_final_test_voids_the_qualification() {
     let extra = calibration_on(&m, "2");
     let more = [(art.clone(), Some(fit.clone())), (extra, Some(fit.clone()))];
     assert!(frozen_with(&r, &m, Some(&a), &c, &more).is_err());
+}
+
+/// 3.4.3: with a frozen calibration, the calibrated candidate is measured
+/// beside the uncalibrated one, each under its own calibrations.
+#[test]
+fn a_frozen_calibration_is_measured_beside_the_uncalibrated_candidate() {
+    let (m, a, c) = (manifest(), admitted(), config());
+    let options = vec!["a".to_string(), "b".to_string()];
+    let candidate = artifact("candidate");
+    let target = FitTarget {
+        artifact: &candidate,
+        task: "two-way",
+        question: "q",
+        options: &options,
+        tolerance: dec("0.000001"),
+    };
+    let samples = ["c1", "c2", "c3"].map(|id| (id.to_string(), logits(1.0, 0.0)));
+    let (art, fit) = fit_temperature(&m, &c, &target, &samples).unwrap();
+    let id = art.id().unwrap();
+    let mut r = record(&a, &c);
+    r.calibrations = vec![id.clone()];
+    let f = frozen_with(&r, &m, Some(&a), &c, &[(art, Some(fit))]).unwrap();
+    let with = |cals: Vec<_>, error| {
+        let mut e = evaluated(&c, vec![candidate.clone()], &OUTCOMES, error);
+        e.report.calibrations = cals;
+        e.detail.report = e.report.record_digest().unwrap();
+        e
+    };
+    // The calibrated role is missing.
+    assert!(matches!(
+        measured(&f, Some(&a), &roles(&c)).unwrap_err(),
+        QualificationError::Report { role: "all", .. }
+    ));
+    let mut reports = roles(&c);
+    reports.push((Role::CandidateCalibrated, with(vec![id.clone()], 0.125)));
+    let ms = measured(&f, Some(&a), &reports).unwrap();
+    let (served, pop) = (Served::Unknown, a.record().population.id.clone());
+    let mut req = claim(&pop, &served);
+    req.role = Role::CandidateCalibrated;
+    req.figure = "error_among_accepted";
+    let sentence = scope_claim(Some(&a), &f, &ms, &req).unwrap().sentence;
+    let binding = format!("binding {candidate} with calibration {id}, calls");
+    assert!(sentence.contains(&binding), "{sentence}");
+    assert!(sentence.ends_with("is 0.125 (n = 3)."), "{sentence}");
+    // Another calibration, or none, is not the frozen one.
+    let other = calibration_on(&m, "1.5").id().unwrap();
+    assert_ne!(other, id);
+    for cals in [vec![other], vec![]] {
+        reports[3].1 = with(cals, 0.125);
+        assert!(matches!(
+            measured(&f, Some(&a), &reports).unwrap_err(),
+            QualificationError::Report {
+                role: "candidate, calibrated",
+                ..
+            }
+        ));
+    }
+    // The plain candidate names no calibration.
+    reports[3].1 = with(vec![id.clone()], 0.125);
+    reports[0].1 = with(vec![id], 0.25);
+    assert!(matches!(
+        measured(&f, Some(&a), &reports).unwrap_err(),
+        QualificationError::Report {
+            role: "candidate",
+            ..
+        }
+    ));
 }
 
 /// Section 5, row 4: a report under a changed configuration is not the
@@ -808,6 +887,56 @@ fn a_changed_configuration_needs_a_new_qualification() {
         missing.unwrap_err(),
         QualificationError::Supersedes(_)
     ));
+}
+
+/// 3.3.3: a replacement needs a final test that shares no source and no
+/// snapshot with the old one, checked against exactly what it replaces.
+#[test]
+fn a_replacement_shares_no_source_and_no_snapshot() {
+    let (_, c, f) = frozen();
+    let old = manifest();
+    let fresh = || {
+        let mut m = manifest();
+        for x in m.cases.iter_mut().filter(|x| x.split == Split::FinalTest) {
+            x.source = format!("new-{}", x.source);
+            x.snapshot = SnapshotId::parse(&digest("rustev.snapshot/1", &x.source)).unwrap();
+        }
+        m
+    };
+    let f1 = |m: &DatasetManifest| m.cases.iter().position(|x| x.id == "f1").unwrap();
+    let replace = |m: &DatasetManifest, by: (&QualificationRecord, &DatasetManifest)| {
+        let a = admit(m, &admission_for(m)).unwrap();
+        let mut r = record(&a, &c);
+        r.supersedes = Some(f.id().clone());
+        freeze(&FreezeInputs {
+            record: &r,
+            manifest: m,
+            admission: Some(&a),
+            config: &c,
+            calibrations: &[],
+            superseded: Some(by),
+        })
+    };
+    replace(&fresh(), (f.record(), &old)).unwrap();
+    let mut source = fresh();
+    let i = f1(&source);
+    source.cases[i].source = old.cases[i].source.clone();
+    let mut snapshot = fresh();
+    snapshot.cases[i].snapshot = old.cases[i].snapshot.clone();
+    let mut record = f.record().clone();
+    record.frozen_on = "2026-10-22".into();
+    let new = fresh();
+    for (m, by, why) in [
+        (&source, (f.record(), &old), "case f1 reuses"),
+        (&snapshot, (f.record(), &old), "case f1 reuses"),
+        (&new, (&record, &old), "digest differs"),
+        (&new, (f.record(), &new), "not its dataset"),
+    ] {
+        match replace(m, by).unwrap_err() {
+            QualificationError::Supersedes(s) => assert!(s.contains(why), "{why}: {s}"),
+            e => panic!("{why}: {e}"),
+        }
+    }
 }
 
 /// Section 5, row 5: a slice smaller than its frozen minimum is unknown,
@@ -895,6 +1024,68 @@ fn a_claim_outside_the_admitted_population_is_rejected() {
     );
 }
 
+/// 3.5: the sentence states the slice, the role's own binding, the served
+/// identity and the dates; a ranking caveat is one of its limits (3.2.3).
+#[test]
+fn a_claim_states_its_slice_binding_served_identity_and_dates() {
+    let m = manifest();
+    let mut rec = admission_for(&m);
+    rec.exposure.ranking_caveat = Some("the ranks were seen".into());
+    let (a, c) = (admit(&m, &rec).unwrap(), config());
+    let f = frozen_with(&record(&a, &c), &m, Some(&a), &c, &[]).unwrap();
+    let ms = measured(&f, Some(&a), &roles(&c)).unwrap();
+    let pop = a.record().population.id.clone();
+    let unknown = Served::Unknown;
+    let sentence = |req: &ClaimRequest| scope_claim(Some(&a), &f, &ms, req).unwrap().sentence;
+
+    let mut req = claim(&pop, &unknown);
+    req.slice = Some("long");
+    let s = sentence(&req);
+    assert!(s.ends_with("in slice long is 4/4."), "{s}");
+    for (role, binding) in [
+        (
+            Role::Candidate,
+            format!("binding {}", artifact("candidate")),
+        ),
+        (
+            Role::RulesBaseline,
+            format!("rules baseline binding {}", artifact("rules")),
+        ),
+        (
+            Role::ExactBaseline,
+            "the exact plan steps (no semantic binding)".into(),
+        ),
+    ] {
+        let mut req = claim(&pop, &unknown);
+        req.role = role;
+        let s = sentence(&req);
+        assert!(s.contains(&format!(", {binding}, calls ")), "{s}");
+        assert!(!s.contains("in slice"), "{s}");
+    }
+    let observed = Served::Observed {
+        version: "model-1.2".into(),
+    };
+    let scoped = scope_claim(Some(&a), &f, &ms, &claim(&pop, &observed)).unwrap();
+    assert!(scoped.sentence.contains(", served identity model-1.2, "));
+    assert!(!scoped.limits.iter().any(|l| l.contains("been visible")));
+    let caveat = "ranking exposure: the ranks were seen".to_string();
+    assert!(scoped.limits.contains(&caveat), "{:?}", scoped.limits);
+
+    let mut req = claim(&pop, &unknown);
+    req.call_dates = " ";
+    assert_eq!(
+        scope_claim(Some(&a), &f, &ms, &req).unwrap_err(),
+        ClaimError::Incomplete("call dates")
+    );
+    let blank = Served::Observed {
+        version: " ".into(),
+    };
+    assert_eq!(
+        scope_claim(Some(&a), &f, &ms, &claim(&pop, &blank)).unwrap_err(),
+        ClaimError::Incomplete("served version")
+    );
+}
+
 #[test]
 fn admission_refuses_incomplete_or_inconsistent_records() {
     let m = manifest();
@@ -974,7 +1165,139 @@ fn admission_refuses_incomplete_or_inconsistent_records() {
             Box::new(|r| r.systems_under_test.clear()),
             AdmissionError::Incomplete("systems under test"),
         ),
+        (
+            "a blank privacy decision",
+            Box::new(|r| {
+                r.privacy.derived_from_real_user_data = true;
+                r.privacy.privacy_decision = Some(" ".into());
+            }),
+            AdmissionError::PrivacyDecisionMissing,
+        ),
+        (
+            "a slice declared twice",
+            Box::new(|r| r.population.slices.push(r.population.slices[0].clone())),
+            AdmissionError::Slice {
+                name: "long".into(),
+            },
+        ),
+        (
+            "an exposed case listed twice",
+            Box::new(|r| r.exposure.exposed_final_test = vec!["f1".into(), "f1".into()]),
+            AdmissionError::Exposure { case: "f1".into() },
+        ),
     ];
+    // Each required statement of 3.1, left out one at a time.
+    fn public(r: &mut AdmissionRecord, field: usize) {
+        let AdmissionSource::Public {
+            publisher, version, ..
+        } = &mut r.source
+        else {
+            panic!("a public source")
+        };
+        [publisher, version][field].clear();
+    }
+    fn commissioned(r: &mut AdmissionRecord, labeled_by: &str, instruction: &str) {
+        r.source = AdmissionSource::Commissioned {
+            labeled_by: labeled_by.into(),
+            instruction: instruction.into(),
+            content_digest: content("the fixture's bytes"),
+        };
+    }
+    fn model(family: &str, identity: &str) -> ModelRef {
+        ModelRef {
+            family: family.into(),
+            identity: identity.into(),
+        }
+    }
+    type Omit = fn(&mut AdmissionRecord);
+    let omitted: Vec<(&str, Vec<Omit>)> = vec![
+        (
+            "source",
+            vec![
+                |r| public(r, 0),
+                |r| public(r, 1),
+                |r| commissioned(r, " ", "label a or b"),
+                |r| commissioned(r, "two annotators", " "),
+            ],
+        ),
+        (
+            "labeling method",
+            vec![
+                |r| r.labeling.guidelines.clear(),
+                |r| r.labeling.adjudication.clear(),
+                |r| r.labeling.annotators_per_case = 0,
+                |r| r.labeling.producers.clear(),
+            ],
+        ),
+        (
+            "agreement statistic",
+            vec![|r| r.labeling.agreement.statistic.clear(), |r| {
+                r.labeling.agreement.value = dec("-0.1")
+            }],
+        ),
+        (
+            "label producer",
+            vec![
+                |r| {
+                    r.labeling.producers = vec![LabelProducer::Human {
+                        description: " ".into(),
+                    }]
+                },
+                |r| r.labeling.producers = vec![LabelProducer::Model(model("", "m"))],
+                |r| r.labeling.producers = vec![LabelProducer::Model(model("family-y", ""))],
+            ],
+        ),
+        (
+            "systems under test",
+            vec![|r| r.systems_under_test[0].family.clear(), |r| {
+                r.systems_under_test[0].identity.clear()
+            }],
+        ),
+        (
+            "label mapping",
+            vec![|r| r.task_mapping.labels[0].from.clear(), |r| {
+                r.task_mapping.labels[0].to.clear()
+            }],
+        ),
+        (
+            "split assignment",
+            vec![
+                |r| r.splits.method.clear(),
+                |r| r.splits.seed.clear(),
+                |r| r.splits.near_duplicates.clear(),
+            ],
+        ),
+        (
+            "population",
+            vec![
+                |r| r.population.id.clear(),
+                |r| r.population.description.clear(),
+                |r| r.population.limitations.clear(),
+            ],
+        ),
+        (
+            "ranking caveat",
+            vec![|r| r.exposure.ranking_caveat = Some(" ".into())],
+        ),
+        ("owner review", vec![|r| r.review.date.clear()]),
+    ];
+    for (what, edits) in omitted {
+        for (i, edit) in edits.iter().enumerate() {
+            let mut r = base.clone();
+            edit(&mut r);
+            assert_eq!(
+                admit(&m, &r).err(),
+                Some(AdmissionError::Incomplete(what)),
+                "{what} {i}"
+            );
+        }
+    }
+    // A commissioned set names who labeled it and needs no training-data
+    // statement.
+    let mut r = base.clone();
+    commissioned(&mut r, "two annotators", "label a or b");
+    r.exposure.training_data.clear();
+    admit(&m, &r).unwrap();
     for (what, edit, expected) in cases {
         let mut r = base.clone();
         edit(&mut r);
@@ -1031,6 +1354,33 @@ fn exposed_cases_are_reported_apart_and_block_accuracy() {
     let pop = a.record().population.id.clone();
     let scoped = scope_claim(Some(&a), &f, &ms, &claim(&pop, &served)).unwrap();
     assert!(scoped.limits.iter().any(|l| l.contains("1 exposed")));
+    // The slice that holds the exposed case leaves it out too, and states no
+    // accuracy series over it.
+    let long = cand.slices.iter().find(|s| s.slice == "long").unwrap();
+    assert_eq!(long.cases, 3);
+    let row = |n: &str| long.rows.iter().find(|r| r.name == n).unwrap();
+    assert_eq!(
+        row("coverage").figure,
+        Figure::Ratio {
+            numerator: 3,
+            denominator: 3
+        }
+    );
+    assert!(matches!(
+        &row("reliability/long/0/accuracy").figure,
+        Figure::Unknown { reason } if reason.contains("exposed")
+    ));
+    // The sample target counts the cases that are left: five of six.
+    let mut r = record(&a, &c);
+    r.min_final_test = 6;
+    let f = frozen_with(&r, &m, Some(&a), &c, &[]).unwrap();
+    let ms = measured(&f, Some(&a), &roles(&c)).unwrap();
+    let headline = &ms.role(Role::Candidate).unwrap().headline;
+    assert!(
+        headline
+            .iter()
+            .all(|r| matches!(r.figure, Figure::Unknown { .. }))
+    );
 }
 
 #[test]
@@ -1063,6 +1413,20 @@ fn measurement_refuses_reports_outside_the_freeze() {
     assert!(matches!(
         measured(&f, Some(&a), &reports).unwrap_err(),
         QualificationError::Report { .. }
+    ));
+    // A rules baseline under another binding.
+    let mut reports = roles(&c);
+    reports[1].1 = evaluated(&c, vec![artifact("someone else")], &OUTCOMES, 0.5);
+    assert!(matches!(
+        measured(&f, Some(&a), &reports).unwrap_err(),
+        QualificationError::Report { .. }
+    ));
+    // A bound detail whose denominators do not reconcile.
+    let mut reports = roles(&c);
+    reports[0].1.detail.counts[3].denominator += 1;
+    assert!(matches!(
+        measured(&f, Some(&a), &reports).unwrap_err(),
+        QualificationError::Report { reason, .. } if reason.contains("do not reconcile")
     ));
     // A detail not bound to its report.
     let mut reports = roles(&c);
@@ -1121,6 +1485,72 @@ fn freezing_needs_the_admitted_rules_and_a_declared_analysis() {
     let mut reports = roles(&c);
     reports.pop();
     measured(&f, Some(&a), &reports).unwrap();
+}
+
+/// 3.3.1: the freeze fixes the task, the date, the analysis and positive
+/// sample minimums, over slices the configuration reports.
+#[test]
+fn a_freeze_fixes_every_statement_it_names() {
+    let (m, a, c) = (manifest(), admitted(), config());
+    type Case = (&'static str, fn(&mut QualificationRecord));
+    let cases: Vec<Case> = vec![
+        ("Incomplete(\"task and freeze date\")", |r| r.task.clear()),
+        ("Incomplete(\"task and freeze date\")", |r| {
+            r.frozen_on.clear()
+        }),
+        ("the analysis names", |r| r.analysis.clear()),
+        ("sample-size target", |r| r.min_final_test = 0),
+        ("has a positive minimum", |r| {
+            r.min_slice.insert("long".into(), 0);
+        }),
+    ];
+    for (i, (what, edit)) in cases.iter().enumerate() {
+        let mut r = record(&a, &c);
+        edit(&mut r);
+        let e = frozen_with(&r, &m, Some(&a), &c, &[]).unwrap_err();
+        assert!(e.to_string().contains(what), "{i}: {e}");
+    }
+    let mut c = config();
+    c.subgroups = vec!["long".into()];
+    assert_eq!(
+        frozen_with(&record(&a, &c), &m, Some(&a), &c, &[]).unwrap_err(),
+        QualificationError::Slice("slice short is not a configuration subgroup".into())
+    );
+}
+
+/// 3.4.5: each gate reads the previous result as its baseline and this one
+/// as its candidate, and only for the same task.
+#[test]
+fn a_regression_gate_compares_the_previous_result_with_this_one() {
+    let (a, c, old) = frozen();
+    let m = manifest();
+    let mut r = record(&a, &c);
+    r.previous = Some(old.id().clone());
+    let next = frozen_with(&r, &m, Some(&a), &c, &[]).unwrap();
+    let previous = evaluated(&c, vec![artifact("previous")], &OUTCOMES, 0.25);
+    let current = |error| {
+        let mut e = evaluated(&c, vec![artifact("candidate")], &OUTCOMES, error);
+        e.detail.counts.push(Count {
+            metric: "candidate_outcome_change".into(),
+            numerator: 0,
+            denominator: 5,
+            breakdown: BTreeMap::new(),
+        });
+        e
+    };
+    let gate = |f: &Frozen, old: &Frozen, error| {
+        let mut gates = regression(f, Some((old, &previous)), &current(error));
+        assert_eq!(gates.len(), 1);
+        gates.remove(0).1
+    };
+    assert_eq!(gate(&next, &old, 0.125), GateResult::Pass);
+    let worse = gate(&next, &old, 0.5);
+    assert!(matches!(worse, GateResult::Fail { .. }), "{worse:?}");
+    // The previous result of another task is not compared.
+    r.task = "another task".into();
+    let other = frozen_with(&r, &m, Some(&a), &c, &[]).unwrap();
+    let other = gate(&other, &old, 0.125);
+    assert!(matches!(other, GateResult::Unknown { .. }), "{other:?}");
 }
 
 #[test]
