@@ -386,8 +386,6 @@ pub fn resolve_cases<C>(
                 Some(BundleInput::Loaded(b)) => {
                     if &b.scope != scope {
                         unavailable("scope-mismatch")
-                    } else if b.check(None).is_err() {
-                        unavailable("invalid-bundle")
                     } else if now >= b.expires_at_ms {
                         unavailable("expired")
                     } else {

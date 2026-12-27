@@ -336,6 +336,19 @@ fn expired_corrupt_and_inaccessible_bundles_are_unavailable() {
     std::fs::create_dir(f.s.path("bundles/one.json")).unwrap();
     expect(&f.run(), 0, "completed=1 unavailable=1");
 }
+/// Spec 015, 3.1.1: a live run names a bundle failing its structural checks
+/// as `eval` does.
+#[test]
+fn a_bundle_failing_its_structural_checks_is_corrupt() {
+    let mut f = Fixture::new();
+    f.bundles();
+    f.change("bundles/two.json", |b| b["decision_id"] = json!(""));
+    expect(&f.run(), 0, "completed=1 unavailable=1");
+    assert_eq!(
+        f.json("out/checkpoint.json")["items"][1]["states"][1]["unavailable"]["reason"],
+        "bundle-corrupt"
+    );
+}
 #[test]
 fn admission_and_candidate_bytes_are_bound_in_checkpoint() {
     let mut f = Fixture::new();

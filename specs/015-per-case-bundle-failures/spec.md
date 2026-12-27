@@ -205,6 +205,12 @@ a bundle that exists and cannot be opened is inaccessible, never missing, for
 limit is evaluated (3.1.1), and that a larger file cannot use up the command's
 read budget (section 5).
 
+**2026-12-26, code (no requirement of this spec changes).** A bundle of either
+version that parses and fails its structural checks is that case's
+`bundle-corrupt` (3.1.1, 3.3.1), for `eval`, `calibrate fit` and a live run,
+which named it `invalid-bundle` before. Tests: `crates/rustev-cli/tests/eval.rs`
+and `tests/eval_live.rs`.
+
 ## Verification
 
 ```verify:cli
