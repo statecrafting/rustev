@@ -196,6 +196,10 @@ Delivered 2026-09-26 with spec 007.
   priorities and no queue; the priority report's error moves and the queue
   report's does not.
 
+**2026-12-26, test only (no claim of this spec changes).** The boundary test
+now holds that a package's dev-dependency on a crate under `integrations/` is
+refused (section 4).
+
 ## Open questions
 
 Found on 2026-09-25 (night) while preparing 007's delivery; the owner
