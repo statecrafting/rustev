@@ -1314,6 +1314,13 @@ re-export (3.17.4) is spec 031's act on admitting the crate to the release
 family, not this spec's, and is not claimed here; neither is a real bundle
 with the cache on, which no default test needs (3.19.3).
 
+**2026-12-27, test only (no claim of this spec changes).** Rules no test
+held are now tested. A cache entry answers each head that reads the same
+text with that head's own logits, whichever asked first (3.14.2); the pooled
+vector is the masked mean before normalization (3.9.2); and each manifest
+bound is accepted at its limit and refused past it by its member's name
+(3.4.3).
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child
