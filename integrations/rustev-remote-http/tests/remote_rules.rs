@@ -633,11 +633,10 @@ async fn only_a_confirmed_stop_is_offered_for_reconciliation() {
         // The cancel is sent under either declaration.
         wait_until(|| srv.hits.load(Ordering::SeqCst) >= 3).await;
         sink.until_records(1).await;
-        if offered.is_empty() {
-            tokio::time::sleep(Duration::from_millis(200)).await;
-        } else {
-            wait_until(|| !sink.offers().is_empty()).await;
-        }
+        // The task that reads the cancel answer keeps the client's sink; once
+        // only this test holds it, the answer has been read and acted on.
+        drop(c);
+        wait_until(|| Arc::strong_count(&sink) == 1).await;
         let units: Vec<u64> = sink.offers().iter().map(|o| o.observed_units).collect();
         assert_eq!(units, offered, "{support:?}");
     }

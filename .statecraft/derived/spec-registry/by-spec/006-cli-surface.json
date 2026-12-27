@@ -35,7 +35,7 @@
     "id": "006-cli-surface",
     "implementation": "complete",
     "sectionDigests": {
-      "006-cli-surface": "dc6376db1d339a136df474dd0d8d0bd405c6ccd69d15675e787f7748a0c6ffe7",
+      "006-cli-surface": "956557e94240c34d99e76974d0897c82c76b413cd8438837c212e8a72226fbca",
       "1-purpose": "4e2e2f237b2a801fa00173df8cfad9bc84473b9b0606fbb2bcf9d0270d91a3bc",
       "2-territory": "ee3b1cab96531588fb2efc6d6a7b67db773b6749d4e9b4106a7b164f0213b910",
       "3-1-invocation-and-output": "cea8537819fb63bad860fb9c49d2215cce2a951724e18e101747502564f6ec8a",
@@ -52,7 +52,7 @@
       "4-out-of-scope": "db2f4d386a67cb47783a41679ff0d4bb48e72eefd5f90220045677df4f2a0419",
       "5-observable-negative-cases": "147b6cff44bc90d50b4376aac2bd93ae00d5820895e5a1c26ce27ba163c6c615",
       "acceptance": "ccc038c7907c755e015473a8d9aa6e09adff7c3477ef57dd99ea7bfded0c9e50",
-      "amendment-record-2026-12-26": "f2c7a569d303064b284475afd4419885e24732c5c99ffe5265c0f0c3de50ef5b",
+      "amendment-record-2026-12-26": "e7d179bd5419c723a32054139db497926c5e3f1aab172f7b5fd36287a6a02bce",
       "contract-compatibility-record-2026-10-18": "feac6c5556ab1f43e43ce7de231ee3f5e76d35785ec0500fd9684c00a8d1ea81",
       "decision-history": "303ad270260dd9e6decd8555255783cb5b83e2046e6c17d77768aecba51c445e",
       "engineering-choices": "dc8108b84dc3fbaa8d5ff56c1b148b3a62864fffc727e3c78579f07ba1a29d42",
@@ -95,6 +95,6 @@
     "summary": "Increment 2: `rustev`, a command-line host over the library. Plan check, compile and show against descriptor, rules-program, calibration and execution-policy files; run one snapshot through `rustev-runtime` on rules-program backends with a file evidence sink and optional bounded capture into a replay bundle; offline replay under an explicitly supplied trusted scope; evaluation reports with their detail and configuration companions, regression gates, and temperature fitting with its lineage record, through `rustev-eval`. Bounded file access, stable JSON output and distinct exit codes. No network, no hosting, no live inference beyond the deterministic rules backend.\n",
     "title": "CLI surface"
   },
-  "shardHash": "fbeb3091cd84ada8dfa81c5ae9ec1d06bd9b3a14a172822dbc63295162abe56b",
+  "shardHash": "46be57716814c7d4ffa888faa95a5e020ee52d09eea5e481dc0cf9bbfcd60bce",
   "specVersion": "1.11.0"
 }

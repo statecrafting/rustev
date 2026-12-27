@@ -668,3 +668,5 @@ to stdout is no success. 3.3.3: two output flags that name one path are a
 usage error; `explain` keeps the `io_error` of spec 040. The text and the code
 land together, so this spec stays `complete`. Test:
 `crates/rustev-cli/tests/run.rs`.
+The README's plan id is now compared with the id compiled from the lodging
+package's definition, which is no longer the definition behind the golden.
