@@ -380,6 +380,54 @@ fn a_skipped_step_a_cached_field_and_a_notice_are_stated() {
 }
 
 #[test]
+fn a_step_whose_outcome_condition_does_not_match_says_so() {
+    let (mut rec, _) = generation();
+    rec.requests.clear();
+    let g = entry(&mut rec);
+    g.state = GenerationState::Skipped {
+        reason: GenerationSkipReason::OutcomeNotMatched,
+    };
+    g.items.clear();
+    recount(g);
+    let p = show(&rec, true);
+    let step = steps(&p)[0];
+    assert_eq!(attr(step, "rustev.generation.state"), Some(&s("skipped")));
+    assert_eq!(
+        attr(step, "rustev.generation.skip_reason"),
+        Some(&s("outcome_not_matched"))
+    );
+}
+
+/// 3.2: a per-item step's field events name the item they belong to.
+#[test]
+fn a_field_event_names_its_item() {
+    let (mut rec, _) = generation();
+    let g = entry(&mut rec);
+    let mut second = g.items[0].clone();
+    g.items[0].id = vec!["hotel-a".into()];
+    second.id = vec!["hotel-b".into(), "room-1".into()];
+    g.items.push(second);
+    recount(g);
+    let p = show(&rec, true);
+    let step = steps(&p)[0];
+    assert_eq!(
+        attr(step, "rustev.generation.items"),
+        Some(&TraceValue::Int(2))
+    );
+    let items: Vec<_> = step
+        .events
+        .iter()
+        .filter(|e| e.name == trace_fields::event::TEXT_FIELD)
+        .map(|e| ev(e, "item").unwrap().clone())
+        .collect();
+    let list = |ids: &[&str]| TraceValue::StrArray(ids.iter().map(|i| i.to_string()).collect());
+    let fields = items.len() / 2;
+    assert!(fields > 0);
+    assert_eq!(items[..fields], vec![list(&["hotel-a"]); fields]);
+    assert_eq!(items[fields..], vec![list(&["hotel-b", "room-1"]); fields]);
+}
+
+#[test]
 fn a_cancelled_generation_keeps_its_requests_under_one_step() {
     let (mut rec, _) = generation();
     rec.termination = Termination::Cancelled;
