@@ -614,6 +614,11 @@ constructor takes only loopback, a testing journal and the synthetic mapping
 (3.7.1); the whole reconciliation and the refusal of an incomplete billing line
 (3.5); and what stage 3 records (3.8.5).
 
+**2026-12-27, code (wording of 3.4 to follow by amendment).** A production
+binding's TLS facts are the ones the client applies: `TLS1.2` or later, the
+`webpki` roots and no pinned certificate. Test:
+`integrations/rustev-jev/tests/production.rs`.
+
 ## Questions settled at approval
 
 The owner settled the draft's open questions in the 2026-10-16 delivery work

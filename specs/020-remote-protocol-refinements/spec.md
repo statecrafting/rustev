@@ -684,6 +684,14 @@ one exchange carries one principal reference (3.6); the member bounds of a
 batch, and that a member expired before the send is removed alone (3.1, 3.3);
 and what the run evidence of a batch member records, with its bound (3.2).
 
+**2026-12-27, code (wording of 3.6 to follow by amendment).** The principal
+reference, as its bytes or as the wire's hexadecimal, is replaced by its
+evidence digest wherever a response repeats it: in the exchange record, the
+retained bytes, a failure's detail (inference, context and acquisition) and an
+answer. The transport's credential is replaced by `<redacted>`. The response
+digest stays that of the received bytes. Tests: `principal.rs`, `acquire.rs` and
+`context_client.rs` in `integrations/rustev-remote-http/tests/`.
+
 ## Verification
 
 Declared for `spec-spine verify 020`; 020 is in `make verify` (R-47).

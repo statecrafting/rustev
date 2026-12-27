@@ -134,6 +134,9 @@ fn missing_stale_conflicting_and_invalid_facts_refuse_construction() {
         |b| b.facts.api_version.clear(),
         |b| b.facts.root_store.clear(),
         |b| b.facts.tls_minimum = "TLS1.0".into(),
+        |b| b.facts.tls_minimum = "TLS1.3".into(),
+        |b| b.facts.root_store = "host".into(),
+        |b| b.facts.host_certificate_pinning = true,
         |b| b.facts.phases.connect_ms = 0,
         |b| b.facts.phases.response_body_ms = 0,
         |b| b.facts.connections_reused = true,
@@ -1469,4 +1472,96 @@ async fn production_without_batching_ignores_a_report_and_records_none() {
             .contains_key("batch_qualification")
     );
     assert_loopback_only();
+}
+
+#[tokio::test]
+async fn the_key_a_callback_supplies_is_in_no_evidence() {
+    let g = gateway(|_| {
+        Canned::Reply(
+            401,
+            vec![],
+            serde_json::to_vec(
+                &serde_json::json!({"error": {"type": KEY, "message": format!("no {KEY}")}}),
+            )
+            .unwrap(),
+        )
+    })
+    .await;
+    let j = Journal::new();
+    let (backend, sink) = mechanics(binding(), &g.url(), &j, Arc::new(AtomicUsize::new(0)));
+    let r = call(
+        &backend,
+        "d/s//1",
+        &boolean_projection(),
+        5_000,
+        &CancelSignal::new(),
+    )
+    .await;
+    assert_eq!(g.hits(), 1);
+    let record = serde_json::to_string(&sink.until_records(1).await[0]).unwrap();
+    let journal = std::fs::read_to_string(&j.path).unwrap();
+    let found = [
+        ("detail", format!("{:?}", r.result).contains(KEY)),
+        ("record", record.contains(KEY)),
+        ("journal", journal.contains(KEY)),
+    ];
+    assert!(found.iter().all(|(_, f)| !f), "{found:?}");
+    assert!(record.contains("no <redacted>"), "{record}");
+}
+
+/// Spec 022, 3.4: the TLS facts a binding may record are the ones the client
+/// applies. The client offers TLS 1.2 and TLS 1.3, so its minimum is 1.2.
+#[tokio::test]
+async fn the_recorded_tls_minimum_is_the_lowest_version_the_client_offers() {
+    use tokio::io::AsyncReadExt;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let hello = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut head = [0u8; 5];
+        stream.read_exact(&mut head).await.unwrap();
+        let mut body = vec![0u8; usize::from(u16::from_be_bytes([head[3], head[4]]))];
+        stream.read_exact(&mut body).await.unwrap();
+        body
+    });
+    let b = qualification_binding(&format!("https://127.0.0.1:{port}/v1/systemone"));
+    assert_eq!(b.facts.tls_minimum, "TLS1.2");
+    let j = Journal::new();
+    let (backend, _) = qualification(b, j.journal.clone(), Arc::default()).unwrap();
+    let _ = call(
+        &backend,
+        "q/1",
+        &boolean_projection(),
+        5_000,
+        &CancelSignal::new(),
+    )
+    .await;
+    assert_eq!(
+        offered_versions(&hello.await.unwrap()),
+        [0x0303, 0x0304],
+        "TLS 1.2 and TLS 1.3"
+    );
+}
+
+/// The supported_versions list of a ClientHello, sorted (RFC 8446, 4.1.2 and
+/// 4.2.1).
+fn offered_versions(hello: &[u8]) -> Vec<u16> {
+    let short = |at: usize| u16::from_be_bytes([hello[at], hello[at + 1]]);
+    // Handshake header, legacy version, random.
+    let mut at = 4 + 2 + 32;
+    at += 1 + usize::from(hello[at]);
+    at += 2 + usize::from(short(at));
+    at += 1 + usize::from(hello[at]);
+    at += 2;
+    while at < hello.len() {
+        let (kind, size) = (short(at), usize::from(short(at + 2)));
+        at += 4;
+        if kind == 43 {
+            let mut versions: Vec<u16> = (at + 1..at + size).step_by(2).map(short).collect();
+            versions.sort_unstable();
+            return versions;
+        }
+        at += size;
+    }
+    panic!("the client offered no supported_versions")
 }

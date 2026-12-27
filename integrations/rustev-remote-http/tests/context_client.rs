@@ -282,3 +282,49 @@ async fn polling_reads_the_baseline_then_items() {
     assert_eq!(next.sequence, 1);
     assert_eq!(next.items[0].fields, ["ticket.message"]);
 }
+
+/// Refuses every fetch with `0` as its reason.
+struct Refuses(&'static str);
+
+impl ContextSource for Refuses {
+    fn fetch<'a>(
+        &'a self,
+        _: &'a [String],
+        _: &'a CallContext,
+    ) -> BoxFuture<'a, Result<Snapshot, String>> {
+        Box::pin(async { Err(self.0.to_string()) })
+    }
+}
+
+#[tokio::test]
+async fn a_failure_detail_holds_the_reference_only_as_its_digest() {
+    let digest = rustev_contract::remote::WirePrincipal::encode(b"user-7", "m1", "tenant")
+        .unwrap()
+        .evidence()
+        .digest;
+    for (detail, want) in [
+        ("none for user-7", format!("none for {digest}")),
+        ("none for 757365722d37", format!("none for {digest}")),
+        ("none for user-70", "none for user-70".to_string()),
+    ] {
+        let server = CallbackServer::new(CallbackConfig::default());
+        server
+            .host_context(
+                "support",
+                HostedContext {
+                    source: Arc::new(Refuses(detail)),
+                    fields: vec![field("ticket.message")],
+                },
+            )
+            .unwrap();
+        let handle = server.serve_loopback().await.unwrap();
+        let (client, _) = connect(&handle.url(), config("support", 1, 1))
+            .await
+            .unwrap();
+        let error = client
+            .fetch(&fields(&["ticket.message"]), &cx("d1", 2_000))
+            .await
+            .unwrap_err();
+        assert!(error.ends_with(&want), "{error}");
+    }
+}

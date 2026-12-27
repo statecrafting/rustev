@@ -748,6 +748,12 @@ declaration about refusals decides only for one that states neither. A cost that
 is not a string is kept in the exchange record's extras and never read as an
 amount. Test: `integrations/rustev-jev/tests/charge_and_end.rs`.
 
+**2026-12-27, code (wording of I-6 to follow by amendment).** The key of an
+exchange is replaced by `<redacted>` wherever a response repeats it: in the
+exchange record, the retained bytes, a failure's detail and an answer. The
+response digest stays that of the received bytes. Tests:
+`integrations/rustev-jev/tests/adapter.rs` and `production.rs`.
+
 ## Verification
 
 Run by `make verify` (012 is in `VERIFIED_SPECS`).

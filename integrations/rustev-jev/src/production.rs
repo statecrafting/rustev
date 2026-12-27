@@ -247,6 +247,15 @@ impl ProductionBinding {
         {
             return Err(Unresolved("required transport facts are missing"));
         }
+        // Every exchange uses the HTTP client's default TLS configuration
+        // (`rustev_remote_http::http::default_tls`): TLS 1.2 or later, the
+        // webpki roots, and no pinned certificate. A binding records what is
+        // applied (3.4), so it can name nothing else.
+        if f.tls_minimum != "TLS1.2" || f.root_store != "webpki" || f.host_certificate_pinning {
+            return Err(Unresolved(
+                "the client does not apply the recorded TLS facts",
+            ));
+        }
         f.phases
             .policy()
             .validate()

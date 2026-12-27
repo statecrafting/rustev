@@ -789,3 +789,99 @@ async fn the_plan_check_lists_steps_outside_3_3_1() {
     assert!(m.iter().all(|x| x.kind == PlanMismatchKind::Descriptor));
     assert_ne!(b.descriptor().id().unwrap(), b2.descriptor().id().unwrap());
 }
+
+/// What one call against `reply` left: the report, the record as text, and
+/// the retained response, with the reply's own bytes.
+async fn evidence_of(
+    projection: Vec<u8>,
+    headers: Vec<(&'static str, String)>,
+    status: u16,
+    reply: impl Fn(&serde_json::Value) -> serde_json::Value + Send + Sync + 'static,
+) -> (rustev_core::seams::AttemptReport, String, Vec<u8>, Vec<u8>) {
+    let sent = Arc::new(std::sync::Mutex::new(vec![]));
+    let keep = sent.clone();
+    let g = gateway(move |request| {
+        let body = serde_json::to_vec(&reply(request)).unwrap();
+        *keep.lock().unwrap() = body.clone();
+        Canned::Reply(status, headers.clone(), body)
+    })
+    .await;
+    let mut c = config(&g.url(), JevBinding::gateway());
+    c.retain_bytes = true;
+    let (b, sink) = adapter_with(c, None);
+    let r = call(&b, "d/s//1", &projection, 5_000, &CancelSignal::new()).await;
+    let record = sink.until_records(1).await[0].clone();
+    let sent = sent.lock().unwrap().clone();
+    // The digest is of the bytes received, whatever is retained.
+    assert_eq!(
+        record.response_digest,
+        Some(rustev_jev::wire::digest_bytes(&sent))
+    );
+    let retained = sink.retained()[0].response.clone().unwrap();
+    (r, serde_json::to_string(&record).unwrap(), retained, sent)
+}
+
+fn holds(bytes: &[u8], value: &str) -> bool {
+    String::from_utf8_lossy(bytes).contains(value)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_key_is_in_no_evidence_of_a_refusal() {
+    let (r, record, retained, _) = evidence_of(
+        boolean_projection(),
+        vec![("retry-after", KEY.to_string())],
+        401,
+        |_| {
+            json!({
+                "error": {"type": format!("no {KEY}"), "message": format!("the key {KEY} is not valid")},
+                "usage": {KEY: 3},
+                "providerMetadata": {
+                    "gateway": {"generationId": KEY, "routing": {"finalProvider": KEY}},
+                    "typesafe": {"confidence": {KEY: {"of": KEY}}}
+                }
+            })
+        },
+    )
+    .await;
+    let found = [
+        ("detail", detail(&r).contains(KEY)),
+        ("record", record.contains(KEY)),
+        ("retained response", holds(&retained, KEY)),
+    ];
+    assert!(found.iter().all(|(_, f)| !f), "{found:?}");
+    assert!(
+        record.contains("the key <redacted> is not valid"),
+        "{record}"
+    );
+    assert!(holds(&retained, "the key <redacted> is not valid"));
+    assert!(detail(&r).starts_with("remote:unauthorized: HTTP 401 no <redacted>"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_key_is_in_no_answer() {
+    let (r, record, retained, _) = evidence_of(choice_projection(), vec![], 200, |request| {
+        let mut a = answered(request, None);
+        a["answers"]["q0"]["probabilities"][KEY] = json!(0.0);
+        a
+    })
+    .await;
+    let output = format!("{:?}", r.result);
+    assert!(r.result.is_ok(), "{output}");
+    let found = [
+        ("output", output.contains(KEY)),
+        ("record", record.contains(KEY)),
+        ("retained response", holds(&retained, KEY)),
+    ];
+    assert!(found.iter().all(|(_, f)| !f), "{found:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_response_without_the_key_is_kept_as_received() {
+    let (r, record, retained, sent) = evidence_of(boolean_projection(), vec![], 401, |_| {
+        json!({"error": {"type": "unauthorized", "message": "the key SYNTHETIC-gateway-key is not valid"}})
+    })
+    .await;
+    assert_eq!(retained, sent);
+    assert!(record.contains("the key SYNTHETIC-gateway-key is not valid"));
+    assert_eq!(detail(&r), "remote:unauthorized: HTTP 401 unauthorized");
+}

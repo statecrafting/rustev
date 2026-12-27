@@ -1001,11 +1001,12 @@ async fn run_exchange(
         };
     }
     let mut reply_body: Option<Vec<u8>> = None;
+    let mut redactor = inner.transport.redactor();
     // Members whose own budget still runs are answered promptly when the
     // exchange (bounded by the earliest member budget) cannot finish; the
     // members whose budget ran out answer their own signals.
     let mut live_only = false;
-    let determined: Vec<Determined> = if budget.expired() {
+    let mut determined: Vec<Determined> = if budget.expired() {
         // No time left: send nothing.
         ex.sent.try_abort();
         live_only = true;
@@ -1043,6 +1044,8 @@ async fn run_exchange(
                 )
                 .map_err(|_| TransportError::Unsent("invalid transport".into()))?
                 .with_phases(phases);
+                // The credential of this exchange, not of construction.
+                redactor = transport.redactor();
                 transport
                     .post(&inner.path, body.clone(), max, &budget, &ex.sent)
                     .await
@@ -1100,6 +1103,12 @@ async fn run_exchange(
         }
     };
     record.bytes_sent = ex.sent.may_have_sent();
+    // Evidence and answers never hold what the exchange authenticated or
+    // routed with (I-6; spec 009, 3.9). Before anything is cut to its bound.
+    redactor.evidence(&mut record, &mut body, &mut reply_body);
+    for d in &mut determined {
+        redactor.outcome(&mut d.outcome, &body, RemoteCode::MalformedResponse);
+    }
     finish(&inner, &ex, determined, live_only, record, body, reply_body);
 }
 
