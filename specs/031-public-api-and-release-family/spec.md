@@ -1199,6 +1199,11 @@ now gets this commit's `[meta] required_version` line before it is
 listed, so one pinned binary reads both corpora; the specs are read as
 tagged and nothing in the repository changes.
 
+**2026-12-26, test only (no claim of this spec changes).** Tests now hold the
+changelog's superseded versions, first release and amendment edges (3.6.2,
+3.10), and what a release manifest and a collection refuse. Files:
+`tools/rustev-release/tests/changelog.rs` and `tests/family.rs`.
+
 ## Decisions at approval
 
 1. **Crate and package names** (left to the implementer by #58): decided
