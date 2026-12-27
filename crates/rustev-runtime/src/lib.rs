@@ -239,6 +239,20 @@ pub(crate) struct Registered {
     pub origin: rustev_contract::actionability::Origin,
 }
 
+/// Selections by namespace and scope, each with its last invalidation.
+#[derive(Default)]
+struct Unavailable {
+    last: u64,
+    marks: BTreeMap<(String, Option<String>), u64>,
+}
+
+impl Unavailable {
+    fn mark(&mut self, selection: (String, Option<String>)) {
+        self.last += 1;
+        self.marks.insert(selection, self.last);
+    }
+}
+
 pub(crate) struct Inner {
     pub clock: Arc<dyn Clock>,
     pub config: RuntimeConfig,
@@ -251,8 +265,9 @@ pub(crate) struct Inner {
     /// The host's store behind the persistent tier (spec 044, 3.4).
     pub store: Option<Arc<dyn RuntimeStore>>,
     /// Persistent selections invalidated in the memory tiers and not yet
-    /// in the store: a namespace, or a scope in it (spec 044, 3.10.3).
-    unavailable: Mutex<BTreeSet<(String, Option<String>)>>,
+    /// in the store: a namespace, or a scope in it, and the number of the
+    /// invalidation that marked it last (spec 044, 3.10.3).
+    unavailable: Mutex<Unavailable>,
     optimizer: optimization::Optimizer,
     admission: Arc<Semaphore>,
     queued: AtomicUsize,
@@ -268,9 +283,10 @@ impl Inner {
     /// Whether a persistent selection covering this key awaits its store
     /// invalidation (spec 044, 3.10.3).
     pub(crate) fn persistent_unavailable(&self, namespace: &str, scope_id: &str) -> bool {
-        let marks = self.unavailable.lock().unwrap_or_else(|e| e.into_inner());
-        marks.contains(&(namespace.to_string(), None))
-            || marks.contains(&(namespace.to_string(), Some(scope_id.to_string())))
+        let u = self.unavailable.lock().unwrap_or_else(|e| e.into_inner());
+        u.marks.contains_key(&(namespace.to_string(), None))
+            || u.marks
+                .contains_key(&(namespace.to_string(), Some(scope_id.to_string())))
     }
 }
 
@@ -432,7 +448,7 @@ impl RuntimeBuilder {
                 stats,
                 shared: self.shared,
                 store: self.store,
-                unavailable: Mutex::new(BTreeSet::new()),
+                unavailable: Mutex::default(),
                 optimizer: optimization::Optimizer::default(),
                 admission: Arc::new(Semaphore::new(c.max_in_flight)),
                 queued: AtomicUsize::new(0),
@@ -797,23 +813,24 @@ impl Runtime {
             remaining_ms: None,
             cancel: CancelSignal::new(),
         };
+        // The store call answers for the invalidations made before it. One
+        // made while it runs awaits its own.
+        let answered = self.unavailable().last;
         match store.invalidate(&namespace, selector, call).await {
             Ok(done) => {
-                let mut marks = self.unavailable();
-                match &scope {
-                    // A namespace covers every scope in it.
-                    None => marks.retain(|(n, _)| *n != namespace),
-                    Some(scope) => {
-                        marks.remove(&(namespace.clone(), Some(scope.clone())));
-                    }
-                }
+                let mut u = self.unavailable();
+                // A namespace covers every scope in it.
+                u.marks.retain(|(n, s), made| {
+                    *n != namespace || (scope.is_some() && *s != scope) || *made > answered
+                });
                 result.persistent = Some(PersistentInvalidation::Done {
                     generation: done.generation,
                     removed: done.removed,
                 });
                 // A scope stays unavailable while its namespace awaits its
                 // own store invalidation.
-                result.complete = !marks.contains(&(namespace.clone(), None));
+                result.complete = !u.marks.contains_key(&(namespace.clone(), None))
+                    && !u.marks.contains_key(&(namespace.clone(), scope));
             }
             Err(failure) => {
                 result.persistent = Some(PersistentInvalidation::Failed {
@@ -824,7 +841,7 @@ impl Runtime {
         Some(result)
     }
 
-    fn unavailable(&self) -> std::sync::MutexGuard<'_, BTreeSet<(String, Option<String>)>> {
+    fn unavailable(&self) -> std::sync::MutexGuard<'_, Unavailable> {
         self.inner
             .unavailable
             .lock()
@@ -854,7 +871,7 @@ impl Runtime {
             .as_ref()
             .is_some_and(|o| o.persistent_cache.is_some());
         if persistent && self.inner.store.is_some() {
-            self.unavailable().insert((namespace, scope));
+            self.unavailable().mark((namespace, scope));
             result.persistent = Some(PersistentInvalidation::Pending);
             result.complete = false;
         }

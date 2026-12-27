@@ -832,6 +832,43 @@ async fn a_failed_refreshed_request_is_recomputed() {
     }
 }
 
+/// Spec 044, 3.6.5 item 4: the served run's charges count against the
+/// decision's budget before the rerun reserves.
+#[tokio::test(flavor = "current_thread")]
+async fn a_rerun_reserves_what_the_served_run_left_of_the_budget() {
+    // One attempt of the served run, then three of the rerun, a unit each.
+    for (max_units, refused) in [(4, 0), (3, 1)] {
+        let mut p = recomputing();
+        p.cost = CostPolicy::Hard { max_units };
+        let c = cached_with(
+            &p,
+            Scripted::new(linear_head(), |c| {
+                if c.attempt_id == "d2/frustration//1" {
+                    let charge = Charge::Observed { units: 1 };
+                    return Answer::Fail(AdapterFailure::Transient, "down".into(), charge);
+                }
+                ok(c.task(), 1)
+            }),
+        );
+        decide(&c, request("d1")).await;
+        let mut changed = request("d2");
+        changed.snapshot = support_snapshot("pro", &[2], 0);
+        let d = decide(&c, changed).await;
+        assert_eq!(dc(&d).abandoned.as_ref().unwrap().requests.len(), 1);
+        let over = d
+            .record
+            .requests
+            .iter()
+            .filter(|r| {
+                matches!(&r.result, RequestResult::Failed(Unresolved::BudgetExhausted { resource })
+                    if resource == "cost")
+            })
+            .count();
+        assert_eq!(over, refused, "{max_units}: {:?}", d.record.requests);
+        assert_eq!(d.record.cost.observed, max_units);
+    }
+}
+
 /// Spec 044, 3.6.5 under `recompute`: a volatile input with no accepted
 /// entry in the new snapshot fails the refresh before anything is
 /// dispatched, so the rerun abandons nothing and `abandoned` is omitted.
