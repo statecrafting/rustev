@@ -224,18 +224,13 @@ fn refusal_inputs(s: &Scratch) -> Vec<(u8, Vec<String>)> {
     out
 }
 
-/// The README shows the lodging plan's compile output with a shortened plan
-/// id. The id changes with every release; 0.8.0 to 0.9.0 shipped a stale one.
+/// The README shows the lodging package's compile output with a shortened
+/// plan id: the id this version compiles from the package's definition.
 #[test]
 fn the_readme_shows_the_lodging_plan_id_this_version_compiles() {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-    let readme = std::fs::read_to_string(format!("{root}/README.md")).unwrap();
-    let golden = std::fs::read(format!(
-        "{root}/crates/rustev-cli/tests/golden/lodging.compile.json"
-    ))
-    .unwrap();
-    let golden: serde_json::Value = serde_json::from_slice(&golden).unwrap();
-    let plan_id = golden["plan_id"].as_str().unwrap();
+    let read = |rel: &str| std::fs::read(format!("{root}/{rel}")).unwrap();
+    let readme = String::from_utf8(read("README.md")).unwrap();
     let samples: Vec<serde_json::Value> = readme
         .lines()
         .filter(|l| l.starts_with(r#"{"command":"plan compile""#))
@@ -245,6 +240,29 @@ fn the_readme_shows_the_lodging_plan_id_this_version_compiles() {
     let shown = samples[0]["plan_id"].as_str().unwrap();
     let prefix = shown.strip_suffix('…').expect("a shortened plan id");
     assert_eq!(prefix.len(), "sha256:".len() + 8, "{shown}");
+
+    let s = Scratch::new("readme-plan-id");
+    s.write(
+        "definition.json",
+        &read("packages/rustev-pkg-lodging/data/lodging-recommendation.definition.json"),
+    );
+    s.write(
+        "rules.json",
+        &read("backends/rustev-backend-rules/tests/fixtures/lodging.rules.json"),
+    );
+    let r = s.rustev(&[
+        "plan",
+        "compile",
+        "--definition",
+        "definition.json",
+        "--rules",
+        "rules.json",
+        "--out",
+        "plan.json",
+    ]);
+    assert_eq!(r.code, 0, "{} {}", r.stdout_str(), r.stderr);
+    let compiled = r.json();
+    let plan_id = compiled["plan_id"].as_str().unwrap();
     assert!(
         plan_id.starts_with(prefix),
         "README.md shows {shown}, but this version compiles {plan_id}"

@@ -475,11 +475,24 @@ fn validate_input(
     ty: &crate::value::Ty,
     entries: &[&Entry],
     now: Timestamp,
-) -> Result<(Value, &'static str, InputStatus), Unresolved> {
-    let accepted: Vec<&&Entry> = entries
+) -> (Derivation, Result<(Value, InputStatus), Unresolved>) {
+    let accepted: Vec<&Entry> = entries
         .iter()
+        .copied()
         .filter(|e| decl.provenance.contains(&e.provenance))
         .collect();
+    let class = grading::accepted_class(&accepted);
+    (class, check_accepted(name, decl, ty, &accepted, now))
+}
+
+/// The checks of spec 002, 3.7.3 on an input's accepted entries, in order.
+fn check_accepted(
+    name: &str,
+    decl: &rustev_contract::definition::InputDecl,
+    ty: &crate::value::Ty,
+    accepted: &[&Entry],
+    now: Timestamp,
+) -> Result<(Value, InputStatus), Unresolved> {
     // 1. Conflict among accepted entries (canonical comparison).
     if let Some(first) = accepted.first() {
         let a = canonical_value_bytes(&first.value).ok();
@@ -511,18 +524,8 @@ fn validate_input(
             return Err(Unresolved::stale([name.to_string()]));
         }
     }
-    // The most derived accepted entry decides (spec 002, 3.12.2).
-    let class = if accepted
-        .iter()
-        .any(|e| e.provenance == ProvenanceClass::ModelDerived)
-    {
-        "model"
-    } else {
-        "exact"
-    };
     Ok((
         value,
-        class,
         InputStatus::Resolved {
             provenance: newest.provenance,
             as_of_ms: newest.as_of_ms,
@@ -699,26 +702,19 @@ impl<'c> Evaluation<'c> {
                 }
                 continue;
             }
-            match validate_input(name, decl, ty, &entries, now) {
-                Ok((v, class, evidence)) => {
+            let (class, checked) = validate_input(name, decl, ty, &entries, now);
+            ev.derivation.insert(key.clone(), class);
+            match checked {
+                Ok((v, evidence)) => {
                     ev.inputs_status.insert(name.clone(), Ok(()));
                     ev.input_values.insert(name.clone(), v);
                     ev.input_evidence.insert(name.clone(), evidence);
                     ev.present.insert(name.clone());
-                    ev.derivation.insert(
-                        key.clone(),
-                        if class == "model" {
-                            Derivation::ModelDerived
-                        } else {
-                            Derivation::ExactDerived
-                        },
-                    );
                 }
                 Err(u) => {
                     ev.inputs_status.insert(name.clone(), Err(u.clone()));
                     ev.input_evidence
                         .insert(name.clone(), InputStatus::Unresolved(u));
-                    ev.derivation.insert(key.clone(), Derivation::ExactDerived);
                 }
             }
             ev.lineage.insert(
@@ -832,11 +828,15 @@ impl<'c> Evaluation<'c> {
                 class,
                 consequence: consequence.kind().into(),
             }));
-            let causes: Vec<rustev_contract::actionability::Cause> = reads
+            // The subject is a cause whether or not the test reads it
+            // (spec 033, 3.5.4, 3.5.6).
+            let mut read: BTreeSet<&str> = reads
                 .iter()
                 .filter_map(|r| r.strip_prefix("input:"))
-                .map(|f| self.input_cause(f))
                 .collect();
+            read.insert(&c.subject);
+            let causes: Vec<rustev_contract::actionability::Cause> =
+                read.into_iter().map(|f| self.input_cause(f)).collect();
             let notice = |kind, subject: String, reason: &str, address: &Address| PendingNotice {
                 kind,
                 subject,
@@ -2014,8 +2014,9 @@ impl<'c> Evaluation<'c> {
         let key = format!("input:{name}");
         let grading = compiled.info.bound.inputs.get(name);
         let (res, q) = grading::validate_input(name, decl, entries, grading, self.now);
+        self.derivation.insert(key.clone(), q.class);
         match res {
-            Ok((v, derived, used)) => {
+            Ok((v, used)) => {
                 self.inputs_status.insert(name.into(), Ok(()));
                 self.input_values.insert(name.into(), v);
                 self.input_evidence.insert(
@@ -2032,13 +2033,6 @@ impl<'c> Evaluation<'c> {
                         .insert(name.into(), producer.clone());
                 }
                 self.present.insert(name.into());
-                self.derivation.insert(
-                    key.clone(),
-                    match derived {
-                        grading::Derived::Model => Derivation::ModelDerived,
-                        grading::Derived::Exact => Derivation::ExactDerived,
-                    },
-                );
                 if let Some(m) = &q.meta {
                     self.metas.insert(key.clone(), m.clone());
                 }
@@ -2047,8 +2041,6 @@ impl<'c> Evaluation<'c> {
                 self.inputs_status.insert(name.into(), Err(u.clone()));
                 self.input_evidence
                     .insert(name.into(), InputStatus::Unresolved(u));
-                self.derivation
-                    .insert(key.clone(), Derivation::ExactDerived);
             }
         }
         self.input_quality.insert(name.into(), q);
@@ -2067,13 +2059,7 @@ impl<'c> Evaluation<'c> {
         let read = quality::whole_read(r)
             .ok_or_else(|| Unresolved::invalid([], format!("{r} reads nothing")))?;
         self.status(&read.base)?;
-        let v = crate::expr::eval_ref(r, &View::scope(self)).map_err(|f| match f {
-            crate::expr::Fault::Absent(p) | crate::expr::Fault::Missing(p) => {
-                Unresolved::missing([p])
-            }
-            crate::expr::Fault::Conflict(c) => Unresolved::conflict([c]),
-            crate::expr::Fault::Invalid(d) => Unresolved::invalid([], d),
-        })?;
+        let v = crate::expr::eval_ref(r, &View::scope(self)).map_err(|f| f.unresolved([]))?;
         Ok((v, grading::read_meta(&read, &self.metas)))
     }
 

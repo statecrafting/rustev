@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use common::*;
 use rustev_backend_rules::RulesBackend;
-use rustev_contract::judgment::{Derivation, Excluded, OutValue, Outcome, Unresolved};
+use rustev_contract::judgment::{Derivation, Excluded, Filtered, OutValue, Outcome, Unresolved};
 use rustev_contract::output::RawOutput;
 use rustev_contract::time::Timestamp;
 use rustev_core::seams::DecisionBackend;
@@ -299,39 +299,275 @@ fn equal_scores_break_by_candidate_id_and_invalid_answers_never_score_neutrally(
         }
     })
     .0;
-    let OutValue::Ranking(ranking) = param(&invalid, "ranking") else {
+    // Spec 008, 3.4: with every candidate excluded there is no ranking to
+    // propose.
+    assert_eq!(
+        invalid.outcome,
+        Outcome::Escalate {
+            reason: "no_candidate_ranked".into()
+        }
+    );
+}
+
+/// A snapshot of `candidates` under `budget` and `rates`, each a currency
+/// and its value.
+fn priced(
+    candidates: Vec<serde_json::Value>,
+    budget: (&str, &str),
+    rates: &[(&str, &str)],
+) -> rustev_contract::snapshot::Snapshot {
+    let mut s = snapshot_with("SYNTHETIC trip", true, 60_000, candidates, vec![]);
+    for e in &mut s.entries {
+        if e.field == "trip.budget" {
+            e.value = serde_json::json!({"currency": budget.0, "amount": budget.1});
+        } else if e.field == "fx.rates" {
+            e.value = rates
+                .iter()
+                .map(|(c, r)| serde_json::json!({"currency": c, "rate": r}))
+                .collect();
+        }
+    }
+    s
+}
+
+const RATES: [(&str, &str); 3] = [("USD", "1"), ("EUR", "0.8"), ("JPY", "150")];
+
+fn eligibility(judgment: &rustev_contract::judgment::Judgment) -> &Filtered {
+    let OutValue::Filtered(f) = param(judgment, "eligibility") else {
         panic!()
     };
-    assert!(ranking.entries.is_empty());
-    assert!(
-        ranking
-            .excluded
-            .iter()
-            .all(|entry| !entry.reasons.is_empty())
+    f
+}
+
+#[test]
+fn the_budget_is_compared_before_the_price_is_rounded() {
+    // Spec 008, 3.2.
+    let compiled = plan(&pkg::Params::reference());
+    for (budget, price, within) in [
+        (("USD", "300"), ("USD", "300"), true),
+        (("USD", "300"), ("USD", "300.000000001"), false),
+        (("USD", "300"), ("USD", "300.004"), false),
+        // Converted: 300 and 300.00125 USD.
+        (("USD", "300"), ("EUR", "240"), true),
+        (("USD", "300"), ("EUR", "240.001"), false),
+        // A price equal to the budget is within it whatever its rate.
+        (("JPY", "100"), ("JPY", "100"), true),
+        (("JPY", "100"), ("JPY", "100.000000001"), false),
+    ] {
+        let c = candidate("h", "city", price.1, price.0, 2, true);
+        let (judgment, _) = decide(&compiled, &priced(vec![c], budget, &RATES), answer);
+        let f = eligibility(&judgment);
+        assert_eq!(!f.eligible.is_empty(), within, "{price:?} for {budget:?}");
+        assert_eq!(
+            f.counts.get("within_budget").copied(),
+            (!within).then_some(1),
+            "{price:?} for {budget:?}"
+        );
+    }
+}
+
+#[test]
+fn a_negative_price_is_excluded_with_its_own_reason() {
+    // Spec 008, 3.2. A price of zero is a price.
+    let mut candidates: Vec<_> = (0..5)
+        .map(|i| candidate(&format!("n-{i}"), "city", "-1", "USD", 2, true))
+        .collect();
+    candidates.push(candidate("h-free", "city", "0", "USD", 2, true));
+    candidates.push(candidate("h-paid", "city", "100", "USD", 2, true));
+    let (judgment, _) = decide(
+        &plan(&pkg::Params::reference()),
+        &priced(candidates, ("USD", "300"), &RATES),
+        answer,
+    );
+    let excluded: Vec<_> = (0..5)
+        .map(|i| Excluded {
+            id: format!("n-{i}"),
+            reasons: vec!["non_negative_price".into()],
+        })
+        .collect();
+    assert_eq!(eligibility(&judgment).excluded, excluded);
+    let OutValue::Shortlist(shortlist) = param(&judgment, "shortlist") else {
+        panic!()
+    };
+    assert_eq!(shortlist.ids, ["h-free", "h-paid"]);
+}
+
+#[test]
+fn a_negative_rate_puts_no_candidate_within_the_budget() {
+    // Spec 008, 3.2: the converted price is negative, whatever the budget.
+    let candidates = vec![
+        candidate("h-eur", "city", "8000", "EUR", 2, true),
+        candidate("h-usd", "city", "100", "USD", 2, true),
+    ];
+    let (judgment, _) = decide(
+        &plan(&pkg::Params::reference()),
+        &priced(candidates, ("USD", "300"), &[("USD", "1"), ("EUR", "-0.8")]),
+        answer,
+    );
+    let f = eligibility(&judgment);
+    assert_eq!(f.eligible, ["h-usd"]);
+    assert_eq!(
+        f.excluded,
+        [Excluded {
+            id: "h-eur".into(),
+            reasons: vec!["non_negative_price".into()]
+        }]
     );
 }
 
 #[test]
-fn fanout_excess_is_visible_and_excludes_incomplete_candidates() {
-    let mut params = pkg::Params::reference();
-    params.max_semantic_requests = 4;
-    let (judgment, evidence) = decide(&plan(&params), &snapshot_of(&CASES[0]), answer);
-    assert!(
-        judgment
-            .notices
-            .iter()
-            .any(|notice| { notice.kind == rustev_contract::judgment::NoticeKind::Truncation })
+fn candidates_without_a_rate_leave_an_empty_eligible_set() {
+    // Spec 008, 3.2: each one stays listed with its reasons.
+    let (judgment, _) = decide(
+        &plan(&pkg::Params::reference()),
+        &priced(
+            vec![candidate("h-eur", "city", "80", "EUR", 2, true)],
+            ("USD", "300"),
+            &[("USD", "1")],
+        ),
+        answer,
     );
-    assert!(evidence.steps.iter().any(|step| {
-        matches!(
-            step.status,
-            rustev_contract::evidence::StepStatus::Unresolved(Unresolved::BudgetExhausted { .. })
+    assert!(
+        matches!(&judgment.outcome, Outcome::Propose { action, .. } if action == "no_eligible_lodging"),
+        "{:?}",
+        judgment.outcome
+    );
+    let f = eligibility(&judgment);
+    assert_eq!(f.excluded.len(), 1);
+    assert_eq!(f.counts["unevaluable:within_budget"], 1);
+}
+
+#[test]
+fn a_ranking_without_a_scored_candidate_is_escalated() {
+    // Spec 008, 3.4: one unavailable answer excludes its candidate; with no
+    // candidate left there is nothing to present.
+    let compiled = plan(&pkg::Params::reference());
+    let failing = |only: Option<&'static str>| {
+        decide(
+            &compiled,
+            &snapshot_of(&CASES[0]),
+            move |step: &str, key: &[String]| {
+                if step == "suitability" && only.is_none_or(|c| key[0] == c) {
+                    Supplied::Failed(Unresolved::BackendUnavailable {
+                        detail: "SYNTHETIC outage".into(),
+                    })
+                } else {
+                    answer(step, key)
+                }
+            },
         )
-    }));
-    let OutValue::Ranking(ranking) = param(&judgment, "ranking") else {
+        .0
+    };
+    assert_eq!(
+        failing(None).outcome,
+        Outcome::Escalate {
+            reason: "no_candidate_ranked".into()
+        }
+    );
+    let whole = decide(&compiled, &snapshot_of(&CASES[0]), answer).0;
+    let OutValue::Ranking(all) = param(&whole, "ranking") else {
         panic!()
     };
-    assert!(!ranking.excluded.is_empty());
+    let first: &'static str = all.entries[0].candidate.clone().leak();
+    let judgment = failing(Some(first));
+    let OutValue::Ranking(rest) = param(&judgment, "ranking") else {
+        panic!()
+    };
+    assert_eq!(rest.entries.len() + 1, all.entries.len());
+    assert_eq!(rest.excluded.len(), all.excluded.len() + 1);
+    assert!(rest.excluded.iter().any(|e| e.id == first));
+}
+
+#[test]
+fn the_budget_currency_needs_one_usable_rate() {
+    // Spec 008, 3.2: a gap or a conflict there decides nothing about the
+    // candidates; one in a candidate's own currency excludes that candidate.
+    let compiled = plan(&pkg::Params::reference());
+    let decided = |rates: &[(&str, &str)]| {
+        let candidates = vec![
+            candidate("h-usd", "city", "100", "USD", 2, true),
+            candidate("h-eur", "city", "80", "EUR", 2, true),
+        ];
+        decide(
+            &compiled,
+            &priced(candidates, ("USD", "300"), rates),
+            answer,
+        )
+        .0
+    };
+    let missing = Outcome::Unresolved(Unresolved::MissingEvidence {
+        fields: vec!["fx.rates.USD".into()],
+    });
+    assert_eq!(decided(&[]).outcome, missing);
+    assert_eq!(decided(&[("EUR", "0.8")]).outcome, missing);
+    assert_eq!(
+        decided(&[("USD", "1"), ("USD", "2"), ("EUR", "0.8")]).outcome,
+        Outcome::Unresolved(Unresolved::Conflict {
+            facts: vec!["fx.rates.USD".into()]
+        })
+    );
+    for rates in [
+        &[("USD", "1")][..],
+        &[("USD", "1"), ("EUR", "0.8"), ("EUR", "0.9")],
+    ] {
+        let judgment = decided(rates);
+        let f = eligibility(&judgment);
+        assert_eq!(f.eligible, ["h-usd"]);
+        assert_eq!(
+            f.excluded,
+            [Excluded {
+                id: "h-eur".into(),
+                reasons: vec![
+                    "unevaluable:non_negative_price".into(),
+                    "unevaluable:within_budget".into()
+                ]
+            }]
+        );
+    }
+}
+
+#[test]
+fn fanout_excess_is_visible_and_excludes_incomplete_candidates() {
+    let snapshot = snapshot_of(&CASES[0]);
+    let mut needed = 0;
+    decide(&plan(&pkg::Params::reference()), &snapshot, |step, key| {
+        needed += 1;
+        answer(step, key)
+    });
+    // One request short excludes one candidate; far too few exclude all.
+    for (limit, some_ranked) in [(needed - 1, true), (4, false)] {
+        let mut params = pkg::Params::reference();
+        params.max_semantic_requests = limit;
+        let (judgment, evidence) = decide(&plan(&params), &snapshot, answer);
+        assert!(
+            judgment
+                .notices
+                .iter()
+                .any(|notice| notice.kind == rustev_contract::judgment::NoticeKind::Truncation)
+        );
+        assert!(evidence.steps.iter().any(|step| {
+            matches!(
+                step.status,
+                rustev_contract::evidence::StepStatus::Unresolved(
+                    Unresolved::BudgetExhausted { .. }
+                )
+            )
+        }));
+        if some_ranked {
+            let OutValue::Ranking(ranking) = param(&judgment, "ranking") else {
+                panic!()
+            };
+            assert_eq!(ranking.excluded.len(), 1);
+            assert!(!ranking.entries.is_empty());
+        } else {
+            assert_eq!(
+                judgment.outcome,
+                Outcome::Escalate {
+                    reason: "no_candidate_ranked".into()
+                }
+            );
+        }
+    }
 }
 
 #[test]

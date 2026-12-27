@@ -41,8 +41,39 @@ fn data_documents_are_generated_canonical_documents() {
 }
 
 #[test]
-fn definition_matches_the_existing_core_golden_byte_for_byte() {
-    assert_eq!(pkg::DEFINITION, core_golden_definition());
+fn the_definition_is_the_core_reference_plan_with_the_price_and_rate_rules() {
+    // Spec 008, 3.1: the shape of spec 002's reference plan, except for the
+    // budget comparison, the price floor and the budget's rate (3.2), the
+    // answer when no candidate is ranked (3.4), and the version.
+    let mut own: serde_json::Value = serde_json::from_slice(pkg::DEFINITION).unwrap();
+    let mut core: serde_json::Value = serde_json::from_slice(&core_golden_definition()).unwrap();
+    let without = |list: &mut serde_json::Value, key: &str, value: &str| {
+        let list = list.as_array_mut().unwrap();
+        let before = list.len();
+        list.retain(|x| x[key] != value);
+        assert_eq!(list.len() + 1, before, "{value}");
+    };
+    without(&mut own["steps"], "id", "budget_rate");
+    without(
+        &mut own["policy"]["on_unresolved"],
+        "target",
+        "step:budget_rate",
+    );
+    fn rules(d: &mut serde_json::Value) -> &mut serde_json::Value {
+        let steps = d["steps"].as_array_mut().unwrap();
+        let eligible = steps.iter_mut().find(|s| s["id"] == "eligible").unwrap();
+        &mut eligible["body"]["exact"]["args"]["rules"]
+    }
+    without(rules(&mut own), "name", "non_negative_price");
+    without(&mut own["policy"]["rules"], "id", "none_ranked");
+    assert_eq!(own["version"].take(), pkg::VERSION);
+    core["version"].take();
+    for d in [&mut own, &mut core] {
+        let rules = rules(d).as_array_mut().unwrap();
+        let budget = rules.iter_mut().find(|r| r["name"] == "within_budget");
+        budget.unwrap()["predicate"].take();
+    }
+    assert_eq!(own, core);
 }
 
 #[test]

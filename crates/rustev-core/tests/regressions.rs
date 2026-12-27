@@ -416,3 +416,31 @@ fn an_instance_whose_bound_item_is_missing_is_invalid_input() {
         y.status
     );
 }
+
+#[test]
+fn within_types_the_first_step_in_declaration_order_is_reported() {
+    // Spec 002, 3.9.4. `first` reads `a`, which reads `c`, so `b` is the
+    // first step that can be typed.
+    use rustev_core::builder::e;
+    let arith = |expr| OpArgs::Arith(Arith { expr });
+    let refusal = |a, b| {
+        let def = DefinitionBuilder::new("order", "0.1.0", "tests")
+            .exact("first", arith(e::sub(e::r("step:a"), e::int(1))))
+            .exact("a", arith(e::sub(e::r("step:c"), a)))
+            .exact("b", arith(e::sub(e::int(1), b)))
+            .exact("c", arith(e::int(1)))
+            .rule("r", Cond::Always, out::propose("p", &[]))
+            .limits(limits(0))
+            .build()
+            .unwrap();
+        compile(&def, &[], &[])
+            .err()
+            .map(|r| (r.category, r.subject))
+    };
+    let at = |step: &str| Some((Category::KindMismatch, step.to_string()));
+    // `first` depends on a refused step and is not itself reported.
+    assert_eq!(refusal(e::dec("1"), e::text("x")), at("step:a"));
+    assert_eq!(refusal(e::dec("1"), e::int(1)), at("step:a"));
+    assert_eq!(refusal(e::int(1), e::text("x")), at("step:b"));
+    assert_eq!(refusal(e::int(1), e::int(1)), None);
+}

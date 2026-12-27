@@ -259,6 +259,23 @@ async fn dropping_a_decision_releases_its_permits_and_counts_it_abandoned() {
     );
 }
 
+/// 3.4.5: a record already handed to the sink cannot be recalled.
+#[tokio::test(flavor = "current_thread")]
+async fn a_decision_dropped_during_an_inline_delivery_is_abandoned_with_its_record_sent() {
+    let mut c = config(1, 0, 3);
+    c.sink = rustev_runtime::SinkPolicy::FailDecision { timeout_ms: 100 };
+    let backends = [(answering(linear_head()), 8)];
+    let rig = rig_with(c, &backends, SinkAnswer::Hang, None);
+    let plan = Arc::new(rig.rt.prepare(support_compiled(None)).unwrap());
+    let d1 = start(&rig, &plan, "d1", &CancelSignal::new());
+    until(|| rig.sink.received().len() == 1).await;
+    assert_eq!(rig.rt.gauges().abandoned, 0);
+    d1.abort();
+    until(|| rig.rt.gauges().in_flight == 0).await;
+    assert_eq!(rig.rt.gauges().abandoned, 1);
+    assert_eq!(rig.sink.received().len(), 1, "sent once, never again");
+}
+
 // Regressions from independent review.
 
 #[tokio::test(flavor = "current_thread")]

@@ -1108,10 +1108,13 @@ pub(crate) fn read_ceiling(r: &Read, trees: &BTreeMap<String, Ceil>) -> Ceil {
         .unwrap_or_else(|| Ceil::leaf(ValueGrade::Ungraded, false));
     match r.mode {
         Mode::Whole => node,
-        Mode::Node => Ceil {
+        // As at evaluation: only a whole input or step is judged by its own
+        // declaration; a part has the combination of its content (3.9.3).
+        Mode::Node if r.path.is_empty() => Ceil {
             own: node.here,
             ..node
         },
+        Mode::Node => node,
     }
 }
 

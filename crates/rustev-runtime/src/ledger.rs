@@ -33,8 +33,9 @@ struct State {
     liability: u64,
     bound_violations: u64,
     unknown_attempts: u64,
-    /// Liability per attempt id, for later reconciliation.
-    open: BTreeMap<String, u64>,
+    /// Liability per attempt id, for later reconciliation, and whether the
+    /// reservation was an enforceable bound.
+    open: BTreeMap<String, (u64, bool)>,
 }
 
 impl Ledger {
@@ -117,21 +118,25 @@ impl Ledger {
             Charge::Unknown => {
                 s.liability = s.liability.saturating_add(reserved);
                 s.unknown_attempts += 1;
-                s.open.insert(attempt_id.to_string(), reserved);
+                s.open.insert(attempt_id.to_string(), (reserved, bounded));
             }
         }
     }
 
     /// A later observed charge for an attempt whose cost was unknown (spec
-    /// 003, 3.5.5). Returns false when the attempt has no open liability.
+    /// 003, 3.5.5). Above a bounded reservation it is a bound violation, as
+    /// at settlement. Returns false when the attempt has no open liability.
     pub fn reconcile(&self, attempt_id: &str, observed: u64) -> bool {
         let mut s = self.lock();
-        let Some(held) = s.open.remove(attempt_id) else {
+        let Some((held, bounded)) = s.open.remove(attempt_id) else {
             return false;
         };
         s.liability = s.liability.saturating_sub(held);
         s.unknown_attempts = s.unknown_attempts.saturating_sub(1);
         s.observed = s.observed.saturating_add(observed);
+        if bounded && observed > held {
+            s.bound_violations += 1;
+        }
         true
     }
 
@@ -188,6 +193,24 @@ mod tests {
         let s = l.summary();
         assert_eq!((s.observed, s.liability), (5, 0));
         assert_eq!(s.final_cost, FinalCost::Known, "nothing unknown remains");
+        assert!(s.within_guaranteed_cap, "settled within its bound");
+    }
+
+    /// 3.5.5: the bound rule of 3.5.4 applies to a reconciled charge.
+    #[test]
+    fn a_reconciled_charge_above_its_bound_is_a_violation() {
+        for (bounded, observed, violations) in
+            [(true, 3, 0), (true, 4, 1), (true, 50, 1), (false, 50, 0)]
+        {
+            let l = Ledger::new(CostPolicy::Hard { max_units: 10 });
+            l.reserve(3).unwrap();
+            l.settle("a", 3, Charge::Unknown, bounded);
+            assert!(l.reconcile("a", observed));
+            let s = l.summary();
+            assert_eq!((s.observed, s.liability), (observed, 0));
+            assert_eq!(s.bound_violations, violations, "{bounded} {observed}");
+            assert_eq!(s.within_guaranteed_cap, violations == 0);
+        }
     }
 
     #[test]

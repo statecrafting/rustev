@@ -15,12 +15,12 @@ use rustev_contract::definition::{
 };
 use rustev_core::builder::{DefinitionBuilder, MissingLimits, e, out, ty};
 use rustev_core::ops::{
-    ClassWeight, Component, Direction, FieldPresence, FilterWithReasons, NamedRule, OpArgs, Source,
-    TopK, WeightTable, WeightedRank,
+    ClassWeight, Component, Direction, FieldPresence, FilterWithReasons, FxConvert, NamedRule,
+    OpArgs, Source, TopK, WeightTable, WeightedRank,
 };
 
 pub const NAME: &str = "lodging-recommendation";
-pub const VERSION: &str = "1.0.0";
+pub const VERSION: &str = "1.1.0";
 pub const PACKAGE: &str = "rustev-reference";
 pub const ACTION: &str = "present_ranked_lodging";
 pub const INTENTS: [&str; 4] = ["business", "leisure", "family", "other"];
@@ -179,13 +179,22 @@ pub fn builder(params: &Params) -> DefinitionBuilder {
         &["input:trip.text"],
         &params.intent,
     );
-    let price = || {
+    // In the budget's currency, at `scale` decimal places.
+    let price = |scale| {
         e::fx(
             e::r("item:price"),
             e::r("item:currency"),
             e::r("input:trip.budget/currency"),
             "input:fx.rates",
-            2,
+            scale,
+        )
+    };
+    // Whether the item is priced in the budget's currency.
+    let currency_is = |op| {
+        e::cmp(
+            e::r("item:currency"),
+            op,
+            e::r("input:trip.budget/currency"),
         )
     };
     DefinitionBuilder::new(NAME, VERSION, PACKAGE)
@@ -281,6 +290,17 @@ pub fn builder(params: &Params) -> DefinitionBuilder {
                 .collect(),
             }),
         )
+        // Unresolved without one usable rate for the budget's currency (3.2).
+        .exact(
+            "budget_rate",
+            OpArgs::FxConvert(FxConvert {
+                amount: e::dec("1"),
+                from: e::r("input:trip.budget/currency"),
+                to: e::r("input:trip.budget/currency"),
+                rates: "input:fx.rates".into(),
+                scale: 2,
+            }),
+        )
         .exact(
             "eligible",
             OpArgs::FilterWithReasons(FilterWithReasons {
@@ -302,9 +322,37 @@ pub fn builder(params: &Params) -> DefinitionBuilder {
                             ),
                         ]),
                     },
+                    // As stated, and as converted: a negative rate would
+                    // put any price within the budget.
+                    NamedRule {
+                        name: "non_negative_price".into(),
+                        predicate: e::all(vec![
+                            e::cmp(e::r("item:price"), CmpOp::Ge, e::dec("0")),
+                            e::any(vec![
+                                currency_is(CmpOp::Eq),
+                                e::cmp(price(9), CmpOp::Ge, e::dec("0")),
+                            ]),
+                        ]),
+                    },
+                    // Before rounding to currency places (3.2): the price
+                    // itself in the budget's currency, otherwise converted at
+                    // the engine's full precision.
                     NamedRule {
                         name: "within_budget".into(),
-                        predicate: e::cmp(price(), CmpOp::Le, e::r("input:trip.budget/amount")),
+                        predicate: e::any(vec![
+                            e::all(vec![
+                                currency_is(CmpOp::Eq),
+                                e::cmp(
+                                    e::r("item:price"),
+                                    CmpOp::Le,
+                                    e::r("input:trip.budget/amount"),
+                                ),
+                            ]),
+                            e::all(vec![
+                                currency_is(CmpOp::Ne),
+                                e::cmp(price(9), CmpOp::Le, e::r("input:trip.budget/amount")),
+                            ]),
+                        ]),
                     },
                     NamedRule {
                         name: "occupancy".into(),
@@ -334,7 +382,7 @@ pub fn builder(params: &Params) -> DefinitionBuilder {
                 list: "input:inventory.candidates".into(),
                 id_field: "id".into(),
                 among: "step:eligible".into(),
-                key: price(),
+                key: price(2),
                 direction: Direction::Ascending,
                 k: params.shortlist_size,
             }),
@@ -412,6 +460,7 @@ pub fn builder(params: &Params) -> DefinitionBuilder {
             HandlerAction::Propagate,
         )
         .on_unresolved("step:eligible", ReasonSet::Any, HandlerAction::Propagate)
+        .on_unresolved("step:budget_rate", ReasonSet::Any, HandlerAction::Propagate)
         .on_unresolved("step:shortlist", ReasonSet::Any, HandlerAction::Propagate)
         .on_unresolved("step:ranking", ReasonSet::Any, HandlerAction::Propagate)
         .rule(
@@ -428,6 +477,12 @@ pub fn builder(params: &Params) -> DefinitionBuilder {
                 "no_eligible_lodging",
                 &[("eligibility", out::from("step:eligible"))],
             ),
+        )
+        // Every shortlisted candidate lacks a component (3.4).
+        .rule(
+            "none_ranked",
+            Cond::Empty("step:ranking".into()),
+            out::escalate("no_candidate_ranked"),
         )
         .rule(
             "ranked",

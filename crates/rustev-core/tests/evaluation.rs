@@ -5,7 +5,7 @@ mod common;
 
 use common::*;
 use rustev_contract::definition::{
-    CmpOp, Cond, Definition, Freshness, HandlerAction, Operation, OutcomeDecl,
+    CmpOp, Cond, Definition, Expr, Freshness, HandlerAction, Operation, OutcomeDecl, Predicate,
     ProvenanceClass as P, ReasonKind, ReasonSet, RequiredKind, TypeDecl,
 };
 use rustev_contract::descriptor::{InputExcess, InputLimit};
@@ -671,4 +671,270 @@ fn a_rule_whose_outcome_reads_an_as_unmet_value_does_not_match() {
         step: "absent".into(),
     };
     assert_eq!(action(missing, "step:absent", 11), "last");
+}
+
+/// Makes `def` a version 2 definition: an input no policy item reads has a
+/// nullable field, which only version 2 declares.
+fn as_version_2(def: &mut Definition) {
+    let mut unread = def.inputs[0].clone();
+    unread.name = "unread".into();
+    let ty =
+        json!({"record": {"fields": [{"name": "v", "type": {"nullable": {"type": "integer"}}}]}});
+    unread.ty = serde_json::from_value(ty).unwrap();
+    def.inputs.push(unread);
+    def.schema = schema::DEFINITION_V2.into();
+}
+
+#[test]
+fn an_unresolved_input_has_the_class_of_its_accepted_entries() {
+    // Spec 002, 3.12.2: a judgment is never less derived than what it read,
+    // read here directly and through an exact step.
+    let x = |v: i64, p, at| entry("x", json!(v), p, at);
+    let model = |v, at| x(v, P::ModelDerived, at);
+    let exact = |v, at| x(v, P::SystemOfRecord, at);
+    let ill_typed = entry("x", json!("no"), P::ModelDerived, NOW);
+    let cases = [
+        ("resolved", vec![model(1, NOW)], None, true),
+        (
+            "stale",
+            vec![model(1, NOW - 11)],
+            Some(ReasonKind::StaleEvidence),
+            true,
+        ),
+        (
+            "future",
+            vec![model(1, NOW + 1)],
+            Some(ReasonKind::InvalidInput),
+            true,
+        ),
+        (
+            "ill-typed",
+            vec![ill_typed],
+            Some(ReasonKind::InvalidInput),
+            true,
+        ),
+        (
+            "conflicting",
+            vec![exact(1, NOW), model(2, NOW)],
+            Some(ReasonKind::Conflict),
+            true,
+        ),
+        // Neighbours: no accepted model-derived entry was read.
+        (
+            "exact",
+            vec![exact(1, NOW - 11)],
+            Some(ReasonKind::StaleEvidence),
+            false,
+        ),
+        ("none", vec![], Some(ReasonKind::MissingEvidence), false),
+        (
+            "not accepted",
+            vec![x(1, P::ThirdParty, NOW)],
+            Some(ReasonKind::MissingEvidence),
+            false,
+        ),
+    ];
+    for version in [schema::DEFINITION, schema::DEFINITION_V2] {
+        for read in ["input:x", "step:same"] {
+            // Version 2 reads a model-derived input without accepting it only
+            // to ask whether it is present (spec 038, 3.9.2); the step resolves
+            // for a missing input.
+            let v2 = version == schema::DEFINITION_V2;
+            let answers = v2 && read == "step:same";
+            let (op, when, params) = if v2 {
+                let inputs = vec!["input:x".into()];
+                let present = Cond::Exact(Predicate::Present(read.into()));
+                (
+                    OpArgs::FieldPresence(FieldPresence { inputs }),
+                    present,
+                    vec![],
+                )
+            } else {
+                let expr = e::r("input:x");
+                (
+                    OpArgs::Arith(Arith { expr }),
+                    Cond::Always,
+                    vec![("x", out::from(read))],
+                )
+            };
+            let mut def = DefinitionBuilder::new("class", "0.1.0", "tests")
+                .input(
+                    "x",
+                    TypeDecl::Integer,
+                    &[P::ModelDerived, P::SystemOfRecord],
+                    Freshness::MaxAgeMs(10),
+                )
+                .exact("same", op)
+                .on_unresolved(read, ReasonSet::Any, HandlerAction::Propagate)
+                .rule("r", when, out::propose("p", &params))
+                .rule("last", Cond::Always, out::propose("last", &[]))
+                .limits(limits(0))
+                .build()
+                .unwrap();
+            if v2 {
+                as_version_2(&mut def);
+            }
+            let c = compile(&def, &[], &[]).unwrap_or_else(|r| panic!("{r}"));
+            for (name, entries, reason, model) in &cases {
+                let ev = Evaluation::start(&c, &snapshot(entries.clone()), ts(NOW)).unwrap();
+                let j = ev.finish("d").unwrap().0;
+                let got = match &j.outcome {
+                    Outcome::Unresolved(u) => Some(u.kind()),
+                    _ => None,
+                };
+                let expected = if *model {
+                    Derivation::MixedDerived
+                } else {
+                    Derivation::ExactDerived
+                };
+                assert_eq!(
+                    (got, j.derivation),
+                    (
+                        reason.filter(|r| !answers || *r != ReasonKind::MissingEvidence),
+                        expected
+                    ),
+                    "{version} {read} {name}"
+                );
+            }
+        }
+    }
+}
+
+/// A version 2 record input `rec` whose only field is `null`.
+fn null_field(
+    present_when: serde_json::Value,
+    p: P,
+    when: Cond,
+) -> rustev_contract::judgment::Judgment {
+    let ty = json!({"record": {"fields": [{"name": "v", "type": {"nullable": {"type": "integer"}}}],
+        "present_when": present_when}});
+    let mut def = DefinitionBuilder::new("null", "0.1.0", "tests")
+        .input(
+            "rec",
+            serde_json::from_value(ty).unwrap(),
+            &[p],
+            Freshness::NotRequired,
+        )
+        .on_unresolved("input:rec", ReasonSet::Any, HandlerAction::Propagate)
+        .rule("reads", when, out::propose("reads", &[]))
+        .rule("last", Cond::Always, out::propose("last", &[]))
+        .limits(limits(0))
+        .build()
+        .unwrap();
+    def.schema = schema::DEFINITION_V2.into();
+    let c = compile(&def, &[], &[]).unwrap_or_else(|r| panic!("{r}"));
+    let s = snapshot(vec![entry("rec", json!({"v": null}), p, NOW)]);
+    let ev = Evaluation::start(&c, &s, ts(NOW)).unwrap();
+    ev.finish("d").unwrap().0
+}
+
+#[test]
+fn an_absent_input_has_the_class_of_its_accepted_entry() {
+    // Spec 002, 3.12.2 for spec 032, 3.4.4: the entry was read and its value
+    // fails the presence predicate.
+    let when = Cond::Exact(Predicate::Present("input:rec".into()));
+    let j = null_field(json!({"any_non_null": ["v"]}), P::ModelDerived, when);
+    assert_eq!(
+        j.outcome,
+        Outcome::Unresolved(Unresolved::MissingEvidence {
+            fields: vec!["rec".into()]
+        })
+    );
+    assert_eq!(j.derivation, Derivation::MixedDerived);
+}
+
+#[test]
+fn a_fault_in_a_rule_predicate_has_the_reason_an_operator_gives() {
+    // Spec 002, 3.8: a missing rate, two rates, and an overflow.
+    let n = || Box::new(e::r("input:n"));
+    let square = Expr::Mul {
+        left: n(),
+        right: n(),
+    };
+    let square = Cond::Exact(e::cmp(square, CmpOp::Gt, e::int(0)));
+    let eur = e::fx(e::dec("1"), e::text("USD"), e::text("EUR"), "input:fx", 2);
+    let eur = Cond::Exact(e::cmp(eur, CmpOp::Gt, e::dec("0")));
+    let rate = |c: &str, r: &str| json!({"currency": c, "rate": r});
+    let missing = Unresolved::MissingEvidence {
+        fields: vec!["fx.EUR".into()],
+    };
+    let conflict = Unresolved::Conflict {
+        facts: vec!["fx.EUR".into()],
+    };
+    let cases = [
+        (&eur, vec![rate("EUR", "0.8")], None),
+        (&eur, vec![], Some(missing)),
+        (
+            &eur,
+            vec![rate("EUR", "0.8"), rate("EUR", "0.9")],
+            Some(conflict),
+        ),
+        (
+            &square,
+            vec![],
+            Some(Unresolved::InvalidInput {
+                fields: vec![],
+                detail: "Invalid(\"integer overflow\")".into(),
+            }),
+        ),
+    ];
+    for version in [schema::DEFINITION, schema::DEFINITION_V2] {
+        for (when, rates, expected) in &cases {
+            let mut def = DefinitionBuilder::new("fault", "0.1.0", "tests")
+                .input(
+                    "n",
+                    TypeDecl::Integer,
+                    &[P::SystemOfRecord],
+                    Freshness::NotRequired,
+                )
+                .input(
+                    "fx",
+                    ty::list(
+                        ty::record(&[("currency", ty::text(3)), ("rate", TypeDecl::Decimal)]),
+                        4,
+                    ),
+                    &[P::SystemOfRecord],
+                    Freshness::NotRequired,
+                )
+                .on_unresolved("input:n", ReasonSet::Any, HandlerAction::Propagate)
+                .on_unresolved("input:fx", ReasonSet::Any, HandlerAction::Propagate)
+                .rule("reads", (*when).clone(), out::propose("reads", &[]))
+                .rule("last", Cond::Always, out::propose("last", &[]))
+                .limits(limits(0))
+                .build()
+                .unwrap();
+            if version == schema::DEFINITION_V2 {
+                as_version_2(&mut def);
+            }
+            let c = compile(&def, &[], &[]).unwrap_or_else(|r| panic!("{r}"));
+            let mut table = vec![rate("USD", "1")];
+            table.extend(rates.iter().cloned());
+            let s = snapshot(vec![
+                entry("n", json!(i64::MAX), P::SystemOfRecord, NOW),
+                entry("fx", json!(table), P::SystemOfRecord, NOW),
+            ]);
+            let ev = Evaluation::start(&c, &s, ts(NOW)).unwrap();
+            let expected = match expected {
+                Some(u) => Outcome::Unresolved(u.clone()),
+                None => Outcome::Propose {
+                    action: "reads".into(),
+                    params: Default::default(),
+                },
+            };
+            assert_eq!(ev.finish("d").unwrap().0.outcome, expected, "{version}");
+        }
+    }
+}
+
+#[test]
+fn a_rule_predicate_reading_a_null_field_is_missing_evidence_for_its_path() {
+    // Spec 032, 3.4.4.
+    let when = Cond::Exact(e::cmp(e::r("input:rec/v"), CmpOp::Gt, e::int(0)));
+    let j = null_field(json!(null), P::SystemOfRecord, when);
+    assert_eq!(
+        j.outcome,
+        Outcome::Unresolved(Unresolved::MissingEvidence {
+            fields: vec!["rec/v".into()]
+        })
+    );
 }

@@ -11,9 +11,9 @@
 //! directory would otherwise reach with the operating system's wording.
 
 use std::io::ErrorKind;
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
-use crate::args::Parsed;
+use crate::args::{Parsed, Usage, usage};
 use crate::io::IoFail;
 use crate::out::Done;
 
@@ -28,6 +28,31 @@ const OUT_DIRECTORY: &[&[&str]] = &[
 
 /// Flags naming an output file, on every command that accepts them.
 const OUTPUT_FILES: [&str; 4] = ["markdown", "record-out", "bundle-out", "ledger-out"];
+
+/// Two flags of one command never name one output file (spec 006, 3.3.3).
+/// Paths are compared as written, with `.` and repeated separators ignored.
+/// `explain` answers this case with `io_error`: spec 040 owns its usage errors.
+pub fn distinct(p: &Parsed) -> Result<(), Usage> {
+    if p.spec.path.first() == Some(&"explain") {
+        return Ok(());
+    }
+    let given = std::iter::once("out")
+        .filter(|_| !OUT_DIRECTORY.contains(&p.spec.path))
+        .chain(OUTPUT_FILES)
+        .filter_map(|flag| Some((flag, p.one(flag)?)));
+    let mut seen: Vec<(&str, PathBuf)> = vec![];
+    for (flag, path) in given {
+        let path: PathBuf = Path::new(path)
+            .components()
+            .filter(|c| *c != Component::CurDir)
+            .collect();
+        if let Some((other, _)) = seen.iter().find(|(_, q)| *q == path) {
+            return usage(format!("--{other} and --{flag} name one file"));
+        }
+        seen.push((flag, path));
+    }
+    Ok(())
+}
 
 /// The directory holding the output file `file`, unless it is the working
 /// directory, which exists.

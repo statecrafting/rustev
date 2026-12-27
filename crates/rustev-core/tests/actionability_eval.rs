@@ -626,3 +626,25 @@ fn the_first_failing_terminal_check_decides_across_kinds() {
         }
     }
 }
+
+#[test]
+fn a_checks_subject_is_a_cause_though_its_test_does_not_read_it() {
+    // 3.5.6 and 3.8.3: the region decided it, and the window is its subject.
+    let mut def = base();
+    def["actionability"]["checks"][0]["on_fail"]["by_provenance"]["user-supplied"] =
+        serde_json::json!({ "refuse": { "remediation": "retry" } });
+    def["actionability"]["checks"][0]["test"] = serde_json::json!({ "cmp": {
+        "left": { "ref": "input:account.region" }, "op": "eq",
+        "right": { "lit": { "text": "us" } } } });
+    let (j, _) = decide(&def, vec![window(FUTURE, "user-supplied"), region(10)]);
+    let Outcome::Refused { refusals, .. } = &j.outcome else {
+        panic!("{:?}", j.outcome)
+    };
+    assert_eq!(
+        refusals[0].action.caused_by,
+        [
+            observed("account.region", P::SystemOfRecord),
+            observed("trip.window", P::UserSupplied)
+        ]
+    );
+}

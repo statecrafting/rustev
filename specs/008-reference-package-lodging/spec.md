@@ -82,8 +82,8 @@ stops at the package boundary until a separate amendment is reviewed.
 ### 3.1 Definition and inputs
 
 The package exposes a typed builder and a reference definition document for
-`lodging-recommendation` version `1.0.0`. The reference shape remains the
-existing spec 002 lodging definition:
+`lodging-recommendation` version `1.0.0`. The reference shape is that of the
+existing spec 002 lodging definition, with the price and rate rules of 3.2:
 
 1. `trip.dates`, `trip.party_size`, `trip.budget`,
    `trip.requires_step_free`, and `trip.text` are user-supplied inputs.
@@ -122,11 +122,27 @@ Before semantic dispatch, exact steps:
    stable candidate identifier as the deterministic tie-breaker; and
 5. select only current preference claims.
 
+Prices and rates follow these rules:
+
+1. A price is compared with the budget before it is rounded to currency
+   places: as stated when it is in the budget's currency, otherwise as
+   converted at the engine's 10^-9 precision (spec 002, 3.8). The converted
+   price rounded to two places orders the shortlist and does not decide
+   eligibility.
+2. A candidate with a negative price, as stated or as converted, is excluded
+   as `non_negative_price`.
+3. The budget's currency needs one usable rate. With none, or with two
+   different rates, the decision is `Unresolved` with `missing_evidence` or
+   `conflict` naming that rate. A candidate whose own currency has no usable
+   rate is excluded as `unevaluable:non_negative_price` and
+   `unevaluable:within_budget` (spec 002, 3.8).
+
 An empty eligible set produces `Propose(no_eligible_lodging)` with exact
-eligibility evidence. Missing or stale required evidence produces
-`MissingEvidence` or `Unresolved`, never the empty-set proposal. A shortlist is
-not a booking choice and exact pre-ranking must not be described as model
-quality.
+eligibility evidence, also when a candidate is excluded only because its
+currency has no usable rate: its reasons stay listed. Missing or stale
+required evidence produces `MissingEvidence` or `Unresolved`, never the
+empty-set proposal. A shortlist is not a booking choice and exact pre-ranking
+must not be described as model quality.
 
 ### 3.3 Trusted context and semantic work
 
@@ -166,8 +182,10 @@ It is not a reservation, purchase, payment instruction, permission, or proof
 of availability after evaluation time. No Rustev crate may turn it into an
 authorization token or a `Permitted` value.
 
-Any unresolved semantic value required by ranking propagates as `Unresolved`
-under the declared policy. Invalid distributions, absent descriptors,
+A candidate for which a semantic value required by ranking is unresolved is
+excluded from the ranking and listed with its reason; the other candidates are
+ranked. When no candidate can be ranked, the decision is
+`Escalate(no_candidate_ranked)`. Invalid distributions, absent descriptors,
 unsupported capabilities, deadline expiry, cancellation, unavailable backend,
 cost refusal, and incomplete semantic results do not receive a neutral score
 or a default rank.
@@ -276,7 +294,7 @@ material stays explicitly unavailable; it does not weaken runtime behavior.
 | Identity | Change shortlist size, weights, projection, binding, descriptor, or artifact | The applicable definition or plan identity changes; replay under the old identity is refused. |
 | Resource | Candidate and claim fan-out exceeds the semantic request ceiling | The declared visible truncation or explicit refusal occurs before excess dispatch and is retained in evidence. |
 | Isolation | Supply a recorded answer from another plan, snapshot, tenant, principal, artifact, or instance key | The answer is rejected or remains unresolved; no cross-context reuse occurs. |
-| Failure | Required input is missing or stale, or a required semantic answer is invalid or unavailable | `MissingEvidence` or `Unresolved`, never an empty eligible set, neutral score, or default candidate. |
+| Failure | Required input is missing or stale, or a required semantic answer is invalid or unavailable | For an input, `MissingEvidence` or `Unresolved`; for an answer, its candidate is excluded, and `Escalate(no_candidate_ranked)` when none is left. Never an empty eligible set, neutral score, or default candidate. |
 | Privacy | Trip text attempts to alter labels, policy, task question, backend, or authority | It remains projected data; the compiled plan and authority boundary do not change. |
 | Replay | Offline replay lacks a recorded semantic answer | Replay reports the missing supply and performs no network call. |
 | Evaluation | A synthetic report is presented as quality or calibration evidence | Provenance remains SYNTHETIC and the claim is rejected by review. |
@@ -347,6 +365,20 @@ backend, and a missing step-free requirement is `missing_evidence` (3.2,
 4.1). A host's backend constraints, binding and calibration reference reach
 the definition on the task they name and nowhere else, and so does each
 component weight (3.1, section 7).
+
+**2026-12-26, amended in place (A-107): the price and rate rules of 3.2
+and the empty ranking of 3.4.** The
+definition compares an unrounded price with the budget, excludes a negative
+price as `non_negative_price`, and has an exact step `budget_rate` whose
+unresolved reason is the decision's. 3.4: an unresolved semantic value excludes
+its candidate, and a ranking without a candidate is
+`Escalate(no_candidate_ranked)`. The definition's version is 1.1.0. It uses
+only registered operators. The
+definition's bytes, `DefinitionId` and `PlanId` change; spec 002's reference
+plan and its goldens do not, so the package's definition is no longer
+byte-identical to them, and a test names the parts in which the two differ.
+The text and the code land together, so this spec stays `complete`. Tests:
+`tests/behavior.rs` and `tests/documents.rs`.
 
 ## Verification
 

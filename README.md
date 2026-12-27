@@ -108,7 +108,7 @@ rustev run --plan lodging.plan.json --rules lodging.rules.json \
 compiler's version, so it changes with each release):
 
 ```json
-{"command":"plan compile","out":"lodging.plan.json","plan_id":"sha256:04415e74…","status":"compiled"}
+{"command":"plan compile","out":"lodging.plan.json","plan_id":"sha256:b7d6629e…","status":"compiled"}
 ```
 
 `run` prints the judgment (abridged here) and exits 0:

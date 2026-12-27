@@ -80,7 +80,11 @@ inputs describe.
 A JSON document, parsed with the contract's bounded parser under
 `DESCRIPTOR_V1` (spec 002, 3.2.5), with unknown fields and duplicate keys
 refused and every field required. Decimals are strings in the spec 002
-3.4.1 syntax. Enums are `snake_case`.
+3.4.1 syntax. Enums are `snake_case`. Two further spellings are read as
+the forms below: an object with fixed members may be a list of its members
+in the order shown, and a bare word such as `"always"` may be an object of
+that name with the value `null`. Both have the canonical bytes, and so the
+identity (3.10), of the form shown.
 
 ```text
 program      = { schema: "rustev.rules/1", backend_id, limits, cost, tasks: [task] }
@@ -545,3 +549,11 @@ Spec 032's contract additions (a `present_when` member on record types, the
 `corroborate` step kind and the snapshot entry's optional `grade`) are not
 covered by this crate's exhaustive patterns and struct literals; the rules backend's projection type check now ignores the new record member.
 Behavior, documents and tests of this spec are unchanged.
+
+## Amendment record (2026-12-26)
+
+3.2 names the two further spellings that a program's reader accepts: a list
+of the members in order, and a word written as an object whose value is
+`null`. Both read as the form shown and give the same artifact, as they
+already did, so this spec stays `complete` (A-107). Test:
+`backends/rustev-backend-rules/tests/program.rs`.

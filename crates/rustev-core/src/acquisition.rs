@@ -409,11 +409,11 @@ pub(crate) fn compile(
                         .map
                         .get(&f.name)
                         .and_then(|n| o.item.iter().find(|x| &x.name == n));
-                    if !mapped.is_some_and(|m| Ty::from_decl(&m.ty) == Ty::from_decl(&f.ty)) {
+                    if !mapped.is_some_and(|m| fits(&Ty::from_decl(&m.ty), &Ty::from_decl(&f.ty))) {
                         return Err(err(
                             C::SourceMapping,
                             id,
-                            format!("pool field {} has no equal mapped response type", f.name),
+                            format!("pool field {} has no fitting mapped response type", f.name),
                         ));
                     }
                 }

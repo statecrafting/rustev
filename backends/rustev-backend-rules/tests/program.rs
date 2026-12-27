@@ -679,3 +679,31 @@ fn program_bytes_are_bounded_at_256_kib() {
         )))
     );
 }
+
+/// Spec 005, 3.2: the two further spellings are the form shown, with one
+/// identity.
+#[test]
+fn a_member_list_and_a_word_with_null_read_as_the_form_shown() {
+    let named = json!({ "equals": { "field": "t", "value": "x" } });
+    let base = |when: &serde_json::Value| {
+        program(
+            json!([{ "name": "t", "ref": "input:t", "type": "text" }]),
+            json!({}),
+            json!([{ "name": "r", "when": when, "then": [{ "add": { "a": "1" } }], "stop": false }]),
+            "base",
+        )
+    };
+    let artifact = |p: &serde_json::Value| {
+        RulesBackend::from_bytes(&serde_json::to_vec(p).unwrap())
+            .unwrap()
+            .artifact()
+            .clone()
+    };
+    let mut listed = base(&json!({ "equals": ["t", "x"] }));
+    listed["tasks"][0]["fields"][0] = json!(["t", "input:t", "text"]);
+    assert_eq!(artifact(&listed), artifact(&base(&named)));
+    let mut word = base(&json!({ "always": null }));
+    word["tasks"][0]["operation"] = json!({ "classify": null });
+    assert_eq!(artifact(&word), artifact(&base(&json!("always"))));
+    assert_ne!(artifact(&word), artifact(&listed));
+}

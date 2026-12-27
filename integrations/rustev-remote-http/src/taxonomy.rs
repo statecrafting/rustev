@@ -52,13 +52,14 @@ pub const fn default_charge(code: RemoteCode, refusals_charged: bool) -> Charge 
 }
 
 /// The charge to report: the reported one when there is one, else the
-/// code's default. A reported `unknown` counts as not reported.
+/// code's default. A reported `unknown` is reported: it stays `unknown`, and
+/// never becomes the `observed{0}` of a refusal that states no charge.
 pub fn charge_for(code: RemoteCode, reported: Option<Charge>, refusals_charged: bool) -> Charge {
     match (code, reported) {
         // Nothing left the process: nothing can have been charged.
         (RemoteCode::TransportUnsent, _) => Charge::Observed { units: 0 },
-        (_, Some(c)) if c != Charge::Unknown => c,
-        _ => default_charge(code, refusals_charged),
+        (_, Some(c)) => c,
+        (_, None) => default_charge(code, refusals_charged),
     }
 }
 
@@ -226,6 +227,10 @@ mod tests {
         );
         assert_eq!(
             charge_for(RemoteCode::RateLimited, Some(Charge::Unknown), false),
+            Charge::Unknown
+        );
+        assert_eq!(
+            charge_for(RemoteCode::RateLimited, None, false),
             Charge::Observed { units: 0 }
         );
         assert_eq!(

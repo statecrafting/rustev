@@ -374,7 +374,7 @@ are **terminal**; the others are **field-level**.
 4. **Notices** in `rustev.judgment/2` are `{ kind, subject, reason,
    action }`. `NoticeKind` adds `field_dropped`, `constraints_relaxed`,
    `grade_downgraded` and `check_notice`. A check notice's causes are the
-   check's input reads with observed provenance; the existing kinds have
+   check's subject and input reads with observed provenance; the existing kinds have
    causes `capability{step}` (`uncalibrated_threshold`, `fallback`) or
    `budget{semantic_requests}` (`truncation`). The future-window drop of a
    model-derived window is therefore addressed to `host`.
@@ -389,10 +389,11 @@ are **terminal**; the others are **field-level**.
    `abstained{rule}`: `policy{site}`, with site `check:<id>` when a
    check's `abstain` consequence produced it and `rule:<rule>` otherwise. `backend_unavailable` and
    `invalid_backend_output`: `backend{step, origin}` of the failed request
-   (the first in step and instance order when several). `budget_exhausted`:
+   that produced the reason (the first in step and instance order when
+   several did). `budget_exhausted`:
    `budget{resource}`. `deadline_exceeded`: `deadline`. `unsupported`:
-   `capability{name}`. A `refused` refusal's causes are its check's input
-   reads, excluding `now` and literals. `missing_evidence_from{step}`
+   `capability{name}`. A `refused` refusal's causes are its check's subject
+   and input reads, excluding `now` and literals. `missing_evidence_from{step}`
    names the step's listed fields.
 
 ### 3.6 Remediations and transience
@@ -489,7 +490,8 @@ are **terminal**; the others are **field-level**.
    check of 3.8.2 sound.
 4. Earliest phase wins, then declaration order, as spec 002 3.9.4. A
    definition reaching phase (h2) without `actionability` passes it
-   unchanged.
+   unchanged, except that no class is then caller-controlled, so every
+   `needs_input` is refused with `field-not-caller-supplied`.
 
 ### 3.9 Runtime origin (adds to spec 003)
 
@@ -892,6 +894,15 @@ cause, its party, the `report_backend` step and `transient` are those of the
 failed request that produced the outcome's reason, the first in step and
 instance order when several did (3.5.6). Test:
 `crates/rustev-core/tests/actionability_origin.rs`.
+
+**2026-12-26, amended in place (A-107).** 3.5.4 and 3.5.6: the subject of a
+check is always among its causes, whether or not its test reads it. 3.8.4: a
+definition without `actionability` has no caller-controlled class, so
+`needs_input` is refused with `caller_cannot_act` there too. 3.5.6 also says which
+failed request a cause names: the one that produced the reason. The text and the
+code land together, so this spec stays `complete`. Tests:
+`crates/rustev-core/tests/actionability_compile.rs` and
+`crates/rustev-core/tests/actionability_eval.rs`.
 
 ## Decisions at approval
 

@@ -211,7 +211,7 @@
       }
     ],
     "sectionDigests": {
-      "036-mid-plan-context-acquisition-and-tiered-widening-amends-002-003-and-004": "8e62157a4a1218a21d5aff62f5f90154237510eaee72c308e2fd7a533eec64e2",
+      "036-mid-plan-context-acquisition-and-tiered-widening-amends-002-003-and-004": "f575d3e66e89e73018e8e467c879925c24a2e625eea614a8ea2934a8456f3712",
       "1-purpose": "5f4083dcf506f001c722d1559490954eefda6c0f4d165ded1ce82b74e9f7080e",
       "2-1-binding-principles-of-76": "74cdc41bd77da3dc5d7d5cad0318c24c60c7c65da25249d0b7ccebcef90e638b",
       "2-territory": "7bb46b0fedbdcd774748e9a7a569aaac1aa1b3ee828d689539892160fef3690d",
@@ -226,17 +226,17 @@
       "3-2-source-descriptors-rustev-source-1": "3ad255eaca357bc116a2aa49fbb0b8db2186acc73932f89451095d2a67fcc65d",
       "3-3-acquisition-requests-and-pages": "4ca2636a2353b57fbf376af7bf7941a141aae2228c434875393c53fba830b993",
       "3-4-the-acquire-step": "4e1084664f4232906d6b355e9ac7f1511784a468d64fc9b5d807a01ee072118c",
-      "3-5-the-widen-construct": "f46ae9626bac635cf1b0e112316509ab98db6a413f237270fd489c29d8e72c45",
+      "3-5-the-widen-construct": "c7230fb8c3f98135c98ffbc0c2a3fd6b61160087fa5f2d8c5fa14c0fe46999a4",
       "3-6-paging": "018e689304339fda667af8198ce023b4f862a3803bcbf70417ad4760fffb14b1",
       "3-7-constructed-keys-compose-key-1": "45d3423915d08649892b4e4b0578ae27cc66c938097ae4fa9bfa37732bbe7efb",
       "3-8-skipped-values-and-policy-handling": "050c8c94a97e60d3e4c3480856b9260ed941c9551b539d11c78e4c2e5406a574",
       "3-9-compilation-refusals-and-budget": "87c0af99c3180aa3d6d040dbad3e1e46f941160761c3df29eb5e571f1ec9558e",
-      "3-behavior": "0cce6f92c387246c4b573b592b4e5ace217c1fad937fa0c77430acd84dbc065f",
+      "3-behavior": "97c61284287b7aead6929a43bb3f869013782415afcc6db0b07e13efb317d77e",
       "4-out-of-scope": "d7010438bb1bbd050b6c58a99df5b1a44c273fdf71326c7e16a774b9c183f25f",
       "5-observable-negative-cases": "99e86f2e426d34ebd081d98971f7e51bacec7751293d14a830e70ab7552d80ae",
       "acceptance": "2fbadd315a98c37d5f5c4f97cb19f9a5c7f0bde28969c9363b35dab92303071b",
       "decisions-at-approval": "a716b6a3d1f4cdeb2c11cb79f44340a6fd4def4157c9e4230d5b6eb3842bdd0f",
-      "implementation-record": "26c26325ef937b548abeae93267771a669c87f778962d3c5bedf394b33d2265b",
+      "implementation-record": "2676d604c650464dac68741af9b56e4bff4f943863501dd39c01f46a4217dc6a",
       "verification": "17a6f08f5f019138004722894c163cc42c2ef2b95f60ed5633d656f213635928"
     },
     "sectionHeadings": [
@@ -273,6 +273,6 @@
     "summary": "An amendment of approved specs 002, 003 and 004 (R-16), for #76 child B1 under owner decision R-40 (OD-3 of #76). A plan may declare bounded acquisition steps that ask a host-implemented acquisition source for more context between steps, with requests built only from exact values and literals, and a tiered widening construct that tries a finite, declared list of increasingly broad requests (optionally across sources) until a stop condition holds, never relaxing protected constraints. Paging is bounded by pages, items and a stop condition. Adds acquisition operations to spec 032's source descriptor (`rustev.source/1`), acquisition request and page documents, the `compose_key@1` operator, a typed `skipped` outcome, compile-time call, item, byte, deadline and cost budgets, and the in-process `AcquisitionSource` seam a later remote protocol (#76 A2) carries. Every page is recorded and captured by request identity; offline replay never dispatches and an uncaptured request is `missing_evidence`. Adds to the #76 track versions introduced by spec 032 (source 1, definition 2, plan 3, evidence 2, run 3, exact 2), introduces the track version `rustev.replay/2`, and admits every plan 3 decision to capture and replay, lifting spec 032's interim `capture_unsupported` refusal. Plans that use no #76 construct keep byte-identical documents and `PlanId`s. Approved (A-33); implementation is complete.\n",
     "title": "Mid-plan context acquisition and tiered widening (amends 002, 003 and 004)"
   },
-  "shardHash": "4b639327511ba3c2b51ce56b13beedfd4e6f494932407bfdfb6e5b5f22bf9ae1",
+  "shardHash": "e41f6e4ff4e285feda1028ddbe8ec067aa037d284c96d49241fdf2f928baafaf",
   "specVersion": "1.11.0"
 }

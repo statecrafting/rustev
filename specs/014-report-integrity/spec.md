@@ -102,9 +102,10 @@ No contract, core or runtime change.
 3. `rustev.evaluator-config/1` remains readable and evaluable, with its
    bytes and identity unchanged. Its adapter rules are unbound: a
    version 1 configuration is treated as `opaque` for every purpose of 3.3.
-4. New evaluations written by the CLI use version 2. The library evaluates
-   either version as supplied; it never upgrades a version 1 document or
-   relabels its identity.
+4. The CLI and the library evaluate either version as supplied, and the CLI
+   writes the configuration in the version it was given. Neither upgrades a
+   version 1 document or relabels its identity; a gate over one stays
+   unknown (3.3).
 
 ### 3.3 Gates
 
@@ -219,6 +220,9 @@ another adapter name or version is refused under either configuration version
 carries rules (3.2.3, 3.3), that the unbound side is named when it is the
 baseline (3.3), and that `gate` compares the two adapter documents itself
 (3.4).
+
+**2026-12-26, amended in place (A-107).** 3.2.4 says that the CLI writes the
+configuration version it is given. The text changes; no behavior does.
 
 ## Verification
 

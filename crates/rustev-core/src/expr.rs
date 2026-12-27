@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rustev_contract::decimal::{ArithError, Decimal, Rounding};
 use rustev_contract::definition::{CmpOp, Expr, Literal, Predicate};
+use rustev_contract::judgment::Unresolved;
 use rustev_contract::time::{DurationMs, Timestamp};
 
 use crate::value::{Ty, Value};
@@ -594,6 +595,19 @@ pub enum Fault {
     /// A read of an absent value or a `null` field, naming its path
     /// (spec 032, 3.4.4); only plan 3 values can be absent.
     Absent(String),
+}
+
+impl Fault {
+    /// The unresolved reason of a fault, the same for an operator, a guard
+    /// and a policy predicate (spec 002, 3.8). `fields` are the inputs an
+    /// `invalid_input` names.
+    pub(crate) fn unresolved(self, fields: impl IntoIterator<Item = String>) -> Unresolved {
+        match self {
+            Fault::Invalid(d) => Unresolved::invalid(fields, d),
+            Fault::Missing(m) | Fault::Absent(m) => Unresolved::missing([m]),
+            Fault::Conflict(c) => Unresolved::conflict([c]),
+        }
+    }
 }
 
 impl From<ArithError> for Fault {

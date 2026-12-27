@@ -10,7 +10,7 @@ use rustev_contract::definition::{
 };
 use rustev_contract::judgment::{OutValue, Outcome, Unresolved};
 
-use crate::expr::{Scope, eval_predicate, predicate_refs};
+use crate::expr::{Fault, Scope, eval_predicate, predicate_refs};
 use crate::sem::SemValue;
 use crate::value::Value;
 
@@ -128,8 +128,10 @@ impl<V: View> Run<'_, V> {
                         self.view.get(r)?;
                     }
                 }
-                eval_predicate(p, &self.view.scope())
-                    .map_err(|f| Unresolved::invalid([], format!("{f:?}")))?
+                eval_predicate(p, &self.view.scope()).map_err(|f| match f {
+                    Fault::Invalid(_) => Unresolved::invalid([], format!("{f:?}")),
+                    f => f.unresolved([]),
+                })?
             }
             Cond::Empty(r) | Cond::Nonempty(r) => {
                 if self.unmet.contains(&self.view.base(r)) {

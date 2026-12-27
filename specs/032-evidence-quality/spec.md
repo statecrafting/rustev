@@ -487,8 +487,12 @@ the CLI, evaluation and replay are unchanged (section 4).
    `uncorroborated_hint` when the ceiling is `hint` and no corroboration
    step lies between the read and the input, otherwise category 13
    `grade_requirement`. Both name the step or policy item, the read, the
-   ceiling and the required grade. A `corroborate` step whose `upgrade_to`
-   exceeds the ceiling of any value a check reads is refused, category 13.
+   ceiling and the required grade. A read of a list alone, for its
+   existence or size and not its items, has the ceiling of the list's own
+   declaration when the list is the whole input or step, and otherwise the
+   combined ceiling of its content (3.2.2), as the value has at evaluation. A
+   `corroborate` step whose `upgrade_to` exceeds the ceiling of any value a
+   check reads is refused, category 13.
 4. **Reasons.** `insufficient_grade{fields}` joins the closed `Unresolved`
    set (spec 002, 3.5.6). Phase (h) treats it like every reason: a policy
    reading a value that can be unresolved with it must handle it
@@ -739,6 +743,13 @@ not in the form of 3.3.1 is refused with category 1, as other malformed
 descriptors are. Tests: `crates/rustev-core/tests/evidence_quality_eval.rs`,
 `evidence_quality_compile.rs` and `acquisition_compile.rs`.
 
+**2026-12-26, amended in place (A-107).** 3.9.3: a list inside a record that is
+read alone has the combined ceiling of its content, so a gate over it whose
+items may only be a `hint` is refused with `uncorroborated_hint`. It compiled
+before, and was met or unresolved depending on whether the list had items. The
+text and the code land together, so this spec stays `complete`. Test:
+`crates/rustev-core/tests/evidence_quality_compile.rs`.
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child
@@ -859,7 +870,8 @@ none) and loads with `Compiled::load_with_sources`. In
   requirement on a statically ungraded value compiles and is
   `insufficient_grade` at evaluation (section 5). A list read only for its
   items' existence (`count_where`'s list, a filter's list) uses the list
-  node's own declaration, not its items' fields.
+  node's own declaration, not its items' fields (for a list inside a
+  record, superseded on 2026-12-26: 3.9.3).
 - Phase (g) checks evidence 2's per-item and per-field records against
   `RECORD_V1` (category 7, `evidence-bound`); phase (h) adds
   `missing_evidence` for reads of values that can be absent,

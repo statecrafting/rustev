@@ -68,6 +68,9 @@ pub fn execute(argv: &[String], cx: &Context) -> Exit {
         Ok(Invocation::Command(p)) => p,
         Err(u) => return usage_exit(u),
     };
+    if let Err(u) = outputs::distinct(&parsed) {
+        return usage_exit(u);
+    }
     if parsed.spec.path == ["eval", "live"] {
         return match live::run(&parsed, cx) {
             Ok(exit) => exit,

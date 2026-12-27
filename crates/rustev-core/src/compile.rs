@@ -1516,7 +1516,8 @@ fn compile_generation(
     screening::dependencies(authored, &screens, &decoded, &mut deps);
     let order = topo_order(&ids, &deps)?;
 
-    // (e) Types, in topological order.
+    // (e) Types: steps are typed in topological order and reported in
+    // declaration order.
     let input_tys: BTreeMap<String, Ty> = inputs
         .iter()
         .map(|(k, (t, _))| (k.clone(), t.clone()))
@@ -1538,7 +1539,7 @@ fn compile_generation(
     let by_id: BTreeMap<&str, &rustev_contract::definition::StepDecl> =
         def.steps.iter().map(|s| (s.id.as_str(), s)).collect();
     let mut acquisition_derivations = BTreeMap::new();
-    for id in &order {
+    let mut type_step = |id: &String| -> Result<(), Refusal> {
         let s = by_id[id.as_str()];
         let subject = format!("step:{id}");
         let env = TyEnv {
@@ -1771,6 +1772,26 @@ fn compile_generation(
             &deps,
             &infos,
         );
+        Ok(())
+    };
+    // The refusal is that of the first ill-typed step in declaration order
+    // (spec 002, 3.9.4). A step that reads an untyped one is not typed.
+    let mut refused: BTreeMap<&str, Refusal> = BTreeMap::new();
+    let mut untyped: BTreeSet<&str> = BTreeSet::new();
+    for id in &order {
+        let blocked = !untyped.is_empty()
+            && deps[id]
+                .iter()
+                .filter_map(|r| step_ref(r))
+                .any(|d| untyped.contains(d));
+        if !blocked {
+            let Err(r) = type_step(id) else { continue };
+            refused.insert(id, r);
+        }
+        untyped.insert(id);
+    }
+    if let Some(r) = def.steps.iter().find_map(|s| refused.remove(s.id.as_str())) {
+        return Err(r);
     }
 
     crate::extraction_compile::types(def, &input_tys, &step_tys)?;

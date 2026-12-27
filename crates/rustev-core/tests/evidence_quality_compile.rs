@@ -686,3 +686,52 @@ fn a_bound_source_has_a_version_and_notes_in_form() {
         assert_eq!(compile(&unbound, &srcs).unwrap(), plan, "{version:?}");
     }
 }
+
+/// Spec 032, 3.9.3: a list inside a record has the combined ceiling of its
+/// content, as at evaluation. Without the hint, or with the list as the
+/// whole input, the gate compiles.
+#[test]
+fn a_gate_on_a_nested_list_has_the_ceiling_of_its_items() {
+    let stops = json!({"list": {"max_items": 4, "item": {"record": {"fields": [
+        {"name": "kind", "type": {"text": {"max_bytes": 8}}}]}}}});
+    let trip = json!({"record": {"fields": [{"name": "stops", "type": stops}]}});
+    let compiled = |ty: &Value, hint: Option<&str>, when: Value| {
+        let mut v = base();
+        v["inputs"].as_array_mut().unwrap().push(json!({
+            "name": "trip", "type": ty, "provenance": ["third-party"],
+            "freshness": "not_required",
+            "evidence": {"graded": {"sources": ["atlas"], "caps": []}}}));
+        v["policy"]["rules"].as_array_mut().unwrap().insert(
+            0,
+            json!({"id": "gate", "when": when, "then": {"escalate": {"reason": "none"}}}),
+        );
+        v["policy"]["on_unresolved"] =
+            json!([{"target": "input:trip", "reasons": "any", "action": "propagate"}]);
+        let mut grades =
+            vec![json!({"path": "", "max_grade": "authoritative", "reliability": "reliable"})];
+        grades.extend(
+            hint.map(|path| json!({"path": path, "max_grade": "hint", "reliability": "reliable"})),
+        );
+        let mut srcs = sources();
+        srcs.push(
+            serde_json::from_value(json!({
+                "schema": "rustev.source/1", "name": "atlas", "version": "1.0.0",
+                "facts": [{"name": "trip", "provenance": "third-party", "grades": grades}]}))
+            .unwrap(),
+        );
+        compile_with_sources(&def(&v), &[], &[], &srcs, None)
+    };
+    for op in ["empty", "nonempty"] {
+        let nested = json!({ (op): "input:trip/stops" });
+        let r = compiled(&trip, Some("stops/*/kind"), nested.clone()).expect_err(op);
+        assert_eq!(
+            (r.category, r.subject.as_str()),
+            (Category::UncorroboratedHint, "policy:rule:gate"),
+            "{op}: {}",
+            r.detail
+        );
+        compiled(&trip, None, nested).unwrap();
+        let whole = json!({ (op): "input:trip" });
+        compiled(&stops, Some("*/kind"), whole).unwrap();
+    }
+}

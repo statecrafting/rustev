@@ -521,3 +521,27 @@ fn each_structural_rule_refuses_its_own_defect() {
     act(&mut v, "questions", ask("é".repeat(512)));
     assert!(result(&v).is_ok());
 }
+
+#[test]
+fn needs_input_without_the_member_has_no_caller_controlled_class() {
+    // 3.8.4: at a rule and at a handler.
+    let ask = serde_json::json!({ "needs_input": { "fields": ["trip.window"], "questions": [] } });
+    let mut v = base();
+    v.as_object_mut().unwrap().remove("actionability");
+    let mut handler = v.clone();
+    v["policy"]["rules"] = serde_json::json!([{ "id": "ask", "when": "always", "then": ask }]);
+    handler["policy"]["on_unresolved"] = serde_json::json!(
+        [{ "target": "input:trip.window", "reasons": "any", "action": ask }]);
+    for (v, subject) in [(v, "policy:rule:ask"), (handler, "policy:on_unresolved[0]")] {
+        let r = compile(&def(&v), &[], &[]).unwrap_err();
+        assert_eq!(
+            (r.category, r.subject.as_str()),
+            (Category::CallerCannotAct, subject)
+        );
+        assert!(
+            r.detail.contains("field-not-caller-supplied"),
+            "{}",
+            r.detail
+        );
+    }
+}

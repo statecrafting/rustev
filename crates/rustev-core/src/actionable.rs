@@ -852,6 +852,17 @@ pub(crate) fn phase_h2(
     reasons: &BTreeMap<String, BTreeSet<ReasonKind>>,
 ) -> Result<Option<PlanActionability>, Refusal> {
     let Some(a) = &def.actionability else {
+        // Without the member no class is caller-controlled (3.8.4).
+        for (n, h) in def.policy.on_unresolved.iter().enumerate() {
+            if let HandlerAction::NeedsInput { fields, .. } = &h.action {
+                needs_caller_fields(&handler_subject(n), fields, inputs, &[])?;
+            }
+        }
+        for r in &def.policy.rules {
+            if let OutcomeDecl::NeedsInput { fields, .. } = &r.then {
+                needs_caller_fields(&format!("policy:rule:{}", r.id), fields, inputs, &[])?;
+            }
+        }
         return Ok(None);
     };
     let cc = &a.caller_controlled;
