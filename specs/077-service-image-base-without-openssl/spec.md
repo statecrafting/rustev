@@ -267,6 +267,10 @@ assets, requalifying it with the corrected harness, `check.sh`
 (the static-binary test included) passing on the published image for
 both platforms. This closes the spec.
 
+**2026-12-27, test only (no claim of this spec changes).** Rules no test
+held are now tested. The service's allocator is mimalloc in the musl build
+and in no other (3.1.4), read from its source and manifest.
+
 ## Owner decisions (2026-12-10)
 
 1. **Variant: (S), static musl on `static-debian13`.** Sections 3 to 5
