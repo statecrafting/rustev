@@ -1586,3 +1586,127 @@ fn enum_input_vocabularies_use_their_declared_options() {
         assert_eq!(f.origin, ExtractionOrigin::Extracted, "{reference}");
     }
 }
+
+/// Whether the value of `reference` is within `classes`.
+fn within(reference: &str, classes: Value, rules_filled: bool) -> bool {
+    let mut d = definition();
+    screening(&mut d, "fail_closed");
+    d.inputs[0].provenance = vec![P::UserSupplied];
+    let mut account = d.inputs[0].clone();
+    account.name = "account".into();
+    account.provenance = vec![P::SystemOfRecord];
+    account.ty = serde_json::from_value(json!("integer")).unwrap();
+    d.inputs.push(account);
+    if rules_filled {
+        extract(&mut d).fallback = serde_json::from_value(
+            json!({"rules_program":"filters-fallback@1","fill":"absent_fields"}),
+        )
+        .unwrap();
+    }
+    let a = accept(&mut d);
+    a.field = "step:request_filters/party_size".into();
+    a.validate = Validation::None;
+    let mut raw = serde_json::to_value(d).unwrap();
+    raw["steps"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"mixed","body":{"exact":{
+        "op":"arith","version":1,"args":{"expr":{"add":{
+            "left":{"ref":"step:window_ok"},"right":{"ref":"input:account"}}}}}}}));
+    raw["policy"]["on_unresolved"] = json!([{"target":reference,"reasons":"any",
+        "action":{"escalate":{"reason":"unresolved"}}}]);
+    raw["policy"]["rules"] = json!([
+        {"id":"within","when":{"provenance_within":{"ref":reference,"classes":classes}},
+         "then":{"escalate":{"reason":"within"}}},
+        {"id":"otherwise","when":"always","then":{"escalate":{"reason":"otherwise"}}}]);
+    let c = compile(&serde_json::from_value(raw).unwrap());
+    let mut s = snapshot();
+    s.entries[0].provenance = P::UserSupplied;
+    s.entries.push(common::entry(
+        "account",
+        json!(1),
+        P::SystemOfRecord,
+        common::NOW,
+    ));
+    let mut ev = Evaluation::start(&c, &s, common::ts(common::NOW)).unwrap();
+    let fields = if rules_filled {
+        json!({})
+    } else {
+        json!({"party_size":4})
+    };
+    ev.supply("screen:message:0", &[], verdict(false)).unwrap();
+    ev.supply("request_filters", &[], output(fields)).unwrap();
+    match ev.finish("provenance").unwrap().0.outcome {
+        Outcome::Escalate { reason } => reason == "within",
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Spec 032, 3.2.2: a model's value has the classes of all the model read
+/// and `model-derived`, through acceptance and every step reading it.
+#[test]
+fn a_model_value_keeps_the_classes_it_was_read_from() {
+    for (reference, mixed) in [
+        ("step:request_filters", false),
+        ("step:window_ok", false),
+        ("step:mixed", true),
+    ] {
+        let mut all = vec!["user-supplied", "model-derived"];
+        if mixed {
+            all.push("system-of-record");
+        }
+        all.sort_by_key(|c| serde_json::from_value::<P>(json!(c)).unwrap());
+        assert!(within(reference, json!(all), false), "{reference}");
+        for left_out in &all {
+            let rest: Vec<_> = all.iter().filter(|c| *c != left_out).collect();
+            assert!(
+                !within(reference, json!(rest), false),
+                "{reference} without {left_out}"
+            );
+        }
+        assert!(!within(reference, json!(["third-party"]), false));
+    }
+    // A rules-filled value is no model's: only its rules' inputs contribute.
+    assert!(within("step:window_ok", json!(["user-supplied"]), true));
+    assert!(!within("step:window_ok", json!(["system-of-record"]), true));
+}
+
+/// Spec 038, 3.8.4: an unresolved accept step's cause is its source,
+/// `model-derived`, so its propagated outcome is addressed to the host.
+#[test]
+fn an_unresolved_acceptance_is_addressed_to_the_host() {
+    use rustev_contract::actionability::{Cause, CauseProvenance, Party};
+    for (field, invalid) in [("window", false), ("party_size", true)] {
+        let mut d = definition();
+        let a = accept(&mut d);
+        a.field = format!("step:request_filters/{field}");
+        a.on_fail = OnFail::Unresolved;
+        a.validate = if invalid {
+            serde_json::from_value(json!({"predicate":{"cmp":{
+                "left":{"ref":"step:request_filters/party_size"},"op":"gt",
+                "right":{"lit":{"integer":9}}}}}))
+            .unwrap()
+        } else {
+            Validation::None
+        };
+        d.policy.on_unresolved = serde_json::from_value(
+            json!([{"target":"step:window_ok","reasons":"any","action":"propagate"}]),
+        )
+        .unwrap();
+        let (j, _) = run(&d, output(json!({"party_size":4})));
+        let Outcome::UnresolvedAction { reason, action } = j.outcome else {
+            panic!("{:?}", j.outcome)
+        };
+        assert_eq!(matches!(reason, Unresolved::InvalidInput { .. }), invalid);
+        assert_eq!(
+            action.caused_by,
+            [Cause::Input {
+                field: format!("request_filters/{field}"),
+                provenance: CauseProvenance::Observed {
+                    class: P::ModelDerived
+                },
+            }]
+        );
+        assert_eq!(action.addressed_to, Party::Host);
+    }
+}

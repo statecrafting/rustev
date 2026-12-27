@@ -5,9 +5,12 @@
 use std::collections::BTreeMap;
 
 use rustev_contract::canonical::canonical_value_bytes;
-use rustev_contract::definition::{AgeLimit, Disagreement, InputDecl, ProvenanceClass};
+use rustev_contract::definition::{
+    AgeLimit, CorroborationMode, Disagreement, InputDecl, ProvenanceClass,
+};
 use rustev_contract::evidence::{
-    Disposition, EntryEvidence, MergeEvidence, MergedField, Resolution, ResolutionRule, UsedEntry,
+    CheckEvidence, CheckResult, CorroborationOutcome, Disposition, EntryEvidence, MergeEvidence,
+    MergedField, Resolution, ResolutionRule, UsedEntry,
 };
 use rustev_contract::grade::{
     AbsentReason, AsOf, Basis, Grade, MergeSide, Presence, ValueGrade, ValueMeta, value_digest,
@@ -350,7 +353,20 @@ pub(crate) fn validate_input(
         finish(&mut q, records);
         return (Err(Unresolved::invalid(field(), detail)), q);
     }
-    let Some(&(used_index, used)) = chosen.iter().max_by_key(|(_, e)| e.as_of_ms) else {
+    // Among entries of one time the one with the lowest grade is used, then
+    // the first source name, so snapshot order never decides (3.8.3). The
+    // claim and the entry's own content only separate what is still equal.
+    let order = |(i, a): &(usize, &Entry), (j, b): &(usize, &Entry)| {
+        let grade = |n: usize| records[n].effective.graded();
+        let claim = |e: &Entry| (e.grade.is_none(), e.grade);
+        let content = |e: &Entry| serde_json::to_string(e).unwrap_or_default();
+        (b.as_of_ms.cmp(&a.as_of_ms))
+            .then_with(|| grade(*i).cmp(&grade(*j)))
+            .then_with(|| a.source.cmp(&b.source))
+            .then_with(|| claim(a).cmp(&claim(b)))
+            .then_with(|| content(a).cmp(&content(b)))
+    };
+    let Some(&(used_index, used)) = chosen.iter().min_by(|a, b| order(a, b)) else {
         finish(&mut q, records);
         return (Err(Unresolved::missing(field())), q);
     };
@@ -432,6 +448,27 @@ pub(crate) fn validate_input(
     }
     q.presence = Some(Presence::Present);
     (Ok((value, used.clone())), q)
+}
+
+/// The outcome of a corroboration's checks (spec 032, 3.7.4): any check that
+/// contradicts decides, whatever it read.
+pub(crate) fn corroboration_outcome(
+    mode: CorroborationMode,
+    checks: &[CheckEvidence],
+) -> CorroborationOutcome {
+    let count = |r: CheckResult| checks.iter().filter(|c| c.result == r).count();
+    let supports = count(CheckResult::Supports);
+    let corroborated = match mode {
+        CorroborationMode::All => supports == checks.len(),
+        CorroborationMode::Any => supports > 0,
+    };
+    if count(CheckResult::Contradicts) > 0 {
+        CorroborationOutcome::Contradicted
+    } else if corroborated {
+        CorroborationOutcome::Corroborated
+    } else {
+        CorroborationOutcome::Uncorroborated
+    }
 }
 
 /// The metadata a read sees.
@@ -527,12 +564,15 @@ fn merge_one(
     m: &MergeFields,
     step: &str,
     item: &str,
-    base: Side<'_>,
-    overlay: Side<'_>,
+    (base, base_meta): (Option<&Value>, Option<&ValueMeta>),
+    (overlay, overlay_meta): (Option<&Value>, Option<&ValueMeta>),
     evidence: &mut Vec<MergeEvidence>,
 ) -> (Value, ValueMeta) {
     let mut fields = BTreeMap::new();
     let mut metas = BTreeMap::new();
+    let (base, overlay) = (side_of(base, base_meta), side_of(overlay, overlay_meta));
+    // What was read to find a field absent: its grade counts for the record.
+    let mut read = ValueMeta::ungraded(Basis::Computed);
     for r in &m.rules {
         let taken = |side: MergeSide, (v, meta): (&Value, ValueMeta)| {
             let meta = ValueMeta {
@@ -573,13 +613,34 @@ fn merge_one(
                     grade: meta.grade,
                 },
             ),
-            Err(reason) => (
-                Value::Absent(Absence {
-                    reason,
-                    predicate: None,
-                }),
-                MergedField::Absent { reason },
-            ),
+            Err(reason) => {
+                let at =
+                    |m: Option<&ValueMeta>| m.map(|m| meta_at(m, std::slice::from_ref(&r.field)));
+                let from_overlay = match &r.rule {
+                    MergeRule::BaseOnly => None,
+                    _ => at(overlay_meta),
+                };
+                // A base below the rule's grade is never taken, whatever it
+                // holds, so it decides nothing.
+                let from_base = match &r.rule {
+                    MergeRule::OverlayOnly => None,
+                    MergeRule::BaseOnly => at(base_meta),
+                    MergeRule::OverlayElseBaseIfGradeAtLeast { grade } => {
+                        at(base_meta).filter(|m| m.grade.graded().is_some_and(|g| g >= *grade))
+                    }
+                };
+                for m in from_overlay.iter().chain(&from_base) {
+                    read.grade = read.grade.combine(m.grade);
+                    read.as_of_ms = read.as_of_ms.oldest(m.as_of_ms);
+                }
+                (
+                    Value::Absent(Absence {
+                        reason,
+                        predicate: None,
+                    }),
+                    MergedField::Absent { reason },
+                )
+            }
         };
         evidence.push(MergeEvidence {
             item: item.to_string(),
@@ -591,7 +652,7 @@ fn merge_one(
         metas.insert(r.field.clone(), meta);
     }
     let mut meta = ValueMeta::combination(
-        metas.values(),
+        metas.values().chain([&read]),
         Basis::Merged {
             step: step.to_string(),
             side: MergeSide::Overlay,
@@ -616,10 +677,13 @@ fn merge_one(
 }
 
 /// Evaluate `merge_fields@1` over two records, or per item over a list and
-/// a join over it, matched by position in left order.
+/// a join over it, matched by position in left order. `lists` is the
+/// metadata of the two lists themselves: which items a merged list has, and
+/// which of them matched, is read from those.
 pub(crate) fn merge(
     m: &MergeFields,
     step: &str,
+    lists: [&ValueMeta; 2],
     base: (&Value, &ValueMeta),
     overlay: (&Value, &ValueMeta),
 ) -> Result<(Value, ValueMeta, Vec<MergeEvidence>), String> {
@@ -648,14 +712,14 @@ pub(crate) fn merge(
                     m,
                     step,
                     &entry.id,
-                    side_of(Some(item), base_meta),
-                    side_of(overlay_value, overlay_meta),
+                    (Some(item), base_meta),
+                    (overlay_value, overlay_meta),
                     &mut evidence,
                 );
                 out.push(v);
                 metas.push(meta);
             }
-            let mut meta = ValueMeta::combination(metas.iter(), Basis::Computed);
+            let mut meta = ValueMeta::combination(metas.iter().chain(lists), Basis::Computed);
             meta.items = Some(metas);
             Ok((Value::List(out), meta, evidence))
         }
@@ -664,8 +728,8 @@ pub(crate) fn merge(
                 m,
                 step,
                 "",
-                side_of(Some(b), Some(base.1)),
-                side_of(Some(o), Some(overlay.1)),
+                (Some(b), Some(base.1)),
+                (Some(o), Some(overlay.1)),
                 &mut evidence,
             );
             Ok((v, meta, evidence))
@@ -809,6 +873,7 @@ pub(crate) fn lower_to_hint(m: &ValueMeta) -> ValueMeta {
 mod tests {
     use super::*;
     use rustev_contract::definition::GradeRequirement;
+    use rustev_contract::evidence::CheckReason;
     use serde_json::json;
 
     fn ts(ms: i64) -> Timestamp {
@@ -1031,6 +1096,10 @@ mod tests {
         assert!(join((&right, &none), "id", "id", (&left, &none), here).is_err());
     }
 
+    fn none_meta() -> ValueMeta {
+        ValueMeta::ungraded(Basis::Computed)
+    }
+
     fn merge_args(rules: Json, present_when: Option<Json>) -> MergeFields {
         let mut a = json!({"base": "input:b", "overlay": "input:o", "rules": rules});
         if let Some(p) = present_when {
@@ -1068,8 +1137,14 @@ mod tests {
         ]);
         let overlay = Value::Record(BTreeMap::from([("price".to_string(), Value::Integer(90))]));
         let overlay_meta = record_meta(&[("price", meta(Grade::Authoritative, None))]);
-        let (v, meta, evidence) =
-            merge(&m, "merged", (&base, &base_meta), (&overlay, &overlay_meta)).unwrap();
+        let (v, meta, evidence) = merge(
+            &m,
+            "merged",
+            [&none_meta(), &none_meta()],
+            (&base, &base_meta),
+            (&overlay, &overlay_meta),
+        )
+        .unwrap();
         let Value::Record(f) = v else { panic!("{v:?}") };
         assert_eq!(f["price"], Value::Integer(90));
         assert_eq!(f["name"], Value::Text("inn".into()));
@@ -1104,7 +1179,14 @@ mod tests {
         );
         let empty = Value::Record(BTreeMap::new());
         let none = record_meta(&[]);
-        let (v, _, _) = merge(&m, "merged", (&empty, &none), (&empty, &none)).unwrap();
+        let (v, _, _) = merge(
+            &m,
+            "merged",
+            [&none_meta(), &none_meta()],
+            (&empty, &none),
+            (&empty, &none),
+        )
+        .unwrap();
         assert!(matches!(
             v,
             Value::Absent(Absence {
@@ -1153,5 +1235,33 @@ mod tests {
                 .values()
                 .all(|c| c.grade == ValueGrade::Hint)
         );
+    }
+
+    #[test]
+    fn a_contradicting_check_decides_whatever_it_read() {
+        use CheckResult::{Contradicts, NoEvidence, Supports};
+        use CorroborationMode::{All, Any};
+        use CorroborationOutcome::{Contradicted, Corroborated, Uncorroborated};
+        let check = |result| CheckEvidence {
+            result,
+            reason: CheckReason::True,
+            reads: vec![],
+        };
+        for (mode, results, want) in [
+            (All, vec![Supports, Contradicts], Contradicted),
+            (Any, vec![Supports, Contradicts], Contradicted),
+            (Any, vec![NoEvidence, Contradicts], Contradicted),
+            (All, vec![Supports, Supports], Corroborated),
+            (All, vec![Supports, NoEvidence], Uncorroborated),
+            (Any, vec![Supports, NoEvidence], Corroborated),
+            (Any, vec![NoEvidence], Uncorroborated),
+        ] {
+            let checks: Vec<_> = results.iter().map(|r| check(*r)).collect();
+            assert_eq!(
+                corroboration_outcome(mode, &checks),
+                want,
+                "{mode:?} {results:?}"
+            );
+        }
     }
 }

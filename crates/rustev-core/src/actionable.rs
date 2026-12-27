@@ -843,13 +843,115 @@ fn static_reason_causes(
     }
 }
 
+/// The causes a reason can bring to `target` beyond those the static table
+/// lists: a check whose test cannot be evaluated gives its subject the reason
+/// of another read (3.4.3), and a value read from an extraction names that
+/// extraction, a `model-derived` source (spec 038, 3.8.4). Caller addressing
+/// alone reads them (3.8.2), so plans keep their identity.
+fn reached_causes(
+    def: &Definition,
+    covered: &[ReasonKind],
+    target: &str,
+    inputs: &BTreeMap<String, (Ty, InputDecl)>,
+    deps: &BTreeMap<String, Vec<String>>,
+    reasons: &BTreeMap<String, BTreeSet<ReasonKind>>,
+) -> Vec<Cause> {
+    use ReasonKind as K;
+    let named: Vec<K> = covered
+        .iter()
+        .filter(|r| {
+            matches!(
+                r,
+                K::MissingEvidence
+                    | K::StaleEvidence
+                    | K::InvalidInput
+                    | K::Conflict
+                    | K::InsufficientGrade
+            )
+        })
+        .copied()
+        .collect();
+    let mut out = Vec::new();
+    if named.is_empty() {
+        return out;
+    }
+    let mut fields = match target.strip_prefix("input:") {
+        Some(n) => vec![n.to_string()],
+        None => {
+            let step = target.strip_prefix("step:").unwrap_or(target);
+            for s in &def.steps {
+                if matches!(s.body, rustev_contract::definition::StepBody::Extract(_))
+                    && reads_step(step, &s.id, deps)
+                {
+                    out.push(Cause::Input {
+                        field: s.id.clone(),
+                        provenance: CauseProvenance::Observed {
+                            class: ProvenanceClass::ModelDerived,
+                        },
+                    });
+                }
+            }
+            lineage(step, deps)
+        }
+    };
+    let mut seen: BTreeSet<String> = fields.iter().cloned().collect();
+    while let Some(subject) = fields.pop() {
+        for c in def.actionability.iter().flat_map(|a| &a.checks) {
+            if c.subject != subject {
+                continue;
+            }
+            let mut refs = Vec::new();
+            predicate_refs(&c.test, &mut refs);
+            for r in refs.iter().filter(|r| r.starts_with("input:")) {
+                let base = crate::expr::base_ref(r);
+                // A test that faults is `invalid_input` over all it reads.
+                let reaches = named.iter().any(|k| {
+                    *k == K::InvalidInput || reasons.get(&base).is_some_and(|p| p.contains(k))
+                });
+                let name = base.trim_start_matches("input:").to_string();
+                if !reaches || !seen.insert(name.clone()) {
+                    continue;
+                }
+                if let Some((_, d)) = inputs.get(&name) {
+                    out.push(accepted(&name, d.provenance.clone()));
+                }
+                fields.push(name);
+            }
+        }
+    }
+    out
+}
+
+/// Whether `step` is `source` or reads it, directly or through other steps.
+fn reads_step(step: &str, source: &str, deps: &BTreeMap<String, Vec<String>>) -> bool {
+    let mut stack = vec![step.to_string()];
+    let mut seen = BTreeSet::new();
+    while let Some(s) = stack.pop() {
+        if s == source {
+            return true;
+        }
+        if seen.insert(s.clone()) {
+            stack.extend(
+                deps.get(&s)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|d| d.strip_prefix("step:"))
+                    .map(|x| crate::expr::split_step(x).0),
+            );
+        }
+    }
+    false
+}
+
 /// Phase (h2): exhaustiveness (category 16) and caller addressing
-/// (category 17), then the static table of plan 3 (3.8.3).
+/// (category 17), then the static table of plan 3 (3.8.3). `unscreened` is
+/// every target `screen_unavailable` can reach, which the table does not list.
 pub(crate) fn phase_h2(
     def: &Definition,
     inputs: &BTreeMap<String, (Ty, InputDecl)>,
     deps: &BTreeMap<String, Vec<String>>,
     reasons: &BTreeMap<String, BTreeSet<ReasonKind>>,
+    unscreened: &BTreeSet<String>,
 ) -> Result<Option<PlanActionability>, Refusal> {
     let Some(a) = &def.actionability else {
         // Without the member no class is caller-controlled (3.8.4).
@@ -979,16 +1081,44 @@ pub(crate) fn phase_h2(
             HandlerAction::PropagateWith {
                 remediation: Some(r),
                 ..
-            } if for_caller(r) && p != Party::Caller => {
-                return Err(refusal(
-                    C::CallerCannotAct,
-                    handler_subject(n),
-                    format!(
-                        "remediation {:?} is for the caller, but this handler's static party is {}",
-                        r.code(),
-                        party_name(p)
-                    ),
+            } if for_caller(r) => {
+                let mut all = causes.clone();
+                all.extend(reached_causes(
+                    def, &covered, &h.target, inputs, deps, reasons,
                 ));
+                let screened = match &h.reasons {
+                    ReasonSet::Any => true,
+                    ReasonSet::Only(v) => v.contains(&ReasonKind::ScreenUnavailable),
+                };
+                if screened && unscreened.contains(&h.target) {
+                    // The screener's own cause (spec 035, 3.9), whatever its
+                    // registered origin, is never the caller's.
+                    all.push(Cause::Backend {
+                        step: h.target.trim_start_matches("step:").into(),
+                        origin: Origin::Upstream,
+                    });
+                }
+                let p = party(&all);
+                // Every cause is the caller's (I-2): a declared policy's own
+                // abstention has no party, so it leaves the combination as
+                // it is.
+                let callers = all.iter().all(|c| cause_party(c, cc) == Party::Caller);
+                if p != Party::Caller || !callers {
+                    return Err(refusal(
+                        C::CallerCannotAct,
+                        handler_subject(n),
+                        format!(
+                            "remediation {:?} is for the caller, but this handler's static party is {}{}",
+                            r.code(),
+                            party_name(p),
+                            if p == Party::Caller {
+                                " and it covers a reason with no party"
+                            } else {
+                                ""
+                            }
+                        ),
+                    ));
+                }
             }
             HandlerAction::NeedsInput { fields, .. } => {
                 needs_caller_fields(&handler_subject(n), fields, inputs, cc)?;
@@ -1275,8 +1405,11 @@ pub fn transient(
     }
 }
 
-/// The input fields a reason names, each reduced to its input (3.5.6).
-pub(crate) fn reason_fields(u: &rustev_contract::judgment::Unresolved) -> Vec<String> {
+/// The sources a reason's fields name, each resolved by `source` (3.5.6).
+pub(crate) fn reason_fields(
+    u: &rustev_contract::judgment::Unresolved,
+    source: impl Fn(&str) -> String,
+) -> Vec<String> {
     use rustev_contract::judgment::Unresolved as U;
     let fields: &[String] = match u {
         U::MissingEvidence { fields }
@@ -1286,10 +1419,7 @@ pub(crate) fn reason_fields(u: &rustev_contract::judgment::Unresolved) -> Vec<St
         U::Conflict { facts } => facts,
         _ => &[],
     };
-    let mut out: Vec<String> = fields
-        .iter()
-        .map(|f| f.split('/').next().unwrap_or(f).to_string())
-        .collect();
+    let mut out: Vec<String> = fields.iter().map(|f| source(f)).collect();
     out.sort();
     out.dedup();
     out

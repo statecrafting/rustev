@@ -713,6 +713,22 @@ impl<'c> Evaluation<'c> {
             // classes, which nothing reads.
             if v2 {
                 ev.start_input_v2(name, decl, &entries);
+                // An entry admission ignored was never accepted (3.5.2).
+                if let Some(records) = ev.input_quality.get(name).and_then(|q| q.entries.as_ref()) {
+                    let accepted: BTreeSet<ProvenanceClass> = records
+                        .iter()
+                        .filter(|e| {
+                            !matches!(
+                                e.disposition,
+                                rustev_contract::evidence::Disposition::Ignored { .. }
+                            )
+                        })
+                        .map(|e| e.provenance)
+                        .filter(|p| decl.provenance.contains(p))
+                        .collect();
+                    ev.observed
+                        .insert(name.clone(), accepted.into_iter().collect());
+                }
                 if let Some(InputStatus::Resolved { provenance, .. }) = ev.input_evidence.get(name)
                 {
                     ev.observed.insert(name.clone(), vec![*provenance]);
@@ -796,23 +812,29 @@ impl<'c> Evaluation<'c> {
                 .collect();
             reads.sort();
             reads.dedup();
-            let unresolved = reads.iter().find_map(|r| self.status(r).err());
+            let unresolved = merge(reads.iter().filter_map(|r| self.status(r).err()).collect());
             let tested = match unresolved {
                 Some(u) => Err(u),
-                None => crate::expr::eval_predicate(&c.test, &View::scope(self))
-                    .map_err(|f| Unresolved::invalid([c.subject.clone()], format!("{f:?}"))),
+                None => crate::expr::eval_predicate(&c.test, &View::scope(self)).map_err(|f| {
+                    // As an exact step's fault: every value the test
+                    // reads, with the subject.
+                    let read = reads.iter().filter_map(|r| r.strip_prefix("input:"));
+                    let fields: BTreeSet<String> = read
+                        .chain([c.subject.as_str()])
+                        .map(str::to_string)
+                        .collect();
+                    Unresolved::invalid(fields, format!("{f:?}"))
+                }),
             };
             let passed = match tested {
                 Err(u) => {
                     // The subject becomes unresolved with the reason, so no
                     // failure is mistaken for a pass (3.4.3).
-                    let merged = merge(vec![u.clone()]).unwrap_or(u.clone());
-                    self.inputs_status
-                        .insert(c.subject.clone(), Err(merged.clone()));
+                    self.inputs_status.insert(c.subject.clone(), Err(u.clone()));
                     self.present.remove(&c.subject);
                     self.checks
                         .records
-                        .push(record(CheckStatus::Unevaluable { reason: merged }));
+                        .push(record(CheckStatus::Unevaluable { reason: u }));
                     continue;
                 }
                 Ok(p) => p,
@@ -961,6 +983,24 @@ impl<'c> Evaluation<'c> {
         self.checks.deciding_reads.dedup();
     }
 
+    /// The source a reason's field names: the input of an input path, with or
+    /// without its kind (3.5.6), or `<step>/<field>` of an extracted field
+    /// (spec 038, 3.8.4).
+    fn cause_field(&self, field: &str) -> String {
+        let (input, path) = match field.strip_prefix("input:") {
+            Some(p) => (true, p),
+            None => (false, field),
+        };
+        let mut parts = path.split('/');
+        let base = parts.next().unwrap_or(path);
+        match parts.next() {
+            Some(name) if !input && self.extraction.evidence.contains_key(base) => {
+                format!("{base}/{name}")
+            }
+            _ => base.to_string(),
+        }
+    }
+
     /// An input cause (3.5.2): the observed class when an accepted entry
     /// existed, else the classes the input accepts.
     fn input_cause(&self, field: &str) -> rustev_contract::actionability::Cause {
@@ -1010,30 +1050,34 @@ impl<'c> Evaluation<'c> {
     ) -> Vec<rustev_contract::actionability::Cause> {
         use rustev_contract::actionability::{Cause, CauseProvenance, Origin};
         match u {
-            Unresolved::Conflict { .. } => crate::actionable::reason_fields(u)
-                .into_iter()
-                .flat_map(|f| {
-                    let classes = self.observed.get(&f).cloned().unwrap_or_default();
-                    if classes.is_empty() {
-                        vec![self.input_cause(&f)]
-                    } else {
-                        classes
-                            .into_iter()
-                            .map(|class| Cause::Input {
-                                field: f.clone(),
-                                provenance: CauseProvenance::Observed { class },
-                            })
-                            .collect()
-                    }
-                })
-                .collect(),
+            Unresolved::Conflict { .. } => {
+                crate::actionable::reason_fields(u, |f| self.cause_field(f))
+                    .into_iter()
+                    .flat_map(|f| {
+                        let classes = self.observed.get(&f).cloned().unwrap_or_default();
+                        if classes.is_empty() {
+                            vec![self.input_cause(&f)]
+                        } else {
+                            classes
+                                .into_iter()
+                                .map(|class| Cause::Input {
+                                    field: f.clone(),
+                                    provenance: CauseProvenance::Observed { class },
+                                })
+                                .collect()
+                        }
+                    })
+                    .collect()
+            }
             Unresolved::MissingEvidence { .. }
             | Unresolved::StaleEvidence { .. }
             | Unresolved::InvalidInput { .. }
-            | Unresolved::InsufficientGrade { .. } => crate::actionable::reason_fields(u)
-                .into_iter()
-                .map(|f| self.input_cause(&f))
-                .collect(),
+            | Unresolved::InsufficientGrade { .. } => {
+                crate::actionable::reason_fields(u, |f| self.cause_field(f))
+                    .into_iter()
+                    .map(|f| self.input_cause(&f))
+                    .collect()
+            }
             Unresolved::ScreenUnavailable { fields } => self
                 .screening
                 .iter()
@@ -1189,8 +1233,10 @@ impl<'c> Evaluation<'c> {
                     Some(Value::from_literal(l).to_out())
                 }
                 rustev_contract::definition::ParamSource::Ref(x) => {
-                    crate::expr::eval_ref(x, &View::scope(self))
+                    // An input a check left unresolved has no value (3.4.3).
+                    self.status(&crate::expr::base_ref(x))
                         .ok()
+                        .and_then(|()| crate::expr::eval_ref(x, &View::scope(self)).ok())
                         .map(|v| v.to_out())
                 }
             };
@@ -2092,6 +2138,80 @@ impl<'c> Evaluation<'c> {
         );
     }
 
+    /// The provenance classes contributing to a step's value (spec 032,
+    /// 3.2.2): its metadata's, those of every step value it reads, and, for a
+    /// value a model produced, those of everything the model read plus
+    /// `model-derived`.
+    fn contributing(&self, reference: &str) -> Vec<ProvenanceClass> {
+        let mut out = BTreeSet::new();
+        let mut seen = BTreeSet::new();
+        let named = |r: &String| quality::whole_read(r).map(|r| (r.base, r.path));
+        let mut stack: Vec<_> = named(&reference.to_string()).into_iter().collect();
+        while let Some((base, path)) = stack.pop() {
+            if !seen.insert((base.clone(), path.clone()))
+                || self.is_screen_ref(&base)
+                || self.status(&base).is_err()
+            {
+                continue;
+            }
+            if let Some(m) = self.metas.get(&base) {
+                out.extend(m.whole.provenance.iter().copied());
+            }
+            let Some(id) = base.strip_prefix("step:") else {
+                continue;
+            };
+            let deps = || self.compiled.info.deps[id].iter().filter_map(named);
+            match self.compiled.info.steps.get(id) {
+                // Input reads are in the metadata already.
+                Some(StepInfo::Exact { args, .. }) => stack.extend(
+                    quality::op_reads(args)
+                        .into_iter()
+                        .filter(|r| r.base.starts_with("step:"))
+                        .map(|r| (r.base, r.path)),
+                ),
+                Some(StepInfo::Corroborate { decl, .. }) => stack.push(quality::claim_path(decl)),
+                Some(StepInfo::Accept(a)) => stack.extend(named(&a.field)),
+                Some(StepInfo::Extract) => {
+                    let field = path.first();
+                    let fields = self.extraction.evidence.get(id).map(|e| e.fields.iter());
+                    for f in fields
+                        .into_iter()
+                        .flatten()
+                        .filter(|f| field.is_none_or(|n| *n == f.name))
+                    {
+                        // A rules-filled value is read from its rules' inputs;
+                        // any other field is the model's, over all the step reads.
+                        if f.origin
+                            == rustev_contract::extraction_results::ExtractionOrigin::Fallback
+                        {
+                            let l = self.lineage.get(&format!("step:{id}/{}", f.name));
+                            let inputs = l.into_iter().flat_map(|l| &l.inputs);
+                            stack.extend(inputs.map(|n| (format!("input:{n}"), vec![])));
+                        } else {
+                            out.insert(ProvenanceClass::ModelDerived);
+                            stack.extend(deps());
+                        }
+                    }
+                }
+                Some(StepInfo::Semantic { .. } | StepInfo::Generate) => {
+                    out.insert(ProvenanceClass::ModelDerived);
+                    stack.extend(deps());
+                }
+                Some(StepInfo::Ranking) => {
+                    // A selection has its orderings' classes; a ranking is
+                    // the model's.
+                    if !self.selections.contains_key(id) {
+                        out.insert(ProvenanceClass::ModelDerived);
+                    }
+                    stack.extend(deps());
+                }
+                // An acquired value's classes are its sources' (its metadata).
+                Some(StepInfo::Acquisition(_)) | None => {}
+            }
+        }
+        out.into_iter().collect()
+    }
+
     /// The value and metadata a reference names, or why it has none.
     fn value_and_meta(&self, r: &str) -> Result<(Value, ValueMeta), Unresolved> {
         let read = quality::whole_read(r)
@@ -2175,7 +2295,11 @@ impl<'c> Evaluation<'c> {
                 continue;
             }
             if let Err(u) = grading::check_read(r, &ceiling, &meta, self.now) {
-                return (Err(u), None, none);
+                match self.absent_read(r, &reads, &meta) {
+                    Some(Ok(())) => continue,
+                    Some(Err(missing)) => return (Err(missing), None, none),
+                    None => return (Err(u), None, none),
+                }
             }
         }
         let mut here = grading::combine_reads(&reads, &self.metas, Basis::Computed);
@@ -2230,7 +2354,13 @@ impl<'c> Evaluation<'c> {
                 let merged = (|| {
                     let (bv, bm) = self.value_and_meta(&m.base)?;
                     let (ov, om) = self.value_and_meta(&m.overlay)?;
-                    grading::merge(m, id, (&bv, &bm), (&ov, &om))
+                    let list = |r: &str| {
+                        quality::node(r)
+                            .map(|r| grading::read_meta(&r, &self.metas))
+                            .unwrap_or_else(|| ValueMeta::ungraded(Basis::Computed))
+                    };
+                    let (bl, ol) = (list(&m.base), list(&m.overlay));
+                    grading::merge(m, id, [&bl, &ol], (&bv, &bm), (&ov, &om))
                         .map_err(|d| Unresolved::invalid(lineage_inputs.iter().cloned(), d))
                 })();
                 match merged {
@@ -2257,13 +2387,54 @@ impl<'c> Evaluation<'c> {
         }
     }
 
+    /// What an ungraded read of a merged value is when every field it reaches
+    /// is absent, so there is no value whose grade could be judged (spec 032,
+    /// 3.4.4 and 3.6.2): `Ok` when `reads` also has the list the items are
+    /// in, whose operator then names each absent field, otherwise missing
+    /// evidence. `None` for any other read.
+    fn absent_read(
+        &self,
+        r: &quality::Read,
+        reads: &[quality::Read],
+        meta: &ValueMeta,
+    ) -> Option<Result<(), Unresolved>> {
+        fn absent(v: &Value, path: &[String]) -> bool {
+            match (v, path.split_first()) {
+                (Value::Absent(_), _) => true,
+                (Value::List(items), Some((_, rest))) => {
+                    !items.is_empty() && items.iter().all(|v| absent(v, rest))
+                }
+                (Value::Record(f), Some((head, rest))) => {
+                    f.get(head).is_some_and(|v| absent(v, rest))
+                }
+                _ => false,
+            }
+        }
+        let value = self.exact_values.get(r.base.strip_prefix("step:")?)?;
+        if meta.grade.graded().is_some() || r.path.is_empty() || !absent(value, &r.path) {
+            return None;
+        }
+        let list = r.path.iter().position(|p| p == "*");
+        if list.is_some_and(|n| {
+            reads
+                .iter()
+                .any(|l| l.base == r.base && l.path == r.path[..n])
+        }) {
+            return Some(Ok(()));
+        }
+        match self.value_and_meta(&r.name()) {
+            Err(u) => Some(Err(u)),
+            Ok(_) => None,
+        }
+    }
+
     /// Evaluate a corroboration step (spec 032, 3.7).
     fn eval_corroborate(
         &self,
         id: &str,
         decl: &rustev_contract::definition::CorroborateDecl,
     ) -> (Result<Value, Unresolved>, Option<Meta>, StepQuality) {
-        use rustev_contract::definition::{CorroborationMode, OnContradiction, OnFalse};
+        use rustev_contract::definition::{OnContradiction, OnFalse};
         let info = &self.compiled.info;
         let claim_path = quality::claim_path(decl);
         // An unresolved claim makes the step unresolved with its reason.
@@ -2337,20 +2508,7 @@ impl<'c> Evaluation<'c> {
                 reads: records,
             });
         }
-        let supports = checks
-            .iter()
-            .filter(|c| c.result == CheckResult::Supports)
-            .count();
-        let outcome = if !contradicting.is_empty() {
-            CorroborationOutcome::Contradicted
-        } else if match decl.mode {
-            CorroborationMode::All => supports == checks.len(),
-            CorroborationMode::Any => supports > 0,
-        } {
-            CorroborationOutcome::Corroborated
-        } else {
-            CorroborationOutcome::Uncorroborated
-        };
+        let outcome = grading::corroboration_outcome(decl.mode, &checks);
         let claim_name = if claim_path.1.is_empty() {
             claim_path.0.clone()
         } else {
@@ -3108,6 +3266,10 @@ impl<'c> Evaluation<'c> {
                                 let ceiling = quality::read_ceiling(r, &compiled.info.trees);
                                 let meta = grading::read_meta(r, &self.metas);
                                 if let Err(u) = grading::check_read(r, &ceiling, &meta, self.now) {
+                                    let u = match self.absent_read(r, &[], &meta) {
+                                        Some(Err(missing)) => missing,
+                                        _ => u,
+                                    };
                                     failures.insert(r.base.clone(), u);
                                 }
                             }
@@ -3629,11 +3791,7 @@ impl View for Evaluation<'_> {
             };
         }
         // A plan 3 step value's provenance set (spec 032, 3.2).
-        Ok(self
-            .metas
-            .get(&base)
-            .map(|m| m.whole.provenance.clone())
-            .unwrap_or_default())
+        Ok(self.contributing(if self.compiled.info.v2 { r } else { &base }))
     }
 
     fn get(&self, r: &str) -> Result<Seen<'_>, Unresolved> {

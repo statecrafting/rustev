@@ -1364,6 +1364,7 @@ fn segment_ancestry_preserves_skipped_operand() {
             json!({"cmp":{"left":{"lit":{"integer":1}},"op":"eq","right":{"lit":{"integer":2}}}}),
         )
         .unwrap();
+        d.inputs.push(serde_json::from_value(json!({"name":"attested","type":"bool","provenance":["system-of-record"],"freshness":"not_required"})).unwrap());
         d.steps.push(exact(
             "key",
             "compose_key",
@@ -1372,7 +1373,7 @@ fn segment_ancestry_preserves_skipped_operand() {
             {"value":{"ref":"step:lookup/stopped_by"},"normalize":"exact"}
         ],"separator":separator}),
         ));
-        d.steps.push(serde_json::from_value(json!({"id":"verified","body":{"corroborate":{"claim":"step:key","upgrade_to":"authoritative","by":[{"predicate":{"all":[]},"on_false":"contradicts"}],"mode":"all","on_contradiction":"abstain"}}})).unwrap());
+        d.steps.push(serde_json::from_value(json!({"id":"verified","body":{"corroborate":{"claim":"step:key","upgrade_to":"authoritative","by":[{"predicate":{"cmp":{"left":{"ref":"input:attested"},"op":"eq","right":{"lit":{"bool":true}}}},"on_false":"contradicts"}],"mode":"all","on_contradiction":"abstain"}}})).unwrap());
         for (id, value, ancestor) in [
             (
                 "under_value",

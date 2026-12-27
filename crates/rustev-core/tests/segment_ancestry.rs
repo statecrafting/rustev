@@ -475,10 +475,17 @@ fn corroborated_constructed_operand_propagates_metadata_and_lineage() {
     for sep in [":", "/", "|", "."] {
         let mut d = base(predicate(json!({"ref":"step:verified"}), lit("us"), sep));
         d["steps"].as_array_mut().unwrap().insert(0,json!({"id":"key","body":{"exact":{"op":"compose_key","version":1,"args":{"parts":[{"value":lit("us"),"normalize":"exact"},{"value":lit("ny"),"normalize":"exact"}],"separator":sep}}}}));
-        d["steps"].as_array_mut().unwrap().insert(1,json!({"id":"verified","body":{"corroborate":{"claim":"step:key","upgrade_to":"authoritative","by":[{"predicate":{"cmp":{"left":{"lit":{"bool":true}},"op":"eq","right":{"lit":{"bool":true}}}},"on_false":"contradicts"}],"mode":"all","on_contradiction":"abstain"}}}));
+        d["steps"].as_array_mut().unwrap().insert(1,json!({"id":"verified","body":{"corroborate":{"claim":"step:key","upgrade_to":"authoritative","by":[{"predicate":{"cmp":{"left":{"ref":"input:attested"},"op":"eq","right":{"lit":{"bool":true}}}},"on_false":"contradicts"}],"mode":"all","on_contradiction":"abstain"}}}));
         d["steps"].as_array_mut().unwrap().push(json!({"id":"constructed","body":{"exact":{"op":"compare","version":1,"args":{"predicate":{"is_constructed":{"ref":"step:under"}}}}}}));
-        let c = compile(&d);
-        let e = Evaluation::start(&c, &snapshot(vec![]), common::ts(1000)).unwrap();
+        let mut attested = input("attested", json!("bool"));
+        attested["evidence"] = json!({"graded":{"sources":["synthetic"],"caps":[]}});
+        d["inputs"] = json!([attested]);
+        let source = serde_json::from_value(json!({"schema":"rustev.source/1","name":"synthetic","version":"1.0.0","facts":[
+            {"name":"attested","provenance":"system-of-record","grades":[{"path":"","max_grade":"authoritative","reliability":"reliable"}]}]})).unwrap();
+        let c =
+            rustev_core::compile_with_sources(&definition(&d), &[], &[], &[source], None).unwrap();
+        let s = snapshot(vec![entry("attested", json!(true))]);
+        let e = Evaluation::start(&c, &s, common::ts(1000)).unwrap();
         assert_eq!(e.exact_value("under").unwrap().to_json(), json!(true));
         assert_eq!(e.exact_value("constructed").unwrap().to_json(), json!(true));
         let (_, ev) = e.finish("constructed").unwrap();
@@ -670,9 +677,11 @@ fn unresolved_step_operand_preserves_reason_and_reading_order() {
         json!({"ref":"step:city"}),
         ":",
     );
+    // Each claim is checked against the other input.
+    let within = d["steps"][0]["body"]["exact"]["args"]["predicate"].clone();
     d["steps"] = json!([
-        {"id":"location","body":{"corroborate":{"claim":"input:location","upgrade_to":"authoritative","by":[{"predicate":{"all":[]},"on_false":"contradicts"}],"mode":"all","on_contradiction":"abstain"}}},
-        {"id":"city","body":{"corroborate":{"claim":"input:city","upgrade_to":"authoritative","by":[{"predicate":{"all":[]},"on_false":"contradicts"}],"mode":"all","on_contradiction":"abstain"}}},
+        {"id":"location","body":{"corroborate":{"claim":"input:location","upgrade_to":"authoritative","by":[{"predicate":within,"on_false":"contradicts"}],"mode":"all","on_contradiction":"abstain"}}},
+        {"id":"city","body":{"corroborate":{"claim":"input:city","upgrade_to":"authoritative","by":[{"predicate":within,"on_false":"contradicts"}],"mode":"all","on_contradiction":"abstain"}}},
         step(p)
     ]);
     let c = compile(&d);

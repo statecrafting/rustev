@@ -750,6 +750,16 @@ before, and was met or unresolved depending on whether the list had items. The
 text and the code land together, so this spec stays `complete`. Test:
 `crates/rustev-core/tests/evidence_quality_compile.rs`.
 
+**2026-12-27, code (wording of 3.6.3, 3.7.1, 3.7.3, 3.8.3, 3.9.1 and 3.9.3 to
+follow by amendment).** A corroboration check reads at least one value other
+than its claim, the claim's parts or a value containing it (category 11). A
+merged value has its combined grade, at compile and at evaluation, with what an
+absent field and the source lists contribute; a field no merged item has is
+named as missing. A contradicting check decides whatever it read. Among
+agreeing entries of one time the lowest grade, then the source name, decides
+which is used. Tests: `crates/rustev-core/tests/evidence_quality_compile.rs` and
+`evidence_quality_eval.rs`.
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child

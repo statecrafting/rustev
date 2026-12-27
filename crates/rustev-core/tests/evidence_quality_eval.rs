@@ -1547,3 +1547,304 @@ fn a_corroboration_step_has_its_claims_derivation_in_plan_and_evidence() {
         }
     }
 }
+
+/// A base definition with a first policy rule and its handler.
+fn gated(when: Value, target: &str) -> Value {
+    let mut v = base();
+    v["policy"]["rules"].as_array_mut().unwrap().insert(
+        0,
+        json!({"id": "gate", "when": when, "then": {"escalate": {"reason": "met"}}}),
+    );
+    v["policy"]["on_unresolved"] =
+        json!([{"target": target, "reasons": "any", "action": "propagate"}]);
+    v
+}
+
+fn over_merged(id: &str) -> Value {
+    json!({"id": id, "body": {"exact": {"op": "filter_with_reasons", "version": 1,
+        "args": {"list": "step:merged", "id_field": "id", "rules": [
+            {"name": "under_budget", "predicate": decimal_le("item:price", "200")}]}}}})
+}
+
+/// A merged list has the lowest grade of its fields and of the two lists its
+/// items come from, and a gate on its items is judged on it (spec 032, 3.2.3,
+/// 3.6.3 and 3.9.2).
+#[test]
+fn a_gate_on_a_merged_list_is_judged_on_its_combined_grade() {
+    let met = json!({"escalate": {"reason": "met"}});
+    let not_met = json!({"escalate": {"reason": "review"}});
+    let low = json!({"unresolved": {"insufficient_grade": {"fields": ["step:merged"]}}});
+    let none = json!([]);
+    let all = hotels()["value"].clone();
+    for (op, items, claims, want, grade) in [
+        (
+            "nonempty",
+            &all,
+            ["cached", "authoritative"],
+            &met,
+            ValueGrade::Cached,
+        ),
+        (
+            "empty",
+            &all,
+            ["cached", "authoritative"],
+            &not_met,
+            ValueGrade::Cached,
+        ),
+        (
+            "nonempty",
+            &all,
+            ["hint", "authoritative"],
+            &low,
+            ValueGrade::Hint,
+        ),
+        (
+            "empty",
+            &all,
+            ["hint", "authoritative"],
+            &low,
+            ValueGrade::Hint,
+        ),
+        // Which items matched is read from the overlay.
+        ("nonempty", &all, ["cached", "hint"], &low, ValueGrade::Hint),
+        // An empty list keeps the grade of what was found empty.
+        (
+            "empty",
+            &none,
+            ["cached", "authoritative"],
+            &met,
+            ValueGrade::Cached,
+        ),
+        (
+            "nonempty",
+            &none,
+            ["estimated", "authoritative"],
+            &not_met,
+            ValueGrade::Estimated,
+        ),
+        (
+            "empty",
+            &none,
+            ["hint", "authoritative"],
+            &low,
+            ValueGrade::Hint,
+        ),
+    ] {
+        let mut es = all_entries();
+        es[0]["value"] = items.clone();
+        es[0] = claimed(es[0].clone(), claims[0]);
+        es[1] = claimed(es[1].clone(), claims[1]);
+        let (j, ev) = run(&gated(json!({op: "step:merged"}), "step:merged"), es);
+        assert_eq!(
+            &serde_json::to_value(j.outcome).unwrap(),
+            want,
+            "{op} {claims:?}"
+        );
+        assert_eq!(
+            step(&ev, "merged").meta.as_ref().unwrap().grade,
+            grade,
+            "{op} {claims:?}"
+        );
+    }
+}
+
+/// When every item of a merged list lacks a field, a filter excludes each
+/// `missing:<field>`; the result has the grade of the merged list, so a gate
+/// on it is judged on what was found missing (spec 032, 3.4.4 and 3.6.2).
+#[test]
+fn a_field_missing_from_every_merged_item_is_named_as_missing() {
+    let mut v = gated(json!({"empty": "step:merged_ok"}), "step:merged_ok");
+    push_step(&mut v, over_merged("merged_ok"));
+    let c = compiled(&v);
+    for (claim, grade, want) in [
+        (
+            "authoritative",
+            ValueGrade::Cached,
+            json!({"escalate": {"reason": "met"}}),
+        ),
+        (
+            "hint",
+            ValueGrade::Hint,
+            json!({"unresolved": {"insufficient_grade": {"fields": ["step:merged_ok"]}}}),
+        ),
+    ] {
+        let mut es = all_entries();
+        es[1]["value"] = json!({});
+        es[1] = claimed(es[1].clone(), claim);
+        let s = snapshot(schema::SNAPSHOT_V2, es);
+        let e = Evaluation::start(&c, &s, Timestamp::from_ms(NOW).unwrap()).unwrap();
+        let Some(V::Filtered(f)) = e.exact_value("merged_ok") else {
+            panic!("{:?}", e.status_of("step:merged_ok"))
+        };
+        assert!(f.eligible.is_empty());
+        let reasons: Vec<_> = f.excluded.iter().map(|x| x.reasons.join(",")).collect();
+        assert_eq!(reasons, ["missing:price"; 3]);
+        let (j, ev) = e.finish("d").unwrap();
+        assert_eq!(
+            step(&ev, "merged_ok").meta.as_ref().unwrap().grade,
+            grade,
+            "{claim}"
+        );
+        assert_eq!(serde_json::to_value(j.outcome).unwrap(), want, "{claim}");
+    }
+}
+
+/// Reading an absent field of one merged record is missing evidence in a
+/// step and in the policy, and the record has the grade of the side that
+/// lacks it (spec 032, 3.4.4, 3.6.2 and 3.6.3).
+#[test]
+fn an_absent_field_of_a_merged_record_is_missing_evidence() {
+    let mut v = gated(
+        json!({"exact": decimal_le("step:offer/price", "200")}),
+        "step:offer",
+    );
+    v["inputs"].as_array_mut().unwrap().extend([
+        json!({"name": "listing", "type": {"record": {"fields": [
+            {"name": "id", "type": {"text": {"max_bytes": 8}}},
+            {"name": "price", "type": "decimal"}]}},
+            "provenance": ["user-supplied"], "freshness": "not_required"}),
+        json!({"name": "live", "type": {"record": {"fields": [
+            {"name": "price", "type": {"nullable": {"type": "decimal"}}}]}},
+            "provenance": ["third-party"], "freshness": "not_required",
+            "evidence": {"graded": {"sources": ["live-quote"], "caps": []}}}),
+    ]);
+    push_step(
+        &mut v,
+        json!({"id": "offer", "body": {"exact": {"op": "merge_fields", "version": 1, "args": {
+            "base": "input:listing", "overlay": "input:live", "rules": [
+                {"field": "id", "rule": "base_only"},
+                {"field": "price", "rule": "overlay_only"}]}}}}),
+    );
+    push_step(
+        &mut v,
+        compare_step("cheap", decimal_le("step:offer/price", "200")),
+    );
+    let mut srcs = sources();
+    let mut fact = srcs[1].facts.as_ref().unwrap()[0].clone();
+    fact.name = "live".into();
+    srcs[1].facts.as_mut().unwrap().push(fact);
+    let c = compile_with_sources(&def(&v), &[], &[], &srcs, None).unwrap();
+    let missing = Unresolved::missing(["step:offer/price".to_string()]);
+    for (price, claim, grade, want) in [
+        (
+            json!("180"),
+            "authoritative",
+            ValueGrade::Authoritative,
+            None,
+        ),
+        (
+            json!(null),
+            "authoritative",
+            ValueGrade::Authoritative,
+            Some(&missing),
+        ),
+        (json!(null), "hint", ValueGrade::Hint, Some(&missing)),
+    ] {
+        let mut es = all_entries();
+        es.push(entry(
+            "listing",
+            json!({"id": "h1", "price": "150"}),
+            "user-supplied",
+            0,
+            "form",
+        ));
+        es.push(claimed(
+            entry(
+                "live",
+                json!({"price": price}),
+                "third-party",
+                0,
+                "live-quote",
+            ),
+            claim,
+        ));
+        let (j, ev) = finish(&c, &snapshot(schema::SNAPSHOT_V2, es));
+        assert_eq!(step(&ev, "offer").meta.as_ref().unwrap().grade, grade);
+        let outcome = serde_json::to_value(j.outcome).unwrap();
+        match want {
+            None => {
+                assert!(step(&ev, "cheap").meta.is_some());
+                assert_eq!(outcome, json!({"escalate": {"reason": "met"}}));
+            }
+            Some(u) => {
+                assert_eq!(unresolved(step(&ev, "cheap")), u, "{claim}");
+                assert_eq!(outcome, json!({"unresolved": u}), "{claim}");
+            }
+        }
+    }
+}
+
+/// Entries that agree and have one time are used in an order the snapshot
+/// does not decide: the lowest grade, then the first source name (spec 032,
+/// 3.8.3).
+#[test]
+fn agreeing_entries_of_one_time_are_used_in_a_fixed_order() {
+    let mut srcs = sources();
+    let mut second = |name: &str, grade: &str| {
+        let doc = json!({"schema": "rustev.source/1", "name": name, "version": "1.0.0",
+            "facts": [{"name": "centre_subareas", "provenance": "third-party", "grades": [
+                {"path": "", "max_grade": grade, "reliability": "reliable"}]}]});
+        srcs.push(
+            rustev_contract::source::SourceDescriptor::parse(doc.to_string().as_bytes()).unwrap(),
+        );
+    };
+    second("atlas", "authoritative");
+    second("survey", "cached");
+    let mut v = base();
+    v["inputs"][3]["evidence"]["graded"]["sources"] = json!(["atlas", "geocoder", "survey"]);
+    let c = compile_with_sources(&def(&v), &[], &[], &srcs, None).unwrap();
+    let from = |source: &str, age: i64, claim: Option<&str>| {
+        let mut e = subareas();
+        e["source"] = json!(source);
+        e["as_of_ms"] = json!(NOW - age);
+        claim.map_or(e.clone(), |g| claimed(e, g))
+    };
+    for (entries, source, grade) in [
+        // The newest decides first.
+        (
+            [from("atlas", 10, None), from("survey", 20, None)],
+            "atlas",
+            ValueGrade::Authoritative,
+        ),
+        (
+            [from("atlas", 10, None), from("survey", 10, None)],
+            "survey",
+            ValueGrade::Cached,
+        ),
+        (
+            [from("atlas", 10, None), from("geocoder", 10, None)],
+            "atlas",
+            ValueGrade::Authoritative,
+        ),
+        (
+            [from("atlas", 10, None), from("geocoder", 10, Some("hint"))],
+            "geocoder",
+            ValueGrade::Hint,
+        ),
+        (
+            [
+                from("atlas", 10, None),
+                from("atlas", 10, Some("estimated")),
+            ],
+            "atlas",
+            ValueGrade::Estimated,
+        ),
+    ] {
+        for reversed in [false, true] {
+            let mut es = all_entries();
+            es.pop();
+            es.extend(entries.iter().cloned());
+            if reversed {
+                es.reverse();
+            }
+            let (_, ev) = finish(&c, &snapshot(schema::SNAPSHOT_V2, es));
+            let i = input(&ev, "centre_subareas");
+            let meta = i.meta.as_ref().unwrap();
+            assert_eq!(
+                (meta.sources.as_slice(), meta.grade),
+                (&[source.to_string()][..], grade),
+                "reversed {reversed}"
+            );
+        }
+    }
+}

@@ -904,6 +904,17 @@ code land together, so this spec stays `complete`. Tests:
 `crates/rustev-core/tests/actionability_compile.rs` and
 `crates/rustev-core/tests/actionability_eval.rs`.
 
+**2026-12-27, code (wording of 3.4.3, 3.8.2 and 3.8.3 to follow by
+amendment).** A step value's provenance is every class that contributed to it
+(3.4.7). A check that cannot be evaluated names every unresolved input its
+test reads. Causes leave out entries admission ignored, and name an extraction
+by step and field. A caller remediation compiles only when every cause its
+handler can meet is the caller's (I-2): inputs reached through checks and
+extractions, abstentions and screener outages count. A remediation parameter
+reading an unresolved input makes the remediation `none` (3.6.3). Tests:
+`crates/rustev-core/tests/actionability_parties.rs`, `screening_eval.rs`,
+`extraction_evaluate.rs` and `ranking_evaluate.rs`.
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child

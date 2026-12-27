@@ -416,6 +416,18 @@ fn corroborate_structure(c: &CorroborateDecl, subject: &str) -> Result<(), Refus
     if c.by.is_empty() {
         return Err(invalid(subject, "a corroboration has at least one check"));
     }
+    let claim = claim_path(c);
+    for (i, reads) in check_reads(c).iter().enumerate() {
+        if reads.iter().all(|r| overlaps_claim(r, &claim)) {
+            return Err(invalid(
+                subject,
+                format!(
+                    "check {i} reads no value other than the claim {:?}",
+                    c.claim
+                ),
+            ));
+        }
+    }
     match Ref::parse(&c.claim) {
         Ok(Ref::Input(..) | Ref::Step(_)) => {}
         _ => {
@@ -900,7 +912,7 @@ fn whole(r: &str) -> Option<Read> {
     })
 }
 
-fn node(r: &str) -> Option<Read> {
+pub(crate) fn node(r: &str) -> Option<Read> {
     whole(r).map(|r| Read {
         mode: Mode::Node,
         ..r
@@ -1098,6 +1110,12 @@ pub(crate) fn claim_path(c: &CorroborateDecl) -> (String, Vec<String>) {
 /// `upgrade_to` (spec 032, 3.7.3).
 pub(crate) fn reads_claim(r: &Read, claim: &(String, Vec<String>)) -> bool {
     r.base == claim.0 && prefix_of(&claim.1, &r.path)
+}
+
+/// Whether a read is of the claim, a part of it, or a value that contains
+/// it. Another part of the same input or step is a value of its own.
+fn overlaps_claim(r: &Read, claim: &(String, Vec<String>)) -> bool {
+    reads_claim(r, claim) || (r.base == claim.0 && prefix_of(&r.path, &claim.1))
 }
 
 /// The ceiling a read sees.
@@ -1301,9 +1319,12 @@ pub(crate) fn step_tree(args: &OpArgs, trees: &BTreeMap<String, Ceil>) -> Ceil {
                 };
                 rec.fields.insert(r.field.clone(), field);
             }
-            let rec = rec.finish();
+            // A merged value has no declaration of its own: its ceiling is the
+            // combination of its fields (3.6.3).
+            let mut rec = rec.finish();
+            rec.here = rec.own;
             if per_item {
-                let mut node = Ceil::leaf(ValueGrade::Ungraded, rec.corroborated);
+                let mut node = Ceil::leaf(rec.own, rec.corroborated);
                 node.item = Some(Box::new(rec));
                 node.finish()
             } else {
