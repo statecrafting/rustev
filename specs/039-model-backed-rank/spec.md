@@ -1005,6 +1005,12 @@ and carries the same `ranking/chosen/*` measures (`precision@2`,
 report names the same configuration and includes the ranking metrics
 (`integrations/rustev-bedrock/tests/rank_swap.rs`).
 
+**2026-12-26, test only (no claim of this spec changes).** Tests now hold the
+tie-break by an `order_of` step (3.2.1); the whole request of a pointwise and a
+pairwise step (3.4); an excluded id (3.5.3); a request over the budget (3.6); a
+semantic rank step as a source, an unsupported rank step, and the failures a
+handler names (3.10); and further refusals (3.12).
+
 ## Decisions at approval
 
 Decided within the binding principles under the work order.
