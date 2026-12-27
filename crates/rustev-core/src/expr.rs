@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rustev_contract::decimal::{ArithError, Decimal, Rounding};
-use rustev_contract::definition::{CmpOp, Expr, Literal, Predicate};
+use rustev_contract::definition::{CmpOp, Cond, Expr, Literal, Predicate};
 use rustev_contract::judgment::Unresolved;
 use rustev_contract::time::{DurationMs, Timestamp};
 
@@ -883,6 +883,58 @@ fn cmp_values(a: &Value, op: CmpOp, b: &Value) -> Result<bool, Fault> {
     })
 }
 
+/// Whether an `under` operand has an empty segment, so it is not valid
+/// segmented text (spec 066, 3.2.1).
+fn empty_segment(text: &str, sep: u8) -> bool {
+    text.as_bytes().split(|b| *b == sep).any(<[u8]>::is_empty)
+}
+
+/// Every resolved `under` operand of a policy condition that is not valid
+/// segmented text, in reading order: the reference whose handlers apply and
+/// the detail (spec 066, 3.3.1 and 3.3.2). A literal operand is reported on
+/// the predicate's other operand.
+pub(crate) fn malformed_unders(c: &Cond, s: &Scope<'_>, out: &mut Vec<(String, String)>) {
+    match c {
+        Cond::All(cs) | Cond::Any(cs) => cs.iter().for_each(|c| malformed_unders(c, s, out)),
+        Cond::Not(c) => malformed_unders(c, s, out),
+        Cond::Exact(p) => malformed_in(p, s, out),
+        _ => {}
+    }
+}
+
+fn malformed_in(p: &Predicate, s: &Scope<'_>, out: &mut Vec<(String, String)>) {
+    match p {
+        Predicate::All(ps) | Predicate::Any(ps) => {
+            ps.iter().for_each(|p| malformed_in(p, s, out));
+        }
+        Predicate::Not(p) => malformed_in(p, s, out),
+        Predicate::Under {
+            value,
+            ancestor,
+            separator,
+        } => {
+            for (name, operand, other) in
+                [("value", value, ancestor), ("ancestor", ancestor, value)]
+            {
+                let Ok(Value::Text(text)) = eval_expr(operand, s) else {
+                    continue;
+                };
+                if !empty_segment(&text, separator.as_byte()) {
+                    continue;
+                }
+                let detail = format!("under {name} has an empty segment");
+                let mut refs = Vec::new();
+                expr_refs(operand, &mut refs);
+                expr_refs(other, &mut refs);
+                if let Some(r) = refs.first() {
+                    out.push((base_ref_v2(r), detail));
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 pub fn eval_predicate(p: &Predicate, s: &Scope<'_>) -> Result<bool, Fault> {
     match p {
         Predicate::Under {
@@ -897,11 +949,7 @@ pub fn eval_predicate(p: &Predicate, s: &Scope<'_>) -> Result<bool, Fault> {
                 let Value::Text(text) = operand else {
                     return Err(Fault::Invalid(format!("under {name} requires text")));
                 };
-                if text
-                    .as_bytes()
-                    .split(|b| *b == sep)
-                    .any(|part| part.is_empty())
-                {
+                if empty_segment(text, sep) {
                     return Err(Fault::Invalid(format!("under {name} has an empty segment")));
                 }
             }
