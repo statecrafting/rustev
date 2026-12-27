@@ -343,6 +343,8 @@ fn every_text_and_list_of_a_document_is_bounded() {
             unavailable: vec![item; n],
         };
     }
+    // Each case fills one field of a fresh document, so its refusal can only
+    // come from that field, also where two fields share a message.
     let texts: Vec<(&str, usize, Fill)> = vec![
         ("an authorization detail", TEXT, |d, n| {
             d.effects[1].authorization = AuthorizationOutcome::Refused {
