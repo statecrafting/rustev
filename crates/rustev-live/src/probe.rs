@@ -31,6 +31,7 @@ use serde::{Deserialize, Serialize};
 use crate::JournalGate;
 use crate::documents::{BindingIdentity, CostUnit, LiveConfig, LiveError, Probe, ProbeProvenance};
 use crate::gate::{JOURNAL_IO, journal_unwritable};
+use crate::pace::{PacedGate, Pacer};
 
 /// The probe snapshot, read and identified anew (spec 043, 3.7.2). Loading
 /// it opens no journal, so every refusal here precedes any spend.
@@ -242,7 +243,12 @@ pub async fn probe(
     gate: &JournalGate,
     cancel: &CancelSignal,
 ) -> Result<ProbeReport, LiveError> {
-    probe_recorded(inputs, authorizer, gate, cancel, false, |_, _, _, _, _| {
+    let pacer = Pacer::new(inputs.config, inputs.clock);
+    let gate = PacedGate {
+        gate,
+        pacer: &pacer,
+    };
+    probe_recorded(inputs, authorizer, &gate, cancel, false, |_, _, _, _, _| {
         Ok(None)
     })
     .await
@@ -251,7 +257,7 @@ pub async fn probe(
 pub(crate) async fn probe_recorded(
     inputs: ProbeInputs<'_>,
     authorizer: &dyn LiveAuthorizer,
-    gate: &JournalGate,
+    paced: &PacedGate<'_>,
     cancel: &CancelSignal,
     resume: bool,
     mut record: impl FnMut(
@@ -344,7 +350,7 @@ pub(crate) async fn probe_recorded(
     check_acquisitions(config, candidates)?;
     let acquisitions = acquisition_postures(config)?;
     let spend_bindings = spend_bindings(config);
-    let decision_prefix = decision_prefix(gate, resume)?;
+    let decision_prefix = decision_prefix(paced.gate, resume)?;
     let mut stopped = None;
     'bindings: for (index, (p, b)) in probes.iter_mut().zip(&config.bindings).enumerate() {
         let Ok(plan) = prepared[&p.candidate].clone() else {
@@ -387,7 +393,7 @@ pub(crate) async fn probe_recorded(
                     authorizer,
                     cancel,
                     LiveSpend {
-                        gate,
+                        gate: paced,
                         bindings: &spend_bindings,
                     },
                     LiveSources {

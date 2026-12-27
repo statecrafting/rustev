@@ -28,6 +28,7 @@ use crate::journal::{
     BudgetKind, JournalError, JournalIdentity, JournalOpening, RunSpend, SpendClock, SpendJournal,
     SpendSummary,
 };
+use crate::pace::{PacedGate, Pacer};
 use crate::probe::{self, ProbeInputs, ProbeReport, ProbeSnapshot, ProbeStatus};
 
 pub use crate::reports::ReportInputs;
@@ -527,9 +528,13 @@ impl PreparedRun {
             .write_atomic(self.opts.out.join("checkpoint.json"))
     }
 
-    /// Each admitted item holds every binding reached by its plan until it
-    /// settles. This conservatively bounds concurrent items per binding;
-    /// scheduling of attempts within an item remains the runtime's job.
+    /// Items are admitted in the checkpoint's order, at most `max_in_flight`
+    /// at a time per binding their plan reaches. Within and across them, each
+    /// attempt, retries and fallbacks included, waits for its own binding:
+    /// at most `max_in_flight` attempts are outstanding and dispatch starts
+    /// are `min_interval_ms` apart, the probe's among them (3.8.1). An
+    /// attempt holds one binding only and frees it when it ends or is
+    /// cancelled.
     pub async fn execute(
         mut self,
         runtime: &Runtime,
@@ -594,6 +599,11 @@ impl PreparedRun {
             scope: self.spec.scope.clone(),
             clock,
         };
+        let pacer = Pacer::new(&self.spec.config, clock);
+        let paced = PacedGate {
+            gate: &gate,
+            pacer: &pacer,
+        };
         // Set only when the deadline raises the signal first; a caller's
         // earlier cancel keeps its own cause even if the deadline then passes.
         let deadline_hit = Cell::new(false);
@@ -603,7 +613,7 @@ impl PreparedRun {
             let mut probing = Box::pin(probe::probe_recorded(
                 inputs,
                 authorizer,
-                &gate,
+                &paced,
                 &signal,
                 self.opts.resume,
                 |index, call, candidate, result, sources| {
@@ -658,7 +668,7 @@ impl PreparedRun {
                     clock,
                     &signal,
                     (deadline, &deadline_hit),
-                    &gate,
+                    &paced,
                 )
                 .await?;
         }
@@ -804,8 +814,9 @@ impl PreparedRun {
         clock: &dyn Clock,
         signal: &CancelSignal,
         (deadline, deadline_hit): (Option<u64>, &Cell<bool>),
-        gate: &JournalGate,
+        paced: &PacedGate<'_>,
     ) -> Result<(RunStatus, Option<String>), LiveError> {
+        let gate = paced.gate;
         let spend = probe::spend_bindings(&self.spec.config);
         let acquisitions = probe::acquisition_postures(&self.spec.config)?;
         let reach: BTreeMap<_, _> = self
@@ -815,7 +826,6 @@ impl PreparedRun {
             .map(|(n, c)| (n.clone(), probe::reached(c)))
             .collect();
         let mut held: BTreeMap<BindingIdentity, u64> = BTreeMap::new();
-        let mut last: BTreeMap<BindingIdentity, u64> = BTreeMap::new();
         // Items admitted and not yet settled; the checkpoint still says pending.
         let mut admitted: BTreeSet<usize> = BTreeSet::new();
         // The runtime's own room, known once it refuses an item for want of it.
@@ -876,10 +886,7 @@ impl PreparedRun {
                     }
                     let start = rules
                         .iter()
-                        .filter_map(|b| {
-                            last.get(&b.identity)
-                                .map(|t| t.saturating_add(b.min_interval_ms))
-                        })
+                        .map(|b| paced.pacer.next_start(&b.identity))
                         .max()
                         .unwrap_or(0);
                     if start > clock.now() {
@@ -935,7 +942,6 @@ impl PreparedRun {
                     };
                     for b in bindings {
                         *held.entry(b.clone()).or_default() += 1;
-                        last.insert(b.clone(), clock.now());
                     }
                     let mut pages = self.spec.acquisition_pages.clone();
                     if let Some(bundle) = bundle {
@@ -966,7 +972,7 @@ impl PreparedRun {
                                 authorizer,
                                 signal,
                                 LiveSpend {
-                                    gate,
+                                    gate: paced,
                                     bindings: spend,
                                 },
                                 LiveSources {

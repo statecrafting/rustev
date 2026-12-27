@@ -3,6 +3,7 @@
 pub mod documents;
 pub mod gate;
 pub mod journal;
+mod pace;
 pub mod probe;
 pub use gate::JournalGate;
 mod reports;

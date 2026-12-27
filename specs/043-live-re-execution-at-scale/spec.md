@@ -1205,6 +1205,22 @@ exposure of an authorization rule. Tests: `crates/rustev-live/tests/run.rs`,
 `crates/rustev-live/crash/tests/crash.rs` and
 `crates/rustev-cli/tests/eval_live.rs`.
 
+**2026-12-27, attempts are paced per binding, as 3.8.1 states (no claim of this
+spec changes).** Per binding, at most `max_in_flight` attempts are outstanding
+and dispatch starts are `min_interval_ms` apart, whatever work item they belong
+to: retries, fallbacks and the probe count too. An attempt waits in the order it
+asked, before anything is reserved for it, and the wait counts in the case
+deadline; one that ends, is cancelled or meets its deadline makes room for the
+next. The runtime's `SpendGate` has a new method, `admit`, with no limit by
+default, and `crates/rustev-live/src/pace.rs` joins the reviewed archive list.
+Three tests of `crates/rustev-live/tests/run.rs` changed because they held the
+earlier limit per work item:
+`concurrent_items_finish_in_reverse_but_checkpoint_order_is_stable`,
+`binding_capacity_and_spacing_use_manual_time` and
+`output_failure_drains_in_flight_work_and_stops_admission`. Tests: these,
+`outstanding_attempts_per_binding_count_retries_and_fallbacks` and the unit
+tests of `pace.rs`.
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child

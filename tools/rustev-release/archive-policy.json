@@ -434,6 +434,7 @@
         "src/gate.rs",
         "src/journal.rs",
         "src/lib.rs",
+        "src/pace.rs",
         "src/probe.rs",
         "src/reports.rs",
         "src/run.rs"

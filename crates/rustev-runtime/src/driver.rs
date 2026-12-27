@@ -2189,6 +2189,22 @@ pub(crate) async fn drive(
                     Raced::Expired => return b.stop("deadline", Unresolved::DeadlineExceeded),
                 }
             };
+            // Always after the backend permit, so an attempt never waits for a
+            // permit while it holds a pass (spec 043, 3.8.1).
+            let pass = match cx.live {
+                None => None,
+                Some(live) => {
+                    let mut admit = live.admit(target);
+                    let mut timer = cx.rt.clock.sleep_until(cx.deadline());
+                    match race(&mut admit, cx.cancel, &mut timer).await {
+                        Raced::Done(pass) => Some(pass),
+                        Raced::Cancelled => return b.cancelled(),
+                        Raced::Expired => {
+                            return b.stop("deadline", Unresolved::DeadlineExceeded);
+                        }
+                    }
+                }
+            };
             if let Some(item) = cx.item_clock {
                 item.start(cx.now());
             }
@@ -2436,6 +2452,7 @@ pub(crate) async fn drive(
                         let (end, cancellation, remote, charge, dispatched_ms) =
                             attempt(cx, target, &req, &attempt_id, step.timeout).await;
                         drop(permit);
+                        drop(pass);
                         held.settle(charge);
                         if let Some(held) = spend_held {
                             held.settle(&charge);

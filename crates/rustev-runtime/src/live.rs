@@ -416,6 +416,18 @@ impl LiveCtx<'_> {
             .clone()
     }
 
+    /// Wait for the gate to admit another attempt on this target (spec 043,
+    /// 3.8.1); without a gate there is nothing to wait for.
+    pub(crate) fn admit<'s>(
+        &'s self,
+        target: &'s Target,
+    ) -> rustev_core::seams::BoxFuture<'s, crate::AttemptPass> {
+        match &self.spend {
+            Some(spend) => spend.gate.admit(&target.backend_id, &target.artifact),
+            None => Box::pin(std::future::ready(Box::new(()) as crate::AttemptPass)),
+        }
+    }
+
     pub(crate) fn reserve_spend(
         &self,
         cx: &DecisionCtx<'_, '_>,

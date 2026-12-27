@@ -284,8 +284,15 @@ async fn concurrent_items_finish_in_reverse_but_checkpoint_order_is_stable() {
     let cancel = CancelSignal::new();
     let running = p.execute(&r.rt, j, &h, &r.clock, &cancel);
     let driver = async {
-        until(|| head.gated().len() == 6).await;
-        for id in head.gated().into_iter().filter(|id| id.contains("%2Fy/")) {
+        // Two attempts at a time: x keeps one open while y's follow.
+        until(|| head.gated().len() == 2).await;
+        let mut first = head.gated();
+        let kept = first.pop().unwrap();
+        assert!(kept.contains("%2Fx/"));
+        assert!(head.release(&first[0], ok(task(&first[0]), 1)));
+        for _ in 0..4 {
+            until(|| head.gated().len() == 2).await;
+            let id = head.gated().into_iter().find(|id| *id != kept).unwrap();
             assert!(head.release(&id, ok(task(&id), 1)));
         }
         until(|| {
@@ -326,24 +333,28 @@ async fn binding_capacity_and_spacing_use_manual_time() {
     let h = Host(None);
     let cancel = CancelSignal::new();
     let driver = async {
-        for n in 1..=3 {
-            until(|| head.dispatched().len() == 3 + n && head.gated().len() == 1).await;
+        // Three probe attempts, then x's three, then y's.
+        for n in 1..=9 {
+            until(|| head.dispatched().len() == n).await;
+            settle().await;
+            assert_eq!(head.dispatched().len(), n);
+            assert!(head.gated().len() <= 1);
             assert!(
-                head.dispatched()
-                    .iter()
-                    .filter(|s| dataset(s))
-                    .all(|s| s.contains("%2Fx/"))
+                (n > 6)
+                    || head
+                        .dispatched()
+                        .iter()
+                        .filter(|s| dataset(s))
+                        .all(|s| s.contains("%2Fx/"))
             );
             release_all(&head);
-        }
-        until(|| r.clock.pending_delays().contains(&100)).await;
-        r.clock.advance(99);
-        settle().await;
-        assert_eq!(head.dispatched().len(), 6);
-        r.clock.advance(1);
-        for n in 1..=3 {
-            until(|| head.dispatched().len() == 6 + n && head.gated().len() == 1).await;
-            release_all(&head);
+            if n < 9 {
+                until(|| r.clock.pending_delays().contains(&100)).await;
+                r.clock.advance(99);
+                settle().await;
+                assert_eq!(head.dispatched().len(), n);
+                r.clock.advance(1);
+            }
         }
     };
     let (out, ()) = tokio::join!(p.execute(&r.rt, j, &h, &r.clock, &cancel), driver);
@@ -383,6 +394,82 @@ fn two_binding_spec() -> RunSpec {
     second.identity.artifact = replica.artifact;
     s.config.bindings.push(second);
     s
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn outstanding_attempts_per_binding_count_retries_and_fallbacks() {
+    let dir = Dir::new();
+    let gated = |d| {
+        Scripted::new(d, |c| {
+            if dataset(&c.attempt_id) {
+                Answer::Gate
+            } else {
+                ok(c.task(), 1)
+            }
+        })
+    };
+    let (head, replica) = (gated(linear_head()), gated(linear_head_replica()));
+    let r = rig(config(8, 0, 3), &[(head.clone(), 8), (replica.clone(), 8)]);
+    let p = prepare(two_binding_spec(), dir.options()).unwrap();
+    let (h, cancel) = (Host(None), CancelSignal::new());
+    // Three primary attempts each, then the head's retry and the replica's
+    // fallback. The replica answers only once the fallback also waits.
+    let steps = [
+        (2, 2, true),
+        (2, 2, false),
+        (2, 2, false),
+        (1, 2, true),
+        (0, 2, true),
+        (0, 1, true),
+        (0, 0, false),
+    ];
+    let driver = async {
+        for (n, (on_head, on_replica, release)) in steps.into_iter().enumerate() {
+            for (backend, out) in [(&head, on_head), (&replica, on_replica)] {
+                until(|| backend.gated().len() == out).await;
+                settle().await;
+                assert_eq!(backend.gated().len(), out, "step {n}");
+            }
+            for (backend, release) in [(&head, true), (&replica, release)] {
+                // The topic goes first, so its later attempts still compete.
+                let ids = backend.gated();
+                let first = ids.iter().find(|i| i.contains("/topic/")).or(ids.first());
+                let Some(id) = first.filter(|_| release) else {
+                    continue;
+                };
+                let failure =
+                    |class| Answer::Fail(class, "SYNTHETIC".into(), Charge::Observed { units: 1 });
+                let answer = if !id.contains("%2Fb%2F") || !id.contains("/topic/") {
+                    ok(task(id), 1)
+                } else if id.ends_with("/1") {
+                    failure(AdapterFailure::Transient)
+                } else if id.ends_with("/2") {
+                    failure(AdapterFailure::Permanent)
+                } else {
+                    ok(task(id), 1)
+                };
+                assert!(backend.release(id, answer));
+            }
+        }
+    };
+    let (out, ()) = tokio::join!(
+        p.execute(&r.rt, dir.journal(), &h, &r.clock, &cancel),
+        driver
+    );
+    let out = out.unwrap();
+    assert_eq!(out.status, RunStatus::EvaluatedLive);
+    assert!(
+        out.items
+            .iter()
+            .all(|(_, s)| matches!(s, ItemState::Completed { .. })),
+        "{:?}",
+        out.items
+    );
+    // Three probe calls each, and four attempts each.
+    assert_eq!(
+        (head.dispatched().len(), replica.dispatched().len()),
+        (7, 7)
+    );
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -1137,13 +1224,14 @@ async fn output_failure_drains_in_flight_work_and_stops_admission() {
     let h = Host(None);
     let cancel = CancelSignal::new();
     let driver = async {
-        until(|| head.gated().len() == 6).await;
+        until(|| head.gated().len() == 2).await;
         std::fs::remove_dir(dir.0.join("out/cases")).unwrap();
         std::fs::write(dir.0.join("out/cases"), b"SYNTHETIC write failure").unwrap();
-        for id in head.gated().into_iter().filter(|id| id.contains("%2Fx/")) {
-            assert!(head.release(&id, ok(task(&id), 1)));
+        while head.dispatched().len() < 9 {
+            assert!(head.dispatched().iter().all(|id| !id.contains("%2Fz/")));
+            release_all(&head);
+            settle().await;
         }
-        settle().await;
         assert!(head.dispatched().iter().all(|id| !id.contains("%2Fz/")));
         release_all(&head);
     };
