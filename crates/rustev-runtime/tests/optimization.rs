@@ -9,7 +9,9 @@ use std::sync::Arc;
 
 use common::*;
 use rustev_contract::Document;
-use rustev_contract::execution::{CostPolicy, Delay, ExecutionPolicy, FailureClass as F};
+use rustev_contract::execution::{
+    AttemptTimeout, CostPolicy, Delay, ExecutionPolicy, FailureClass as F,
+};
 use rustev_contract::judgment::Unresolved;
 use rustev_contract::optimization::{
     BatchChargeAllocation, BatchPolicy, EvictionOrder, ExpiryBasis, MemoryCachePolicy,
@@ -1021,6 +1023,270 @@ async fn after_a_raised_signal_the_remote_end_is_ignored() {
                 (3, 0),
                 "{case}"
             );
+        }
+    }
+}
+
+/// The member count of each batch, in dispatch order.
+fn batch_sizes(backend: &Scripted) -> Vec<usize> {
+    backend
+        .events()
+        .iter()
+        .filter_map(|e| match e {
+            Event::BatchDispatched(_, ids) => Some(ids.len()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Spec 017, 3.5: every member is admitted and reserved on its own under the
+/// decision's cap. The members the budget admits share one batch; the other
+/// is refused as its independent execution is.
+#[tokio::test(flavor = "current_thread")]
+async fn a_member_the_budget_refuses_is_not_in_the_batch() {
+    let mut policy = batch_policy(3);
+    policy.cost = CostPolicy::Hard { max_units: 2 };
+    let mut runs = vec![];
+    for parallel in [1, 3] {
+        let backend = answering(linear_head()).with_batch();
+        let rig = rig(config(1, 0, parallel), &[(backend.clone(), 3)]);
+        let plan = rig.rt.prepare(support_compiled(Some(&policy))).unwrap();
+        let decided = rig
+            .rt
+            .decide(&plan, request("budget-member"), &CancelSignal::new())
+            .await
+            .unwrap();
+        runs.push((decided, batch_sizes(&backend), backend.dispatched().len()));
+    }
+    let (independent, sizes, sent) = &runs[0];
+    assert!(sizes.is_empty());
+    assert_eq!(*sent, 2);
+    let (batched, sizes, sent) = &runs[1];
+    assert_eq!(*sizes, [2]);
+    assert_eq!(*sent, 2);
+    assert_same_requests(independent, batched);
+    let refused: Vec<_> = batched
+        .record
+        .requests
+        .iter()
+        .filter(|r| r.attempts.is_empty())
+        .collect();
+    assert_eq!(refused.len(), 1);
+    assert_eq!(
+        refused[0].result,
+        RequestResult::Failed(Unresolved::BudgetExhausted {
+            resource: "cost".into()
+        })
+    );
+    assert_eq!(batched.record.cost.observed, 2);
+    assert!(batched.record.cost.within_guaranteed_cap);
+}
+
+/// Spec 017, 3.3: member count, members per scope, backend work and
+/// canonical bytes are each a hard bound on one batch. Every request is
+/// still sent once.
+#[tokio::test(flavor = "current_thread")]
+async fn each_batch_bound_limits_the_batch_and_no_request_is_lost() {
+    let lengths = Arc::new(std::sync::Mutex::new(vec![]));
+    let run = |edit: &dyn Fn(&mut BatchPolicy)| {
+        let mut policy = batch_policy(3);
+        edit(
+            policy
+                .optimization
+                .as_mut()
+                .unwrap()
+                .batch
+                .as_mut()
+                .unwrap(),
+        );
+        let lengths = lengths.clone();
+        async move {
+            let seen = lengths.clone();
+            let backend = Scripted::new(linear_head(), move |c| {
+                let bytes =
+                    rustev_contract::canonical::canonical_value_bytes(&c.projection).unwrap();
+                seen.lock().unwrap().push(bytes.len() as u64);
+                ok(c.task(), 1)
+            })
+            .with_batch();
+            let rig = rig(config(1, 0, 3), &[(backend.clone(), 3)]);
+            let plan = rig.rt.prepare(support_compiled(Some(&policy))).unwrap();
+            let decided = rig
+                .rt
+                .decide(&plan, request("bounds"), &CancelSignal::new())
+                .await
+                .unwrap();
+            assert!(matches!(decided.completion, Completion::Judged(_)));
+            assert_eq!(backend.dispatched().len(), 3);
+            batch_sizes(&backend)
+        }
+    };
+    let no_batch: Vec<usize> = vec![];
+    assert_eq!(run(&|_| {}).await, [3]);
+    let sizes = lengths.lock().unwrap().clone();
+    let total: u64 = sizes.iter().sum();
+    let least = *sizes.iter().min().unwrap();
+    assert_eq!(run(&|p| p.max_canonical_bytes = total).await, [3]);
+    assert_eq!(run(&|p| p.max_canonical_bytes = total - 1).await, [2]);
+    assert_eq!(run(&|p| p.max_canonical_bytes = least - 1).await, no_batch);
+    assert_eq!(run(&|p| p.max_members_per_scope = 2).await, [2]);
+    assert_eq!(run(&|p| p.max_backend_work = 2).await, [2]);
+    let two = |p: &mut BatchPolicy| (p.max_members, p.max_members_per_scope) = (2, 2);
+    assert_eq!(run(&two).await, [2]);
+}
+
+/// Spec 017, 3.3 and I-1: a step with an attempt timeout or a fallback is
+/// sent on its own and keeps that behavior; the other steps still batch.
+#[tokio::test(flavor = "current_thread")]
+async fn a_step_with_a_timeout_or_a_fallback_keeps_it_and_is_not_batched() {
+    for fallback in [false, true] {
+        let backend = Scripted::new(linear_head(), move |c| match c.task() {
+            "support.topic" if fallback => Answer::Fail(
+                AdapterFailure::Permanent,
+                "outage".into(),
+                Charge::Observed { units: 0 },
+            ),
+            "support.topic" => Answer::Gate,
+            task => ok(task, 1),
+        })
+        .with_batch();
+        let replica = answering(linear_head_replica());
+        let rig = rig(
+            config(1, 0, 3),
+            &[(backend.clone(), 3), (replica.clone(), 3)],
+        );
+        let mut topic = step_exec("topic", 1, &[], Delay::None, &[], &[]);
+        if fallback {
+            topic = step_exec("topic", 1, &[], Delay::None, &[REPLICA], &[F::Permanent]);
+        } else {
+            topic.attempt_timeout = AttemptTimeout::Ms(50);
+        }
+        let mut policy = batch_policy(3);
+        policy.steps = vec![topic];
+        let plan = Arc::new(rig.rt.prepare(support_compiled(Some(&policy))).unwrap());
+        let running = start(&rig, &plan, "own-step", &CancelSignal::new());
+        if !fallback {
+            until(|| backend.gated().len() == 1).await;
+            settle().await;
+            rig.clock.advance(50);
+        }
+        let decided = decided(done(running).await);
+        for e in backend.events() {
+            if let Event::BatchDispatched(_, ids) = e {
+                assert!(ids.iter().all(|id| task_of(id) != "support.topic"));
+            }
+        }
+        assert_eq!(batch_sizes(&backend), [2], "the other two steps");
+        let topic = step(&decided, "topic");
+        if fallback {
+            assert_eq!(topic.result, RequestResult::Output { target: 1 });
+            assert_eq!(replica.dispatched().len(), 1);
+        } else {
+            assert!(
+                matches!(
+                    topic.attempts[0].end,
+                    AttemptEnd::Failed {
+                        class: F::TimedOut,
+                        ..
+                    }
+                ),
+                "{:?}",
+                topic.attempts[0].end
+            );
+        }
+    }
+}
+
+/// Spec 017, 3.3: two answers for one member are that member's invalid
+/// output; its siblings keep their own results.
+#[tokio::test(flavor = "current_thread")]
+async fn a_duplicated_batch_member_answer_is_that_members_invalid_output() {
+    let (independent, batched, _) = independent_and_batched(
+        || answering(linear_head()).with_batch_duplicating("support.frustration"),
+        "general-batch-duplicate",
+    )
+    .await;
+    let detail = "duplicate batch member response";
+    let twice = step(&batched, "frustration");
+    assert_eq!(
+        twice.result,
+        RequestResult::Failed(Unresolved::InvalidBackendOutput {
+            detail: detail.into()
+        })
+    );
+    assert_eq!(
+        twice.attempts[0].end,
+        AttemptEnd::Failed {
+            class: F::InvalidOutput,
+            detail: detail.into(),
+        }
+    );
+    for sibling in ["topic", "explicit_deadline"] {
+        assert_eq!(
+            step(&batched, sibling).result,
+            step(&independent, sibling).result
+        );
+    }
+}
+
+/// Spec 017, 3.3: members whose deadline passes before the send, while they
+/// wait for a backend permit or while their cost is disclosed, are never
+/// dispatched, and their reservations are released.
+#[tokio::test(flavor = "current_thread")]
+async fn batch_members_expired_before_send_are_never_dispatched() {
+    for during_disclosure in [false, true] {
+        let ledger = Arc::new(rustev_runtime::Ledger::new(CostPolicy::Hard {
+            max_units: 100,
+        }));
+        let backend = gate_all(linear_head()).with_batch();
+        let rig = rig_with(
+            config(2, 0, 3),
+            &[(backend.clone(), 1)],
+            SinkAnswer::Ack,
+            Some(ledger.clone()),
+        );
+        let plan = Arc::new(
+            rig.rt
+                .prepare(support_compiled(Some(&batch_policy(3))))
+                .unwrap(),
+        );
+        let mut req = request("expiring");
+        req.deadline_ms = Some(100);
+        let mut held = None;
+        if during_disclosure {
+            let clock = rig.clock.clone();
+            *backend.before_bound.lock().unwrap() = Some(Box::new(move || clock.advance(40)));
+        } else {
+            // An unoptimized decision holds the backend's only permit.
+            let holder = Arc::new(rig.rt.prepare(support_compiled(None)).unwrap());
+            held = Some(start(&rig, &holder, "holder", &CancelSignal::new()));
+            until(|| backend.gated().len() == 1).await;
+            settle().await;
+        }
+        let before = ledger.reserved();
+        let waiting = start_req(&rig, &plan, req, &CancelSignal::new());
+        if !during_disclosure {
+            settle().await;
+            assert_eq!(ledger.reserved(), before + 3, "the members wait");
+            rig.clock.advance(100);
+        }
+        let decided = decided(done(waiting).await);
+        assert_eq!(batch_count(&backend), 0);
+        for r in &decided.record.requests {
+            assert!(r.attempts.is_empty());
+            assert_eq!(
+                r.result,
+                RequestResult::Failed(Unresolved::DeadlineExceeded)
+            );
+        }
+        let cost = &decided.record.cost;
+        assert_eq!((cost.observed, cost.liability), (0, 0));
+        assert_eq!(ledger.reserved(), before);
+        if let Some(held) = held {
+            while release_all(&backend) > 0 {
+                settle().await;
+            }
+            decided_ok(done(held).await);
         }
     }
 }

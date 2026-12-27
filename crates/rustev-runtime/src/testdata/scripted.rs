@@ -90,6 +90,7 @@ pub struct Scripted {
     text_counts: Mutex<Vec<usize>>,
     batch_dispatch: Mutex<bool>,
     batch_omit_task: Mutex<Option<String>>,
+    batch_duplicate_task: Mutex<Option<String>>,
     /// Per-task cost bounds that override `bound`.
     task_bounds: Mutex<BTreeMap<String, CostBound>>,
 }
@@ -115,6 +116,7 @@ impl Scripted {
             text_counts: Mutex::new(vec![]),
             batch_dispatch: Mutex::new(false),
             batch_omit_task: Mutex::new(None),
+            batch_duplicate_task: Mutex::new(None),
             task_bounds: Mutex::new(BTreeMap::new()),
         })
     }
@@ -151,6 +153,13 @@ impl Scripted {
     pub fn with_batch_omitting(self: Arc<Self>, task: &str) -> Arc<Self> {
         *self.batch_enabled.lock().unwrap() = true;
         *self.batch_omit_task.lock().unwrap() = Some(task.into());
+        self
+    }
+
+    /// Answer this task's batch member twice.
+    pub fn with_batch_duplicating(self: Arc<Self>, task: &str) -> Arc<Self> {
+        *self.batch_enabled.lock().unwrap() = true;
+        *self.batch_duplicate_task.lock().unwrap() = Some(task.into());
         self
     }
 
@@ -303,6 +312,7 @@ impl DecisionBackend for Handle {
             .push(call.members.iter().map(|m| text_count(&m.projection)).sum());
         s.push(Event::BatchDispatched(call.batch_id, ids));
         let omit = s.batch_omit_task.lock().unwrap().clone();
+        let duplicate = s.batch_duplicate_task.lock().unwrap().clone();
         let mut members = Vec::new();
         for member in call.members {
             let task =
@@ -313,7 +323,11 @@ impl DecisionBackend for Handle {
             let answer = s.call(&member.attempt_id, &member.projection, &member.cx);
             members.push((
                 member.attempt_id.clone(),
-                omit.as_deref() == Some(task.as_str()),
+                if omit.as_deref() == Some(task.as_str()) {
+                    0
+                } else {
+                    1 + usize::from(duplicate.as_deref() == Some(task.as_str()))
+                },
                 answer_future(s.clone(), member.attempt_id, member.cancel, answer),
             ));
         }
@@ -339,7 +353,7 @@ impl DecisionBackend for Handle {
             let mut estimated = false;
             let mut unknown = false;
             let mut acks = Vec::new();
-            for ((id, omitted, _), r) in members.into_iter().zip(done) {
+            for ((id, answers, _), r) in members.into_iter().zip(done) {
                 let r = r.expect("every member finished");
                 match r.charge {
                     Charge::Observed { units } => known += units,
@@ -350,10 +364,10 @@ impl DecisionBackend for Handle {
                     Charge::Unknown => unknown = true,
                 }
                 acks.push(r.cancel);
-                if !omitted {
+                for _ in 0..answers {
                     reports.push(BatchMemberReport {
-                        attempt_id: id,
-                        result: r.result,
+                        attempt_id: id.clone(),
+                        result: r.result.clone(),
                     });
                 }
             }
