@@ -1198,6 +1198,11 @@ and the adapter (no scores document, since `--scores` is refused with
 `version_3_repeat_evaluates_the_measures_in_every_run` in
 `crates/rustev-cli/tests/eval.rs`). Found by spec 039's Bedrock swap test.
 
+**2026-12-26, test only (no claim of this spec changes).** Tests now hold the
+bounds of gold maps (3.3.2); the exclusions, list paths and origin metrics of
+3.4; what a score may be (3.5.2, 3.7.5); and a judged level outside the scale
+(3.8.3). File: `crates/rustev-eval/tests/edges_041.rs`.
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child faithfully
