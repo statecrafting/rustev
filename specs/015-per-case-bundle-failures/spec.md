@@ -199,6 +199,12 @@ text is kept as the record of what was asked.
   oversized bundle reported as corrupt, and fitting skipping a failure as
   missing.
 
+**2026-12-26, test only (no claim of this spec changes).** Tests now hold that
+a bundle that exists and cannot be opened is inaccessible, never missing, for
+`eval` and `calibrate fit` (3.3), that a valid bundle of exactly the document
+limit is evaluated (3.1.1), and that a larger file cannot use up the command's
+read budget (section 5).
+
 ## Verification
 
 ```verify:cli
