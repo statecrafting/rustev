@@ -1076,12 +1076,12 @@ async fn run_exchange(
                     Some(code) => {
                         let reported = parse_refusal(&body);
                         fill_record(&mut record, &reported);
-                        // A refusal is charged only as reported: a stated
-                        // cost that cannot be read stays `unknown` (3.6.4).
+                        // A refusal is charged only as reported (3.6.4): from
+                        // its cost, else from its usage, else `unknown` when
+                        // it stated a cost that cannot be read.
                         let charge = reported
-                            .cost
-                            .as_ref()
-                            .map(|_| exchange_charge(&reported, &inner.cost));
+                            .states_charge()
+                            .then(|| exchange_charge(&reported, &inner.cost));
                         if let Some(c) = charge {
                             record.exchange_charge = c;
                         }

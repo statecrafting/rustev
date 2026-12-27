@@ -76,6 +76,79 @@ async fn a_refusal_with_an_unusable_cost_is_charged_unknown() {
     assert_loopback_only();
 }
 
+/// 3.6.4 for a refusal: `observed` from a readable cost, else `estimated`
+/// from usage, else `unknown` when a cost was stated. The host's declaration
+/// about refusals decides only for one that states neither.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_refusal_is_charged_from_its_cost_then_its_usage() {
+    // 100 input tokens at 42 units; output has no price.
+    let usage = json!({"inputTokens": 100, "outputTokens": 10});
+    let estimated = Charge::Estimated { units: 4_200 };
+    let free = Charge::Observed { units: 0 };
+    for (name, cost, usage, charged, uncharged) in [
+        ("usage", None, Some(&usage), estimated, estimated),
+        (
+            "text and usage",
+            Some(json!("SYNTHETIC")),
+            Some(&usage),
+            estimated,
+            estimated,
+        ),
+        (
+            "number and usage",
+            Some(json!(0.5)),
+            Some(&usage),
+            estimated,
+            estimated,
+        ),
+        (
+            "number",
+            Some(json!(0.5)),
+            None,
+            Charge::Unknown,
+            Charge::Unknown,
+        ),
+        (
+            "cost and usage",
+            Some(json!("0.000000042")),
+            Some(&usage),
+            Charge::Observed { units: 42 },
+            Charge::Observed { units: 42 },
+        ),
+        ("null", Some(json!(null)), None, Charge::Unknown, free),
+        ("neither", None, None, Charge::Unknown, free),
+    ] {
+        let mut body = json!({
+            "error": {"type": "rate_limit_exceeded"},
+            "providerMetadata": metadata(None),
+        });
+        if let Some(c) = &cost {
+            body["providerMetadata"]["gateway"]["cost"] = c.clone();
+        }
+        if let Some(u) = usage {
+            body["usage"] = u.clone();
+        }
+        let g =
+            gateway(move |_| Canned::Reply(429, vec![], serde_json::to_vec(&body).unwrap())).await;
+        for (refusals_charged, expected) in [(true, charged), (false, uncharged)] {
+            let mut cfg = config(&g.url(), JevBinding::gateway());
+            cfg.cost.refusals_charged = refusals_charged;
+            let (b, sink) = adapter_with(cfg, None);
+            let p = boolean_projection();
+            let r = call(&b, "refused/1", &p, 5_000, &CancelSignal::new()).await;
+            assert_eq!(code(&r), "rate_limited", "{name}");
+            assert_eq!(r.charge, expected, "{name}, {refusals_charged}");
+            let record = &sink.records()[0];
+            assert_eq!(record.members[0].charge, expected, "{name}");
+            if matches!(cost, Some(serde_json::Value::Number(_))) {
+                assert_eq!(record.reported_cost, None, "{name}");
+                assert_eq!(record.provider_extras["gateway.cost"], "0.5", "{name}");
+            }
+        }
+    }
+    assert_loopback_only();
+}
+
 /// A sink that raises `signal` when a record arrives and holds the record
 /// until it is let go. It blocks its thread, so nothing here waits on a
 /// tokio timer while it holds one.
