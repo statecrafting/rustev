@@ -10,7 +10,7 @@ use rustev_contract::output::RawOutput;
 use rustev_contract::run::Charge;
 use rustev_contract::time::DurationMs;
 use rustev_core::seams::{
-    AdapterFailure, AttemptCall, CallContext, CancelAck, CancelSignal, DecisionBackend,
+    AdapterFailure, AttemptCall, CallContext, CancelAck, CancelSignal, DecisionBackend, RemoteEnd,
 };
 use serde_json::json;
 
@@ -514,6 +514,27 @@ fn standalone_infer_reports_output_failure_and_cancellation_honestly() {
     );
     // The cost disclosure is the same bound for every projection.
     assert_eq!(b.cost_bound(&proj), b.cost_bound(b"anything"));
+}
+
+/// Spec 013, 3.1: an in-process backend always reports that its work is over,
+/// whether it answered, failed or was cancelled.
+#[test]
+fn every_report_says_that_the_work_is_finished() {
+    let b = backend(&program(text_field(), json!({"a": "1"}), json!([]), "base"));
+    let cx = cx();
+    let good = projection(json!({"input:t": "x"}));
+    let bad = projection(json!({}));
+    let raised = CancelSignal::new();
+    raised.raise();
+    for (projection, cancel, failure) in [
+        (&good, CancelSignal::new(), None),
+        (&bad, CancelSignal::new(), Some(AdapterFailure::Permanent)),
+        (&good, raised, Some(AdapterFailure::Cancelled)),
+    ] {
+        let r = now(b.infer(call(projection, cancel, &cx)));
+        assert_eq!(r.result.err().map(|(f, _)| f), failure);
+        assert_eq!(r.remote, RemoteEnd::Finished, "{failure:?}");
+    }
 }
 
 /// A projection for the unit task whose `values` members are `raw` JSON.

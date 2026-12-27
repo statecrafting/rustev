@@ -19,7 +19,7 @@ use rustev_contract::run::{
     AttemptEnd, CancelAnswer, Cancellation, Charge, CostBound, RemoteState, RequestRecord,
     RequestResult,
 };
-use rustev_core::seams::{AdapterFailure, CancelSignal};
+use rustev_core::seams::{AdapterFailure, CancelSignal, RemoteEnd};
 use rustev_runtime::{Completion, Decided};
 
 const REPLICA: &str = "synthetic-linear-head-replica";
@@ -942,4 +942,85 @@ async fn disabled_optimization_adds_nothing_to_the_record() {
     );
     let bytes = decided.record.record_canonical().unwrap();
     assert!(!String::from_utf8(bytes).unwrap().contains("optimization"));
+}
+
+/// Spec 013, 3.2.2, on the batch path: when the adapter says the work may
+/// continue, every member is recorded so and the reported charge is not used.
+#[tokio::test(flavor = "current_thread")]
+async fn a_possibly_continuing_batch_keeps_its_reservations_as_liability() {
+    let backend = answering(linear_head())
+        .with_batch()
+        .with_remote(RemoteEnd::PossiblyContinuing);
+    let rig = rig(config(1, 0, 3), &[(backend.clone(), 1)]);
+    let plan = rig
+        .rt
+        .prepare(support_compiled(Some(&batch_policy(3))))
+        .unwrap();
+    let d = rig
+        .rt
+        .decide(&plan, request("batch-continuing"), &CancelSignal::new())
+        .await
+        .unwrap();
+    assert_eq!(batch_count(&backend), 1);
+    assert_eq!(d.record.requests.len(), 3);
+    for r in &d.record.requests {
+        let a = &r.attempts[0];
+        assert_eq!(a.cancellation, Cancellation::NotRequested);
+        assert_eq!(a.remote, RemoteState::PossiblyContinuing, "{}", r.step);
+        assert_eq!(a.cost.charge, Charge::Unknown, "{}", r.step);
+    }
+    assert_eq!((d.record.cost.observed, d.record.cost.liability), (0, 3));
+}
+
+/// Spec 013, 3.2 and section 5, row 3: a report obtained after the signal was
+/// raised is derived from its acknowledgement. The remote end is ignored, for
+/// the deadline and the caller's cancellation, alone and batched.
+#[tokio::test(flavor = "current_thread")]
+async fn after_a_raised_signal_the_remote_end_is_ignored() {
+    for batched in [false, true] {
+        for cancel_instead in [false, true] {
+            let case = format!("batched {batched}, cancelled {cancel_instead}");
+            let backend = gate_all(linear_head())
+                .with_batch()
+                .with_remote(RemoteEnd::PossiblyContinuing)
+                .with_on_cancel(OnCancel::Stop(Charge::Observed { units: 1 }));
+            let rig = rig(config(1, 0, 3), &[(backend.clone(), 3)]);
+            let policy = if batched {
+                batch_policy(3)
+            } else {
+                execution(CostPolicy::Hard { max_units: 100 }, vec![])
+            };
+            let plan = Arc::new(rig.rt.prepare(support_compiled(Some(&policy))).unwrap());
+            let mut req = request("late-report");
+            req.deadline_ms = Some(100);
+            let cancel = CancelSignal::new();
+            let running = start_req(&rig, &plan, req, &cancel);
+            until(|| backend.gated().len() == 3).await;
+            assert_eq!(batch_count(&backend), usize::from(batched), "{case}");
+            if cancel_instead {
+                cancel.raise();
+            } else {
+                rig.clock.advance(100);
+            }
+            let d = decided(done(running).await);
+            assert_eq!(d.record.requests.len(), 3, "{case}");
+            for r in &d.record.requests {
+                let a = &r.attempts[0];
+                assert_eq!(
+                    a.cancellation,
+                    Cancellation::Requested {
+                        answer: CancelAnswer::Stopped
+                    },
+                    "{case}"
+                );
+                assert_eq!(a.remote, RemoteState::Stopped, "{case}");
+                assert_eq!(a.cost.charge, Charge::Observed { units: 1 }, "{case}");
+            }
+            assert_eq!(
+                (d.record.cost.observed, d.record.cost.liability),
+                (3, 0),
+                "{case}"
+            );
+        }
+    }
 }
