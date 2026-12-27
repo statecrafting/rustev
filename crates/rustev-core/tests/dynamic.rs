@@ -628,3 +628,30 @@ fn hostile_text_in_every_caller_controlled_field_stays_escaped_data() {
         Err(DynamicUnresolved::InvalidOutput { .. })
     ));
 }
+
+/// 3.5: `min_top_mass` and `min_margin` are minimums, so a value equal to
+/// one passes. Every number here is exact in binary.
+#[test]
+fn a_mass_or_margin_equal_to_its_minimum_passes() {
+    let raw = dist(&[("billing", 0.75), ("shipping", 0.25), ("other", 0.0)]);
+    for (top, margin, rule) in [
+        ("0.75", "0.5", None),
+        ("0.750000001", "0.5", Some(AbstentionRule::MinTopMass)),
+        ("0.75", "0.500000001", Some(AbstentionRule::MinMargin)),
+    ] {
+        let mut v = question_json();
+        v["abstention"] =
+            serde_json::json!({"thresholds": {"min_top_mass": top, "min_margin": margin}});
+        let j = judge(&q_from(v).unwrap(), &cap(), &pinned(), &raw);
+        match rule {
+            None => assert_eq!(
+                j.abstention,
+                AbstentionDecision::Passed {
+                    top_mass: 0.75,
+                    margin: 0.5
+                }
+            ),
+            Some(rule) => assert_eq!(j.result, Err(DynamicUnresolved::Abstained { rule })),
+        }
+    }
+}

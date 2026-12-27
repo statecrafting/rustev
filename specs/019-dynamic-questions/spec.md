@@ -475,6 +475,14 @@ a capability and an outcome against their emitted schemas.
 **Owner review, 2026-10-21 (R-47).** The owner accepted the defaults
 and engineering choices in this implementation record as recorded.
 
+**2026-12-26, test only (no claim of this spec changes).** Tests now hold that
+the backend receives the host's call context and what is left of the budget
+(3.1, 3.5); that a longer host bound leaves the request's deadline, an adapter's
+panic is unknown liability, and a request that ends before dispatch frees the
+host's ledger (3.5); that a mass or margin equal to its minimum passes (3.5);
+what the outcome and its lineage bind (3.6); and that a diverged outcome is in
+no metric and a case requires its dataset's artifact (3.7).
+
 ## Questions settled by R-34
 
 The owner accepted each recommendation below when approving this spec.

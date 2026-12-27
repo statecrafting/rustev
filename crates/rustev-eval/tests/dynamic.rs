@@ -496,3 +496,60 @@ fn the_configuration_and_capability_must_bind_what_the_dataset_binds() {
         Err(DynamicEvalError::Binding(_))
     ));
 }
+
+/// 3.7: an outcome that does not follow from its own raw response is listed
+/// as incomparable and is in no denominator.
+#[tokio::test]
+async fn an_outcome_that_does_not_reproduce_is_in_no_metric() {
+    let d = dataset(vec![
+        case("a", Split::FinalTest, Some("billing"), false),
+        case("b", Split::FinalTest, Some("billing"), true),
+    ]);
+    let answer = dist(&[("billing", 0.9), ("shipping", 0.05), ("other", 0.05)]);
+    let b = Scripted::new(
+        &[("a", answer.clone()), ("b", answer)],
+        CostBound::Bounded { max_units: 2 },
+    );
+    let mut outcomes = BTreeMap::new();
+    for c in &d.cases {
+        outcomes.insert(c.id.clone(), ask(&c.question, &b).await);
+    }
+    let coverage = |outcomes: &BTreeMap<String, DynamicOutcome>| {
+        let r = evaluate(&d, &config(&d), &capability(), Split::FinalTest, outcomes).unwrap();
+        let m = r.metrics.iter().find(|m| m.name == "coverage").unwrap();
+        let listed: Vec<_> = r
+            .incomparable
+            .iter()
+            .map(|i| (i.case.clone(), i.reason.clone()))
+            .collect();
+        (m.value.clone(), listed)
+    };
+    assert_eq!(
+        coverage(&outcomes),
+        (MetricValue::Measured { value: 1.0, n: 2 }, vec![])
+    );
+    outcomes.get_mut("a").unwrap().result =
+        DynamicResult::Unresolved(rustev_contract::dynamic::DynamicUnresolved::DeadlineExceeded);
+    assert_eq!(
+        coverage(&outcomes),
+        (
+            MetricValue::Measured { value: 1.0, n: 1 },
+            vec![("a".to_string(), "diverged".to_string())]
+        )
+    );
+}
+
+/// 3.7: a dataset binds one artifact, and every case requires it.
+#[test]
+fn a_case_requires_the_datasets_artifact() {
+    let mut d = dataset(vec![case("a", Split::FinalTest, Some("billing"), true)]);
+    d.check().unwrap();
+    d.cases[0].question.artifact = rustev_contract::ids::ArtifactId::parse(TPL).unwrap();
+    assert_eq!(
+        d.check(),
+        Err(DynamicDatasetError::Case {
+            case: "a".into(),
+            detail: "the request requires another artifact".into()
+        })
+    );
+}

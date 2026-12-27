@@ -152,6 +152,10 @@ enum Script {
     Reply(DynamicReport),
     /// Wait for the attempt's cancellation signal.
     Gate(OnCancel),
+    /// Panic in `ask` itself, or in the future it returns.
+    Panic {
+        in_future: bool,
+    },
 }
 
 /// A SYNTHETIC scripted dynamic backend: not a production backend and no
@@ -165,6 +169,8 @@ struct Scripted {
     before_bound: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
     dispatches: AtomicUsize,
     projections: Mutex<Vec<(String, Vec<u8>, String)>>,
+    /// Remaining time, trace id and principal handle of each dispatch.
+    contexts: Mutex<Vec<(u64, String, Vec<u8>)>>,
 }
 
 impl Scripted {
@@ -177,6 +183,7 @@ impl Scripted {
             before_bound: Mutex::new(None),
             dispatches: AtomicUsize::new(0),
             projections: Mutex::new(vec![]),
+            contexts: Mutex::new(vec![]),
         })
     }
 
@@ -215,10 +222,17 @@ impl DynamicBackend for Scripted {
             call.projection.to_vec(),
             call.template.name.clone(),
         ));
+        self.contexts.lock().unwrap().push((
+            call.cx.remaining_ms.0,
+            call.cx.trace_id.clone(),
+            call.cx.principal_handle.clone(),
+        ));
         let script = self.script.lock().unwrap().clone();
         let cancel = call.cancel.clone();
         match script {
             Script::Reply(r) => Box::pin(async move { r }),
+            Script::Panic { in_future: false } => panic!("scripted panic"),
+            Script::Panic { in_future: true } => Box::pin(async { panic!("scripted panic") }),
             Script::Gate(on_cancel) => Box::pin(std::future::poll_fn(move |cx| {
                 if cancel.poll_raised(cx).is_pending() {
                     return Poll::Pending;
@@ -874,4 +888,133 @@ async fn evidence_is_delivered_and_a_failed_delivery_never_changes_the_outcome()
     )
     .await;
     assert_eq!(none.delivery, DynamicDelivery::NotRequested);
+}
+
+/// 3.1 and 3.5: the backend is called with the host's trace id and principal
+/// handle, and with what is left of the one budget.
+#[tokio::test]
+async fn the_backend_receives_the_call_context_and_the_remaining_budget() {
+    let clock = ManualClock::new();
+    let b = Scripted::new(reply(dist(&[
+        ("billing", 0.9),
+        ("shipping", 0.05),
+        ("other", 0.05),
+    ])));
+    let c2 = clock.clone();
+    *b.before_bound.lock().unwrap() = Some(Box::new(move || c2.advance(300)));
+    let o = ask_dynamic(&q(), &*b, bounds(&clock), cx(), &CancelSignal::new())
+        .await
+        .outcome;
+    assert!(matches!(o.result, DynamicResult::Proposal(_)));
+    assert_eq!(
+        *b.contexts.lock().unwrap(),
+        [(700, "trace".to_string(), b"p".to_vec())]
+    );
+}
+
+/// 3.5: a host bound longer than the request's deadline leaves it unchanged.
+#[tokio::test]
+async fn a_longer_host_bound_leaves_the_requests_deadline() {
+    let clock = ManualClock::new();
+    let b = Scripted::new(Script::Gate(OnCancel::Ignore));
+    let q = q();
+    let mut bd = bounds(&clock);
+    bd.deadline_ms = Some(5_000);
+    let never = CancelSignal::new();
+    let fut = ask_dynamic(&q, &*b, bd, cx(), &never);
+    let advance = async {
+        tokio::task::yield_now().await;
+        clock.advance(1_000);
+        tokio::task::yield_now().await;
+        // Past the host bound too, so the wait always ends.
+        clock.advance(4_000);
+    };
+    let (asked, ()) = tokio::join!(fut, advance);
+    let o = asked.outcome;
+    assert_eq!(o.timing.deadline_ms, 1_000);
+    assert_eq!(unresolved(&o), &DynamicUnresolved::DeadlineExceeded);
+}
+
+/// 3.5: work that was dispatched to an adapter that then panicked has an
+/// unknown charge, kept as liability in both ledgers.
+#[tokio::test]
+async fn an_adapter_panic_is_a_named_failure_with_unknown_liability() {
+    for in_future in [false, true] {
+        let shared = Ledger::new(CostPolicy::Hard { max_units: 100 });
+        let clock = ManualClock::new();
+        let b = Scripted::new(Script::Panic { in_future });
+        let mut bd = bounds(&clock);
+        bd.shared_ledger = Some(&shared);
+        let o = ask_dynamic(&q(), &*b, bd, cx(), &CancelSignal::new())
+            .await
+            .outcome;
+        assert!(
+            matches!(
+                unresolved(&o),
+                DynamicUnresolved::BackendFailed {
+                    class: FailureClass::AdapterFault,
+                    ..
+                }
+            ),
+            "{:?}",
+            o.result
+        );
+        assert_eq!(b.dispatches(), 1, "one attempt, no retry");
+        let a = o.attempt.as_ref().unwrap();
+        assert_eq!(a.remote, RemoteState::PossiblyContinuing);
+        assert_eq!(a.cost.charge, Charge::Unknown);
+        for cost in [&o.cost, &shared.summary()] {
+            assert_eq!((cost.observed, cost.liability), (0, 4));
+            assert_eq!(cost.final_cost, FinalCost::Unknown);
+            assert!(!cost.within_guaranteed_cap);
+        }
+        round_trips(&o);
+    }
+}
+
+/// 3.5: a request that ends before dispatch returns its reservation to the
+/// host's ledger.
+#[tokio::test]
+async fn a_request_that_ends_before_dispatch_frees_the_shared_ledger() {
+    let shared = Ledger::new(CostPolicy::Hard { max_units: 100 });
+    let clock = ManualClock::new();
+    let b = Scripted::new(reply(dist(&[("billing", 1.0)])));
+    let c2 = clock.clone();
+    *b.before_bound.lock().unwrap() = Some(Box::new(move || c2.advance(1_000)));
+    let mut bd = bounds(&clock);
+    bd.shared_ledger = Some(&shared);
+    let o = ask_dynamic(&q(), &*b, bd, cx(), &CancelSignal::new())
+        .await
+        .outcome;
+    assert_eq!(unresolved(&o), &DynamicUnresolved::DeadlineExceeded);
+    assert_eq!(b.dispatches(), 0);
+    assert_eq!(shared.reserved(), 0);
+    let cost = shared.summary();
+    assert_eq!((cost.observed, cost.liability), (0, 0));
+}
+
+/// 3.6: the outcome binds the request's scope and privacy options, and the
+/// proposal's lineage names the backend and its artifact.
+#[tokio::test]
+async fn the_outcome_binds_scope_and_privacy_and_the_lineage_its_backend() {
+    let mut s = Arc::try_unwrap(Scripted::new(reply(dist(&[
+        ("billing", 0.1),
+        ("shipping", 0.8),
+        ("other", 0.1),
+    ]))))
+    .ok()
+    .unwrap();
+    s.capability.as_mut().unwrap().privacy = vec!["zero_retention".into()];
+    let mut v = question_json();
+    v["privacy"] = serde_json::json!(["zero_retention"]);
+    let q = q_from(v);
+    let o = ask(&q, &s).await;
+    assert_eq!(o.scope, q.question().scope);
+    assert_eq!(o.privacy, ["zero_retention"]);
+    let DynamicResult::Proposal(p) = &o.result else {
+        panic!("{:?}", o.result);
+    };
+    assert_eq!(p.lineage.backend_id, "scripted");
+    assert_eq!(p.lineage.artifact.as_str(), ART);
+    round_trips(&o);
 }
