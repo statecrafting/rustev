@@ -1,6 +1,7 @@
-//! Spec 042 3.2.1, 3.5.3, 3.6.1, 3.12 and 3.13: what a listener checks
-//! before a request reaches a handler, the retained-bytes bound, preloaded
-//! bundles, and what the service reports about itself. SYNTHETIC only.
+//! Spec 042 3.2.1, 3.5.3, 3.6.1, 3.6.4, 3.12 and 3.13: what a listener
+//! checks before a request reaches a handler, the retained-bytes bound, the
+//! cancel wait, preloaded bundles, and what the service reports about
+//! itself. SYNTHETIC only.
 
 use std::collections::BTreeMap;
 use std::sync::{
