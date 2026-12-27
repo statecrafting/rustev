@@ -329,18 +329,28 @@ pub(crate) fn resolve(
     Ok(out)
 }
 
-pub(crate) fn dependencies(g: &Generate, def: &Definition) -> Vec<String> {
-    let mut refs: Vec<_> = g.projection.iter().chain(&g.carry).cloned().collect();
-    refs.extend(g.template.params.values().filter_map(|b| match b {
+/// The references a prompt template binds its parameters to.
+pub(crate) fn template_refs(t: &TemplateRef) -> impl Iterator<Item = String> + '_ {
+    t.params.values().filter_map(|b| match b {
         TemplateBinding::Reference(r) => Some(r.clone()),
         _ => None,
-    }));
+    })
+}
+/// The references the step itself declares, outside its backstop texts.
+pub(crate) fn own_refs(g: &Generate) -> Vec<String> {
+    let mut refs: Vec<_> = g.projection.iter().chain(&g.carry).cloned().collect();
+    refs.extend(template_refs(&g.template));
     if let ModelForEach::List(f) = &g.for_each {
         refs.push(f.over.clone());
         if let ItemSource::List { list, .. } = &f.items {
             refs.push(list.clone());
         }
     }
+    refs
+}
+
+pub(crate) fn dependencies(g: &Generate, def: &Definition) -> Vec<String> {
+    let mut refs = own_refs(g);
     for params in matching(g, def) {
         for p in params {
             if let ParamSource::Ref(r) = &p.value {

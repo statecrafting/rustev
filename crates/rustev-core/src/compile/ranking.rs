@@ -4,7 +4,7 @@ use rustev_contract::descriptor::{ListwiseScores, RankingMode};
 use rustev_contract::ranking::*;
 use rustev_contract::ranking_result::{PermutationGenerator, RankBinding};
 
-pub(super) fn refs(body: &StepBody) -> Vec<String> {
+pub(crate) fn refs(body: &StepBody) -> Vec<String> {
     let mut out = vec![];
     match body {
         StepBody::Rank(r) => {

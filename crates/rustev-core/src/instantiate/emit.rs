@@ -3,6 +3,7 @@ use super::*;
 use rustev_contract::{
     Document,
     definition::{Candidates, Definition, ItemSource, StepBody},
+    extraction::ExtractionVocabulary,
     limits::DEFINITION_V1,
     parameter::ParamType,
     plan::{Instantiation, ProfileChain, ResolvedParameter},
@@ -288,14 +289,23 @@ fn item_refs(d: &Definition, item: &Item) -> Vec<String> {
                     }
                 }
             }
-            // Acquisition compilation is refused in phase (b).
-            StepBody::Acquire(_)
-            | StepBody::Widen(_)
-            | StepBody::Generate(_)
-            | StepBody::Extract(_)
-            | StepBody::AcceptModelDerived(_)
-            | StepBody::Rank(_)
-            | StepBody::Select(_) => {}
+            body @ (StepBody::Acquire(_) | StepBody::Widen(_)) => {
+                out = crate::acquisition::refs(body);
+            }
+            StepBody::Generate(g) => out = crate::generation::own_refs(g),
+            StepBody::Extract(e) => {
+                out.extend(e.projection.iter().cloned());
+                out.extend(crate::generation::template_refs(&e.template));
+                for v in e.vocabularies.values() {
+                    if let ExtractionVocabulary::Input { input } = v {
+                        out.push(input.clone());
+                    }
+                }
+            }
+            StepBody::AcceptModelDerived(a) => out = crate::extraction_compile::accept_refs(a),
+            body @ (StepBody::Rank(_) | StepBody::Select(_)) => {
+                out = crate::compile::ranking::refs(body);
+            }
             StepBody::Corroborate(c) => {
                 out.push(c.claim.clone());
                 for check in &c.by {
