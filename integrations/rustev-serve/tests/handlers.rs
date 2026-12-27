@@ -1027,7 +1027,8 @@ fn semantic_service_over(
 ) -> (Arc<Service>, String) {
     use runtime_fixtures as f;
     use rustev_contract::Identified;
-    let descriptor = f::linear_head();
+    let descriptor =
+        rustev_core::seams::DecisionBackend::descriptor(&f::Handle(backend.clone())).clone();
     let mut cfg = config_value();
     cfg["backend_bindings"] = json!({"head":{"expected_descriptor_id":descriptor.id().unwrap(),"backend":{"compiled":{"feature":"synthetic"}}}});
     let service = Service::new(
@@ -1676,20 +1677,24 @@ mod grpc_differential {
         let backend = runtime_fixtures::answering(runtime_fixtures::linear_head());
         let (s, id) = semantic_service_over(Arc::new(Sink::default()), backend.clone());
         let mut seen = 0;
-        for (n, headers, most) in [
-            (0, vec![], 60_000),
-            (1, vec![("grpc-timeout", "900m")], 900),
+        // What is left at dispatch: at most the smaller deadline, and never
+        // nothing; an untightened one keeps far more than any small one.
+        for (n, headers, least, most) in [
+            (0, vec![], 1_001, 60_000),
+            (1, vec![("grpc-timeout", "900m")], 1, 900),
             (
                 2,
                 vec![("grpc-timeout", "2S"), ("rustev-deadline-ms", "700")],
+                1,
                 700,
             ),
             (
                 3,
                 vec![("grpc-timeout", "800000u"), ("rustev-deadline-ms", "5000")],
+                1,
                 800,
             ),
-            (4, vec![("grpc-timeout", "99999999H")], 60_000),
+            (4, vec![("grpc-timeout", "99999999H")], 1_001, 60_000),
         ] {
             let decision = format!("deadline-{n}");
             let (documents, trailers) = SOCKET
@@ -1712,8 +1717,7 @@ mod grpc_differential {
             let remaining = backend.remaining();
             assert!(remaining.len() > seen, "{headers:?}");
             for (attempt, ms) in &remaining[seen..] {
-                assert!(*ms <= most, "{attempt}: {ms} over {most}");
-                assert!(most < 1_000 || *ms > 1_000, "{attempt}: {ms}");
+                assert!((least..=most).contains(ms), "{attempt}: {ms}");
             }
             seen = remaining.len();
         }
