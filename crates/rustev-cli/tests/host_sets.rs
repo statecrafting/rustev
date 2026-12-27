@@ -442,6 +442,51 @@ fn host_selection_exit_codes() {
 }
 
 #[test]
+fn a_candidate_whose_documents_do_not_read_back_is_unknown_beside_the_others() {
+    let s = Scratch::new("host-damaged");
+    record_baseline(&s);
+    write_gate(&s);
+    let damages: [(&str, Option<&[u8]>); 7] = [
+        ("run-1.host-run.json", None),
+        ("run-1.host-run.json", Some(b"{")),
+        ("run-2.cases.json", None),
+        ("run-0.views.json", Some(b"{}")),
+        ("run-0.views.json", None),
+        ("config.json", None),
+        ("repeat-config.json", Some(b"[]")),
+    ];
+    for (i, (name, bytes)) in damages.into_iter().enumerate() {
+        let dir = format!("c{i}");
+        for candidate_name in ["damaged", "good"] {
+            imported(
+                &s,
+                &format!("{dir}/{candidate_name}"),
+                &candidate(|c| c.latency_base = 500),
+            );
+        }
+        let path = s.path(&format!("{dir}/damaged/{name}"));
+        std::fs::remove_file(&path).unwrap();
+        if let Some(bytes) = bytes {
+            s.write(&format!("{dir}/damaged/{name}"), bytes);
+        }
+        let out = select(&s, &dir, &format!("{dir}.json")).expect(12, "unknown");
+        let list = out["candidates"].as_array().unwrap();
+        assert_eq!(list[0]["name"], "damaged", "{name}");
+        assert_eq!(
+            list[0]["verdict"],
+            serde_json::json!({"unknown":{"clause":"preconditions"}})
+        );
+        assert!(list[0].to_string().contains("reconcile"), "{name}: {out}");
+        assert_eq!(list[1]["verdict"], "qualifies", "{name}: {out}");
+        assert_eq!(out["ranked"], serde_json::json!(["good"]));
+    }
+    // Without its report a candidate has no digest or identities to name.
+    std::fs::remove_file(s.path("c0/damaged/repeat.json")).unwrap();
+    select(&s, "c0", "none.json").expect(3, "io_error");
+    assert!(!s.path("none.json").exists());
+}
+
+#[test]
 fn host_and_rustev_documents_are_never_mixed() {
     let s = Scratch::new("host-mixed");
     record_baseline(&s);

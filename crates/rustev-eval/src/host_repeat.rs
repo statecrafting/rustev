@@ -501,7 +501,23 @@ pub fn reassemble(
     report: &HostRepeatReport,
     cases: &[HostCases],
 ) -> Result<HostSet, HostError> {
-    let again = import(inputs)?;
+    let held = inputs.runs.len();
+    if held != report.runs.len() || cases.len() != report.runs.len() {
+        return Err(HostError::new(
+            code::RECONCILE,
+            format!(
+                "the import output holds {held} of the {} runs its report names",
+                report.runs.len()
+            ),
+        ));
+    }
+    // Inputs that no longer import do not reproduce the report either; the
+    // import's own code stays in the detail.
+    let again = import(inputs).map_err(|e| HostError {
+        detail: format!("{}: {}", e.code, e.detail),
+        code: code::RECONCILE,
+        ..e
+    })?;
     let bytes = |d: &dyn Fn() -> Result<Vec<u8>, rustev_contract::canonical::CanonicalError>| {
         d().map_err(|e| HostError::new(code::RECONCILE, e.to_string()))
     };
