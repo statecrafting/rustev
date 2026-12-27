@@ -229,6 +229,45 @@ fn evaluation_through_the_trait_applies_only_lists_by_the_requested_field() {
     );
 }
 
+/// 3.3.1: only the screen projection is answered, and a text of exactly
+/// `max_text_bytes` is screened.
+#[test]
+fn a_request_is_the_whole_screen_projection_within_the_text_limit() {
+    let loaded = load(&bytes(&field_scoped())).unwrap();
+    let full = format!("free {}", "a".repeat(4096 - 5));
+    assert_eq!(
+        infer(&loaded, &request(&full, None)),
+        Ok(blocked(&["price.claim"]))
+    );
+    let valid: Value = serde_json::from_slice(&request("free", None)).unwrap();
+    for (member, value) in [
+        ("task", json!("rustev.screen/2")),
+        ("operation", json!("classify")),
+        ("question", json!("screens")),
+        ("options", json!(["true", "false"])),
+        ("options", json!(["false"])),
+        ("candidates", json!(["a"])),
+        ("candidates", json!({})),
+        ("instance", json!({ "field": 1 })),
+        ("instance", json!({ "item": "a" })),
+        ("instance", json!({ "field": "why", "item": "a" })),
+        ("instance", json!([])),
+        ("values", json!({})),
+        ("values", json!({ "text": "free", "more": "" })),
+        ("values", json!({ "text": 1 })),
+        ("extra", json!(0)),
+    ] {
+        let mut wrong = valid.clone();
+        wrong[member] = value;
+        assert_eq!(
+            infer(&loaded, &bytes(&wrong)),
+            Err(AdapterFailure::Permanent),
+            "{member}: {}",
+            wrong[member]
+        );
+    }
+}
+
 /// Spec 013, 3.1: an in-process backend always reports that its work is over.
 #[test]
 fn every_screen_report_says_that_the_work_is_finished() {
