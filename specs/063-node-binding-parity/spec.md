@@ -988,6 +988,12 @@ fractions, larger numbers and an absent member included, is `ConfigRefused`
 accepted is now refused at `Engine.create`. No Rust API, document or
 declaration changes.
 
+**2026-12-27, test only (no claim of this spec changes).** The waits of
+`test/source.test.mjs` and `test/store.test.mjs` are bounded by 120 s of wall
+time and not by 2,000 event loop turns, as in `test/negative.test.mjs`: the
+engine answers on its own threads, which a loaded runner may not have run by
+then.
+
 ## Decisions at approval
 
 Decided in this text, with reasons: a separate `acquisitionSources` seam,
