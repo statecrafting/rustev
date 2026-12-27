@@ -1017,7 +1017,7 @@ committed template schema with the emitted bytes.
 declaration limits and bounds, base profiles, recorded values and chains on
 load, the parameters a refused limit names, and further rows of the plan
 comparison. Files: `crates/rustev-core/tests/instantiate_edges.rs` and
-`tests/plan_diff.rs`.
+`crates/rustev-core/tests/plan_diff.rs`.
 
 ## Decisions at approval
 
