@@ -370,14 +370,21 @@ pub(crate) fn bind(
 
 pub(super) fn budget(id: &str, r: &Rank, pool: u64) -> Result<u64, Refusal> {
     let requests = crate::ranking::max_requests(pool, &r.mode, &r.bias).unwrap_or(u64::MAX);
-    if pool > 1024
-        || matches!(r.mode, RankMode::Pairwise { max_comparisons, .. } if requests > max_comparisons)
+    let refused = |detail: &str| refuse(Category::Budget, format!("step:{id}"), detail);
+    // What one step's evidence holds (3.13.2).
+    if pool > 1024 {
+        return refused("evidence-bound: the rank pool exceeds 1024 ids");
+    }
+    if let RankMode::Pairwise {
+        max_comparisons, ..
+    } = r.mode
     {
-        return refuse(
-            Category::Budget,
-            format!("step:{id}"),
-            "rank pool or pairwise worst case exceeds its bound",
-        );
+        if requests > 4096 {
+            return refused("evidence-bound: the pairwise worst case exceeds 4096 comparisons");
+        }
+        if requests > max_comparisons {
+            return refused("the pairwise worst case exceeds max_comparisons");
+        }
     }
     Ok(requests)
 }
@@ -481,6 +488,7 @@ pub(super) fn consumers(
 pub(super) fn reasons(
     body: &StepBody,
     detail: &PlanStepDetail,
+    infos: &BTreeMap<String, StepInfo>,
     prior: &BTreeMap<String, BTreeSet<ReasonKind>>,
 ) -> BTreeSet<ReasonKind> {
     use ReasonKind as K;
@@ -507,6 +515,27 @@ pub(super) fn reasons(
         }
         StepBody::Select(s) => {
             let mut out = prior.get(&s.from).cloned().unwrap_or_default();
+            // A composed ranking keeps a failed instance as an excluded
+            // candidate, and is failed itself when that leaves it empty
+            // (3.10.3): such a failure is a reason of `from` too.
+            if let Some(StepInfo::Exact {
+                args: args @ OpArgs::WeightedRank(_),
+                ..
+            }) = step_ref(&s.from).and_then(|id| infos.get(id))
+            {
+                let calls_a_backend = |r: &String| {
+                    matches!(
+                        step_ref(r).and_then(|id| infos.get(id)),
+                        Some(StepInfo::Semantic {
+                            binding: Some(_),
+                            ..
+                        })
+                    )
+                };
+                if args.refs().iter().any(calls_a_backend) {
+                    out.extend(failures.iter().filter(|r| **r != K::Unsupported));
+                }
+            }
             if s.on_backend_failure == BackendFailure::BackfillAll {
                 out.retain(|r| !failures.contains(r));
             }

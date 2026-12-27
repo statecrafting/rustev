@@ -527,3 +527,91 @@ fn model_derived_shortlist_backfill_refused_with_exact_neighbour() {
         C::ExactOrderSource
     );
 }
+
+/// Spec 039, 3.10.3 and 3.10.8: a composed ranking over backend answers can
+/// fail as a whole, so under `propagate` a selection over it needs a handler
+/// for each backend failure; under `backfill_all` it absorbs them.
+#[test]
+fn a_selection_over_a_composed_ranking_has_the_backend_failures() {
+    let evidence = [
+        "missing_evidence",
+        "stale_evidence",
+        "conflict",
+        "invalid_input",
+    ];
+    let failures = [
+        "backend_unavailable",
+        "invalid_backend_output",
+        "budget_exhausted",
+        "deadline_exceeded",
+    ];
+    let compiled = |on_failure: &str, reasons: serde_json::Value| {
+        let mut d = serde_json::to_value(common::lodging()).unwrap();
+        d["schema"] = json!("rustev.definition/2");
+        d["steps"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id":"chosen","body":{"select":{
+            "from":"step:ranking","k":2,"on_backend_failure":on_failure,
+            "backfill":{"from":"step:shortlist","exclude_selected":true}}}}));
+        d["policy"] = json!({"adjustments":[],
+            "on_unresolved":[{"target":"step:chosen","reasons":reasons,
+                "action":{"escalate":{"reason":"handled"}}}],
+            "rules":[{"id":"default","when":"always","then":{"propose":{"action":"present",
+                "params":[{"name":"chosen","value":{"ref":"step:chosen"}}]}}}]});
+        let d: Definition = serde_json::from_value(d).unwrap();
+        compile(&d, &common::descriptors(), &[])
+    };
+    let all: Vec<&str> = evidence.iter().chain(&failures).copied().collect();
+    compiled("propagate", json!({"only":all})).unwrap();
+    compiled("propagate", json!("any")).unwrap();
+    compiled("backfill_all", json!({"only":evidence})).unwrap();
+    let e = compiled("propagate", json!({"only":evidence})).unwrap_err();
+    assert_eq!(e.category, C::UnhandledUnresolved);
+    for reason in failures {
+        assert!(e.detail.contains(reason), "{e}");
+    }
+    assert!(!e.detail.contains("unsupported"), "{e}");
+    for left_out in failures {
+        let listed: Vec<&str> = all.iter().filter(|r| **r != left_out).copied().collect();
+        let e = compiled("propagate", json!({"only":listed})).unwrap_err();
+        assert_eq!(e.category, C::UnhandledUnresolved, "{left_out}");
+        assert!(e.detail.contains(left_out), "{e}");
+    }
+}
+
+/// Spec 039, 3.13.2 and 3.7.5: what one step's evidence cannot hold is
+/// `evidence-bound`; the step's own comparison limit is another refusal.
+#[test]
+fn the_evidence_bounds_of_a_rank_step_are_named() {
+    let sized = |mode: RankMode, pool: u64| {
+        let (mut d, b) = fixture();
+        d.limits.max_semantic_requests = 4096;
+        rank(&mut d).mode = mode;
+        if let TypeDecl::List { max_items, .. } = &mut d.inputs[0].ty {
+            *max_items = pool;
+        }
+        run(&d, &b)
+    };
+    let round = |max_comparisons| RankMode::Pairwise {
+        schedule: PairwiseSchedule::RoundRobin,
+        max_comparisons,
+    };
+    // 91 ids make 4095 pairs, 92 make 4186.
+    for (mode, pool, bound) in [
+        (RankMode::Pointwise, 1024, None),
+        (RankMode::Pointwise, 1025, Some(true)),
+        (round(4096), 91, None),
+        (round(4096), 92, Some(true)),
+        (round(4094), 91, Some(false)),
+    ] {
+        match (sized(mode, pool), bound) {
+            (Ok(_), None) => {}
+            (Err(e), Some(evidence)) => {
+                assert_eq!((e.category, e.subject.as_str()), (C::Budget, "step:ranked"));
+                assert_eq!(e.detail.starts_with("evidence-bound"), evidence, "{e}");
+            }
+            (r, _) => panic!("{pool}: {r:?}"),
+        }
+    }
+}

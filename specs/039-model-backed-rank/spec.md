@@ -1011,6 +1011,14 @@ pairwise step (3.4); an excluded id (3.5.3); a request over the budget (3.6); a
 semantic rank step as a source, an unsupported rank step, and the failures a
 handler names (3.10); and further refusals (3.12).
 
+**2026-12-26, code follows the text (no claim of this spec changes).** A
+`select` over a `weighted_rank` that reads a backend's answers has the four
+backend failures among the reasons of its source, so `propagate` needs a
+handler for each (3.10.8); an id that a `top_k` candidate step cut is dropped
+as `outside_pool` (3.5.3); and the refusal of a step whose evidence would
+exceed its bound has the detail `evidence-bound` (3.13.2). Tests:
+`crates/rustev-core/tests/ranking_compile.rs` and `tests/ranking_evaluate.rs`.
+
 ## Decisions at approval
 
 Decided within the binding principles under the work order.
