@@ -150,6 +150,8 @@ enum OnCancel {
 #[derive(Clone, Debug)]
 enum Script {
     Reply(DynamicReport),
+    /// Reply once the attempt's cancellation signal is raised.
+    ReplyOnCancel(DynamicReport),
     /// Wait for the attempt's cancellation signal.
     Gate(OnCancel),
 }
@@ -218,6 +220,10 @@ impl DynamicBackend for Scripted {
         let script = self.script.lock().unwrap().clone();
         let cancel = call.cancel.clone();
         match script {
+            Script::ReplyOnCancel(r) => Box::pin(async move {
+                std::future::poll_fn(|cx| cancel.poll_raised(cx).map(|_| ())).await;
+                r
+            }),
             Script::Reply(r) => Box::pin(async move { r }),
             Script::Gate(on_cancel) => Box::pin(std::future::poll_fn(move |cx| {
                 if cancel.poll_raised(cx).is_pending() {
@@ -638,6 +644,81 @@ async fn a_possibly_continuing_answer_keeps_its_cost_as_liability() {
     assert_eq!(o.cost.liability, 4);
     assert_eq!(o.cost.final_cost, FinalCost::Unknown);
     assert!(!o.cost.within_guaranteed_cap);
+}
+
+/// Spec 013, 3.2: a report that answers the raised signal with its own result
+/// keeps that result, and its acknowledgement decides the remote state.
+#[tokio::test]
+async fn an_answer_to_a_cancellation_is_recorded_from_its_acknowledgement() {
+    use RemoteEnd::{Finished, PossiblyContinuing};
+    for (ack, end, remote, observed, liability) in [
+        (
+            CancelAck::Unconfirmed,
+            PossiblyContinuing,
+            RemoteState::PossiblyContinuing,
+            0,
+            4,
+        ),
+        (
+            CancelAck::NotRequested,
+            PossiblyContinuing,
+            RemoteState::Finished,
+            1,
+            0,
+        ),
+        (
+            CancelAck::Unconfirmed,
+            Finished,
+            RemoteState::Finished,
+            1,
+            0,
+        ),
+    ] {
+        for fails in [false, true] {
+            let case = format!("{ack:?}, {end:?}, fails {fails}");
+            let b = Scripted::new(Script::ReplyOnCancel(DynamicReport {
+                result: if fails {
+                    Err((AdapterFailure::Transient, "SYNTHETIC interrupted".into()))
+                } else {
+                    Ok(dist(&[
+                        ("billing", 0.9),
+                        ("shipping", 0.05),
+                        ("other", 0.05),
+                    ]))
+                },
+                served: pinned(),
+                charge: Charge::Observed { units: 1 },
+                cancel: ack,
+                remote: end,
+            }));
+            let (clock, cancel, q) = (ManualClock::new(), CancelSignal::new(), q());
+            let fut = ask_dynamic(&q, &*b, bounds(&clock), cx(), &cancel);
+            let raise = async {
+                tokio::task::yield_now().await;
+                assert_eq!(b.dispatches(), 1);
+                cancel.raise();
+            };
+            let (asked, ()) = tokio::join!(fut, raise);
+            let o = asked.outcome;
+            let a = o.attempt.as_ref().unwrap();
+            assert_eq!(matches!(a.end, AttemptEnd::Failed { .. }), fails, "{case}");
+            assert_eq!(a.end == AttemptEnd::Output, !fails, "{case}");
+            assert_eq!(
+                a.cancellation,
+                Cancellation::Requested {
+                    answer: CancelAnswer::Unconfirmed
+                },
+                "{case}"
+            );
+            assert_eq!(a.remote, remote, "{case}");
+            assert_eq!(
+                (o.cost.observed, o.cost.liability),
+                (observed, liability),
+                "{case}"
+            );
+            round_trips(&o);
+        }
+    }
 }
 
 #[tokio::test]

@@ -330,8 +330,12 @@ async fn run(
                         } else {
                             Cancellation::NotRequested
                         };
+                        // As in a planned attempt (spec 013, 3.2): once the
+                        // signal is raised, only an unconfirmed
+                        // acknowledgement leaves the remote work open.
+                        let open = !signal.is_raised() || report.cancel == CancelAck::Unconfirmed;
                         let (remote, charge) = match report.remote {
-                            RemoteEnd::PossiblyContinuing if !signal.is_raised() => {
+                            RemoteEnd::PossiblyContinuing if open => {
                                 (RemoteState::PossiblyContinuing, Charge::Unknown)
                             }
                             _ => (RemoteState::Finished, report.charge),
