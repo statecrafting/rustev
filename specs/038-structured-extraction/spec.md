@@ -1254,6 +1254,14 @@ of an unresolved acceptance (3.8.4); worst-case request bytes (3.3.4);
 determinism and fallback logprobs (3.10.2, 3.11.1); list vocabulary bounds
 (3.3.2); and evidence and attribution of accepted inputs (3.12.2, 3.12.3).
 
+**2026-12-26, code only (no claim of this spec changes).** An input
+vocabulary may be an enum field of a record input, and the item byte limit
+applies to text lists, not to an enum's declared options (3.3.2). A policy
+threshold over a step with `distributions: none`, or over a list field, is
+refused as `kind_mismatch` (3.6.4). Tests:
+`crates/rustev-core/tests/extraction_compile.rs` and
+`crates/rustev-core/tests/extraction_evaluate.rs`.
+
 ## Decisions at approval
 
 Each is decided within this spec under the work order, inside the binding

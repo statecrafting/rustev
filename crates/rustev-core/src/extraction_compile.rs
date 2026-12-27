@@ -891,6 +891,28 @@ pub(crate) fn candidate(
     }
 }
 
+/// Fields no threshold can read (3.6.4): every field of a step with
+/// `distributions: none`, and every list field.
+pub(crate) fn fields_without_distribution(def: &Definition) -> Vec<String> {
+    def.steps
+        .iter()
+        .filter_map(|s| match &s.body {
+            StepBody::Extract(e) => Some((s, e)),
+            _ => None,
+        })
+        .flat_map(|(s, e)| {
+            e.output
+                .fields
+                .iter()
+                .filter(|f| {
+                    e.distributions == rustev_contract::extraction::Distributions::None
+                        || matches!(f.ty, ExtractionType::List { .. })
+                })
+                .map(|f| format!("{}/{}", s.id, f.name))
+        })
+        .collect()
+}
+
 pub(crate) fn needs_logprobs(def: &Definition, id: &str) -> bool {
     use rustev_contract::definition::Cond;
     fn reads(c: &Cond, id: &str) -> bool {

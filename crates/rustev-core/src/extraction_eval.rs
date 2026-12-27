@@ -34,6 +34,22 @@ impl Evaluation<'_> {
             .expect("compiled extraction binding")
     }
 
+    /// The declared options of an enum input or enum field of a record input.
+    fn declared_options(&self, r: &str) -> Option<Vec<String>> {
+        let name = r.strip_prefix("input:")?.split('/').next()?;
+        let (ty, _) = self.compiled.info.inputs.get(name)?;
+        let env = crate::expr::TyEnv {
+            inputs: &BTreeMap::from([(name.to_string(), ty.clone())]),
+            steps: &BTreeMap::new(),
+            item: None,
+            v2: true,
+        };
+        match crate::expr::ref_ty(r, &env).ok()? {
+            crate::value::Ty::Enum(options) => Some(options),
+            _ => None,
+        }
+    }
+
     fn extraction_vocabularies(&self, id: &str) -> BTreeMap<String, Vec<String>> {
         self.extract_binding(id)
             .vocabularies
@@ -49,13 +65,9 @@ impl Evaluation<'_> {
                                 _ => None,
                             })
                             .collect::<Option<Vec<_>>>()?,
+                        // Declared options, bounded at compile time (3.3.2).
                         Value::Enum(_) => {
-                            let (ty, _) =
-                                self.compiled.info.inputs.get(r.strip_prefix("input:")?)?;
-                            let crate::value::Ty::Enum(v) = ty else {
-                                return None;
-                            };
-                            v.clone()
+                            return Some((name.clone(), self.declared_options(r)?));
                         }
                         _ => return None,
                     },

@@ -1095,11 +1095,14 @@ fn compile_generation(
             _ => Ok(()),
         }
     };
-    let ranking_kinds: BTreeSet<&str> = def
+    // Conditions over these are refused by kind in phase (e).
+    let undistributed = crate::extraction_compile::fields_without_distribution(def);
+    let refused_by_kind: BTreeSet<&str> = def
         .steps
         .iter()
         .filter(|s| matches!(s.body, StepBody::Rank(_) | StepBody::Select(_)))
         .map(|s| s.id.as_str())
+        .chain(undistributed.iter().map(String::as_str))
         .collect();
     let mut options_of: BTreeMap<String, Vec<String>> = def
         .steps
@@ -1299,7 +1302,7 @@ fn compile_generation(
         if !valid_name(&r.id) || !rule_ids.insert(r.id.clone()) {
             inv(subject.clone(), "rule ids must be unique and valid".into())?;
         }
-        cond_structure(&r.when, &options_of, &known, &ranking_kinds)
+        cond_structure(&r.when, &options_of, &known, &refused_by_kind)
             .or_else(|e| inv(subject.clone(), e))?;
         let mut refs = Vec::new();
         outcome_refs(&r.then, &mut refs);
@@ -1355,7 +1358,7 @@ fn compile_generation(
                 format!("no proposal has parameter {:?}", a.param),
             )?;
         }
-        cond_structure(&a.when, &options_of, &known, &ranking_kinds)
+        cond_structure(&a.when, &options_of, &known, &refused_by_kind)
             .or_else(|e| inv(subject, e))?;
     }
     // Spec 033's structure (3.8.1), after the policy's: checks, groups,
