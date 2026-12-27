@@ -196,10 +196,12 @@ impl Engine {
             if let Some(set) = local_embed {
                 registrations.extend(set.entries.iter().cloned());
             }
+            // 033 3.9.1: a backend the host implements has origin `host`.
+            let mut host_registrations: Vec<(Arc<dyn DecisionBackend>, usize)> = vec![];
             for h in host_backends {
                 stats.push(h.stats.clone());
                 let max = h.max_concurrency;
-                registrations.push((Arc::new(h), max));
+                host_registrations.push((Arc::new(h), max));
             }
             let build_runtime = |sink: Arc<dyn EvidenceSink>| {
                 let mut b = Runtime::builder(
@@ -216,6 +218,9 @@ impl Engine {
                 );
                 for (backend, max) in &registrations {
                     b = b.backend(backend.clone(), *max);
+                }
+                for (backend, max) in &host_registrations {
+                    b = b.host_backend(backend.clone(), *max);
                 }
                 for (s, max) in &host_sources {
                     b = b.acquisition_source(s.clone(), *max);

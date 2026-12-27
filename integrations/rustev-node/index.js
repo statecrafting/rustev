@@ -148,7 +148,7 @@ function bytes(doc) {
 
 // ---- seams (3.6) ---------------------------------------------------------
 
-/** A bound of 1 to 65,536 (spec 063, 3.5.1 and 3.6). Checked here because a
+/** A bound of 1 to 65,536 (spec 027, 3.6.2; spec 063, 3.5.1 and 3.6). Checked here because a
  * number that is no 32-bit integer changes when it crosses to the native
  * layer; that layer checks the range again. */
 function bound(field, value) {
@@ -160,7 +160,7 @@ function bound(field, value) {
 
 function sinkSeam(sink) {
   return {
-    queueCapacity: sink.queueCapacity,
+    queueCapacity: bound('sink.queueCapacity', sink.queueCapacity),
     acceptsRun3: Boolean(sink.acceptsRun3),
     deliver: (call) =>
       Promise.resolve().then(() =>
@@ -171,7 +171,7 @@ function sinkSeam(sink) {
 
 function contextSeam(source) {
   return {
-    queueCapacity: source.queueCapacity,
+    queueCapacity: bound('contextSource.queueCapacity', source.queueCapacity),
     fetch: (call) =>
       Promise.resolve()
         .then(() =>
@@ -250,7 +250,7 @@ function backendSeam(b) {
     costModel: JSON.stringify(b.costModel),
     costBound: JSON.stringify(b.costBound),
     maxConcurrency: b.maxConcurrency,
-    queueCapacity: b.queueCapacity,
+    queueCapacity: bound('backend.queueCapacity', b.queueCapacity),
     infer: async (call) => {
       const signal = calls.start(call.attemptId);
       try {
@@ -405,16 +405,11 @@ const utf8 = (b) => Buffer.from(b).toString('utf8');
  * `{ unscored }`; the native layer records anything else as
  * `invalid_score`, and a throw or rejection as `scorer_failed`. */
 function scorerSeam(s) {
-  for (const field of ['queueCapacity', 'maxConcurrency']) {
-    if (!Number.isInteger(s[field])) {
-      throw new classes.ConfigRefused('out_of_range', { field: `scorer.${field}`, min: 1, max: 65_536 });
-    }
-  }
   const calls = aborts();
   return {
     descriptor: bytes(s.descriptor),
-    queueCapacity: s.queueCapacity,
-    maxConcurrency: s.maxConcurrency,
+    queueCapacity: bound('scorer.queueCapacity', s.queueCapacity),
+    maxConcurrency: bound('scorer.maxConcurrency', s.maxConcurrency),
     score: async (call) => {
       const signal = calls.start(call.callId);
       try {

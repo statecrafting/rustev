@@ -198,6 +198,14 @@ test('scoreViews refuses what a seam declaration may not hold', async () => {
   await refused(shown({ maxConcurrency: 0 }), {}, rustev.ConfigRefused, 'out_of_range');
   await refused(shown({ queueCapacity: 65_537 }), {}, rustev.ConfigRefused, 'out_of_range');
   await refused(shown({ queueCapacity: undefined }), {}, rustev.ConfigRefused, 'out_of_range');
+  for (const field of ['queueCapacity', 'maxConcurrency']) {
+    for (const value of [1.5, 2 ** 32 + 1]) {
+      await assert.rejects(e.scoreViews(views, shown({ [field]: value })),
+        (err) => err instanceof rustev.ConfigRefused && err.code === 'out_of_range'
+          && err.detail.field === `scorer.${field}`,
+        `${field}: ${value}`);
+    }
+  }
   await refused(shown({ descriptor: { ...PRESENTED, extra: 1 } }), {}, rustev.InvalidDocument, 'invalid_document');
   await refused(shown(), { deadlineMs: -1 }, rustev.ConfigRefused, 'out_of_range');
   await refused(shown(), { deadlineMs: 1.5 }, rustev.ConfigRefused, 'out_of_range');
