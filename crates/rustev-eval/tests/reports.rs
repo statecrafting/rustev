@@ -1295,12 +1295,19 @@ async fn reliability_is_reported_per_declared_subgroup() {
 
 /// Rewrite the retained run's timing, re-digested so it stays intact.
 fn retime(b: &mut ReplayBundle, queued: u64, elapsed: u64) {
+    rewrite_run(b, |run| {
+        run.timing.queued_ms = queued;
+        run.timing.elapsed_ms = elapsed;
+    });
+}
+
+/// Edit the retained run, re-digested so it stays intact.
+fn rewrite_run(b: &mut ReplayBundle, edit: impl FnOnce(&mut rustev_contract::run::RunRecord)) {
     let rustev_contract::retention::Retention::Retained { bytes, .. } = &b.run.retention else {
         return;
     };
     let mut run = rustev_contract::run::RunRecord::parse(bytes.as_bytes()).unwrap();
-    run.timing.queued_ms = queued;
-    run.timing.elapsed_ms = elapsed;
+    edit(&mut run);
     let raw = run.record_canonical().unwrap();
     let digest = rustev_contract::ids::ContentDigest::parse(
         &rustev_contract::canonical::tagged_digest(schema::RUN, &raw),
@@ -4078,4 +4085,34 @@ async fn version_3_repeat_sets_reconcile_and_select() {
 /// Spec 029's form of a metric over one run's case measures.
 fn form_in_cases(metric: &str, cases: &EvalCases) -> Option<Form> {
     rustev_eval::eval_cases::form_in(metric, &[cases])
+}
+
+/// Spec 029, 3.2.5: one attempt of unknown charge makes the case's observed
+/// cost unknown, never lower; its estimated cost stays known.
+#[tokio::test(flavor = "current_thread")]
+async fn an_unknown_charge_makes_the_observed_cost_unknown() {
+    let mut s = support_run().await;
+    s.config.cost_units_comparable = true;
+    let measure = |bundles: &BTreeMap<String, ReplayBundle>, name: &str| {
+        let (_, cases) = evaluated_with(&s, bundles, None);
+        let case = cases.cases.iter().find(|c| c.case == "s-01").unwrap();
+        case.measures[name].clone()
+    };
+    let mut charged = s.bundles.clone();
+    rewrite_run(charged.get_mut("s-01").unwrap(), |run| {
+        run.requests[0].attempts[0].cost.charge = rustev_contract::run::Charge::Unknown;
+    });
+    for (bundles, known) in [(&s.bundles, true), (&charged, false)] {
+        let observed = measure(bundles, "cost_per_1000/observed");
+        assert_eq!(
+            matches!(observed, CaseMeasure::Mean { .. }),
+            known,
+            "{observed:?}"
+        );
+        let estimated = measure(bundles, "cost_per_1000/estimated");
+        assert!(
+            matches!(estimated, CaseMeasure::Mean { .. }),
+            "{estimated:?}"
+        );
+    }
 }
