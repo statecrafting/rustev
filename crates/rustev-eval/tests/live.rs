@@ -16,10 +16,12 @@ use std::sync::{Arc, Mutex};
 
 use common::*;
 use rustev_contract::Document;
+use rustev_contract::execution::{CostPolicy, Delay, FailureClass};
 use rustev_contract::judgment::Judgment;
 use rustev_contract::live::{
     AuthorizationReference, AuthorizationRequest, Change, ComparisonOutcome, ComparisonSection,
-    HistoricalLink, HistoricalRetention, LiveComparison, LiveReexecution, ResultChange,
+    DeliveryObservation, HistoricalLink, HistoricalRetention, LiveComparison, LiveReexecution,
+    ResultChange,
 };
 use rustev_contract::replay::{ItemLocation, ReplayBundle};
 use rustev_contract::retention::Availability;
@@ -353,6 +355,10 @@ async fn changed_output_is_live_diverged_not_a_failed_reproduction() {
     assert_eq!(c.identities.evaluation_time, Change::Changed);
     // Fewer outputs were supplied, from the same artifact family.
     assert_eq!(c.identities.artifacts, Change::Unchanged);
+    // The same plan and backend: nothing else is reported as changed.
+    assert_eq!(c.observations.backends, Change::Unchanged);
+    assert_eq!(c.observations.policy, Change::Unchanged);
+    assert_eq!(c.observations.calibration, Change::Unchanged);
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -396,20 +402,23 @@ async fn cost_cancellation_retention_and_delivery_are_reported_apart() {
     let link = HistoricalLink::of(&b).unwrap();
 
     // A live run whose evidence delivery fails.
-    let mut builder = Runtime::builder(
-        Arc::new(ManualClock::new()),
-        Arc::new(Refusing),
-        RuntimeConfig {
-            max_in_flight: 1,
-            max_queued: 0,
-            max_parallel_requests: 4,
-            sink: SinkPolicy::FailDecision { timeout_ms: 1_000 },
-        },
-    );
-    builder = builder.backend(Arc::new(ProbeHandle(p.clone())), 4);
-    let rt = builder.build().unwrap();
+    let refusing = |sink| {
+        Runtime::builder(
+            Arc::new(ManualClock::new()),
+            Arc::new(Refusing),
+            RuntimeConfig {
+                max_in_flight: 1,
+                max_queued: 0,
+                max_parallel_requests: 4,
+                sink,
+            },
+        )
+        .backend(Arc::new(ProbeHandle(p.clone())), 4)
+        .build()
+        .unwrap()
+    };
     let l = live_on(
-        &rt,
+        &refusing(SinkPolicy::FailDecision { timeout_ms: 1_000 }),
         &r.fixture,
         live_request("live-1", support_snapshot("pro", &[2, 5], 0), &link),
     )
@@ -431,6 +440,59 @@ async fn cost_cancellation_retention_and_delivery_are_reported_apart() {
     assert_eq!(c.cost.live, l.record.cost);
     assert_eq!(c.observations.historical_runtime.unwrap().attempts, 3);
     assert_eq!(c.observations.live_runtime.attempts, 3);
+
+    // A queued record is not yet known to be delivered.
+    let l = live_on(
+        &refusing(SinkPolicy::DropCounted {
+            max_pending: 1,
+            delivery_timeout_ms: 1_000,
+        }),
+        &r.fixture,
+        live_request("live-4", support_snapshot("pro", &[2, 5], 0), &link),
+    )
+    .await;
+    assert_eq!(l.document.delivery, DeliveryObservation::Queued);
+    assert_eq!(compare(&b, &l, &r.fixture).other.delivery, Change::Unknown);
+
+    // Another backend, a retry under another execution policy, and a live
+    // capture: each side keeps its own attempts and cost, and each change is
+    // its own member.
+    let replica = Probe::new(support_rules(), Some("rules-replica"), |id, _| {
+        if id.ends_with("/topic//1") {
+            Behavior::Fail(AdapterFailure::Transient)
+        } else {
+            Behavior::Pass
+        }
+    });
+    let policy = execution(
+        CostPolicy::Unlimited,
+        vec![step_exec(
+            "topic",
+            2,
+            &[FailureClass::Transient],
+            Delay::None,
+            &[],
+            &[],
+        )],
+    );
+    let candidate = support_fixture(&[&replica], &policy, "1.5");
+    let mut req = live_request("live-3", support_snapshot("pro", &[2, 5], 0), &link);
+    req.capture = Some(capture_config(scope()));
+    let l = live(&[&replica], &candidate, req).await;
+    assert_ne!(l.record.cost, r.run.cost);
+    let c = compare(&b, &l, &candidate);
+    assert_eq!(c.outcome, ComparisonOutcome::Agreement);
+    assert_eq!(c.observations.historical_runtime.unwrap().attempts, 3);
+    assert_eq!(c.observations.live_runtime.attempts, 4);
+    assert_eq!(c.observations.live_runtime.retries, 1);
+    assert_eq!(c.cost.historical, Some(r.run.cost));
+    assert_eq!(c.cost.live, l.record.cost);
+    assert_eq!(c.observations.backends, Change::Changed);
+    assert_eq!(c.observations.execution_policy, Change::Changed);
+    assert_eq!(c.observations.policy, Change::Unchanged);
+    assert_eq!(c.observations.calibration, Change::Unchanged);
+    assert_eq!(c.other.retention, Change::Unchanged);
+    assert_eq!(c.other.delivery, Change::Unchanged);
 
     // A cancelled live run reaches a terminal outcome without a judgment.
     let gated = Probe::new(support_rules(), None, |_, _| Behavior::Gate);
@@ -525,6 +587,51 @@ async fn only_the_linked_case_and_the_bound_run_are_compared() {
         ComparisonOutcome::Incomparable {
             reason: "live-plan-mismatch".into()
         }
+    );
+}
+
+/// 3.8: the historical case is verified first, and a live document is
+/// compared only when it is well formed and names a historical case.
+#[tokio::test(flavor = "current_thread")]
+async fn a_case_that_cannot_be_verified_is_not_compared() {
+    let p = Probe::passing(support_rules());
+    let (mut r, b) = history(&p).await;
+    let snapshot = || support_snapshot("pro", &[2, 5], 0);
+    let reason = |c: LiveComparison| {
+        assert_eq!(c.result, ResultChange::NotCompared);
+        match c.outcome {
+            ComparisonOutcome::Incomparable { reason } => reason,
+            other => panic!("{other:?}"),
+        }
+    };
+    // No historical case.
+    let link = HistoricalLink::of(&b).unwrap();
+    let mut req = live_request("live-1", snapshot(), &link);
+    req.historical = None;
+    let l = live(&[&p], &r.fixture, req).await;
+    let (c, retention) = compare_at(&b, &NoExternal, WALL + HOUR, &l, &r.fixture);
+    assert_eq!(reason(c), "no-historical-case");
+    assert_eq!(retention, HistoricalRetention::NoHistory);
+
+    // A live document past its own bounds.
+    let mut l = live(&[&p], &r.fixture, live_request("live-2", snapshot(), &link)).await;
+    l.document.delivery = DeliveryObservation::Acknowledged {
+        receipt: "r".repeat(257),
+    };
+    let (c, retention) = compare_at(&b, &NoExternal, WALL + HOUR, &l, &r.fixture);
+    assert_eq!(reason(c), "live-document-invalid");
+    assert_eq!(retention, HistoricalRetention::NotObserved);
+
+    // A retained judgment that replay does not reproduce.
+    if let CoreEvidence::Recorded(e) = &mut r.run.core {
+        e.judgment.trace.push("SYNTHETIC altered".into());
+    }
+    let altered = embedded(&r);
+    let link = HistoricalLink::of(&altered).unwrap();
+    let l = live(&[&p], &r.fixture, live_request("live-3", snapshot(), &link)).await;
+    assert_eq!(
+        reason(compare(&altered, &l, &r.fixture)),
+        "historical-diverged"
     );
 }
 
