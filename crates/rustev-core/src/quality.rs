@@ -15,7 +15,7 @@ use rustev_contract::definition::{
 };
 use rustev_contract::grade::{Grade, PresentWhen, ValueGrade};
 use rustev_contract::plan::{BoundSource, StaticGrade};
-use rustev_contract::source::{FactGrade, SourceDescriptor, valid_source_name};
+use rustev_contract::source::{FactGrade, Reliability, SourceDescriptor, valid_source_name};
 use rustev_contract::{Identified, schema};
 
 use crate::compile::{Category, Refusal};
@@ -470,6 +470,28 @@ fn path_exists(t: &TypeDecl, path: &[String]) -> bool {
     }
 }
 
+/// The text forms of a bound source descriptor: a `MAJOR.MINOR.PATCH`
+/// version, and a note of 1 to 256 bytes (spec 032, 3.3.1). An operation's
+/// notes are checked where the descriptor is parsed (spec 036, 3.2).
+pub(crate) fn descriptor_text(d: &SourceDescriptor) -> Result<(), String> {
+    if !crate::compile::is_semver(&d.version) {
+        return Err(format!("version {:?} is not MAJOR.MINOR.PATCH", d.version));
+    }
+    for f in d.facts.iter().flatten() {
+        for g in &f.grades {
+            if let Reliability::KnownUnreliable { note } = &g.reliability
+                && !(1..=256).contains(&note.len())
+            {
+                return Err(format!(
+                    "the note of fact {:?} path {:?} is not 1 to 256 bytes",
+                    f.name, g.path
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Phase (c): bind every source a graded input names (category 15).
 pub(crate) fn bind_sources(
     def: &Definition,
@@ -512,6 +534,8 @@ pub(crate) fn bind_sources(
             let d = by_name
                 .get(name.as_str())
                 .ok_or_else(|| sb(format!("source {name:?} was not supplied")))?;
+            descriptor_text(d)
+                .map_err(|e| refusal(Category::Parse, format!("source:{name}"), e))?;
             let fact = d
                 .facts
                 .iter()

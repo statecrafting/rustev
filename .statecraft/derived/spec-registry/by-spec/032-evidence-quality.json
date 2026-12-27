@@ -120,7 +120,7 @@
       }
     ],
     "sectionDigests": {
-      "032-evidence-quality-grades-presence-predicates-typed-joins-corroboration-and-conflict-policy-amends-002-and-003": "db061708e3466f4a7c6283dadbbc3c1144d942357f728e455b788d00aa2b674a",
+      "032-evidence-quality-grades-presence-predicates-typed-joins-corroboration-and-conflict-policy-amends-002-and-003": "788101db45367cd0ae7f87b2bf2c135effa4cbd33e91c8fd5f29178b1baf432f",
       "1-purpose": "9489dd5680e40807a9030a20b5efa1d04784d21af4aac6f95e6579586ee6d335",
       "2-1-binding-principles-of-76": "988c95fb200be82cbbdf0eaf16fd4e26223ef97d46a17fab45b7b5bd6ebebde5",
       "2-territory": "863e9577ad470309a0a5ad38c7da1b8c20086017fe7afc1db1313d4d2a056360",
@@ -141,7 +141,7 @@
       "5-observable-negative-cases": "f1c3130a8e1ecc8f38f8d671b7c9a821f5576faa3650ce6e2fc5f1f3cd4f3d18",
       "acceptance": "32d0512c9f78283fc5f0b47952280b7b37e93ade2a2f5e5fa296b9ef427185bb",
       "decisions-at-approval": "ca88038844ac5b739a36be5b4230ec515bc7e8d95f4bccab2f44aa884cc5b5db",
-      "implementation-record": "067514c23b436c38351ee6ce8f3337c1b86f56c3f0966a41d0827014c3841336",
+      "implementation-record": "d985786ebd2a2aaea28cb00f7612748590b98ee426cccae3db49fc11e22a5708",
       "verification": "20d5bb7ae49bd5e60346075133f3150ccc387f71ef592f018a17a49e4f18c8da"
     },
     "sectionHeadings": [
@@ -174,6 +174,6 @@
     "summary": "An amendment of approved specs 002 and 003 (R-16), for #76 child B2. Adds an ordered evidence grade (`authoritative`, `cached`, `estimated`, `hint`) and value metadata (grade, provenance set, sources, oldest as-of) to every value of a plan that opts in, declared per field by a new context source descriptor (`rustev.source/1`) and lowered, never raised, by the definition; presence predicates so key existence is never presence; typed keyed joins (`join_keyed@1`) and per-field merges (`merge_fields@1`) with no implicit fallback; a corroboration step, the only way a grade rises; and a per-fact conflict policy that makes silent last-writer-wins impossible. Introduces the shared #76 track versions `rustev.definition/2`, `rustev.plan/3`, `rustev.snapshot/2`, `rustev.evidence/2`, `rustev.run/3` and the registry `rustev.exact/2`, to which later #76 specs add optional members; every version 1 definition keeps its bytes, its plan and its `PlanId`. Approved (A-29); implemented in four increments (see the implementation record).\n",
     "title": "Evidence quality: grades, presence predicates, typed joins, corroboration and conflict policy (amends 002 and 003)"
   },
-  "shardHash": "445e8a6fe5a48fae948a52c2d6e35abf893804a121a1e05cfe80c2dda31d2858",
+  "shardHash": "7cb9cccc12fd7d7cff72d6469b1c323e00415dc667ff56e05c81e28e51ca3135",
   "specVersion": "1.11.0"
 }

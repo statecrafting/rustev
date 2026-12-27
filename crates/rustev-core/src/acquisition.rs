@@ -192,6 +192,7 @@ pub(crate) fn resolve<'a>(
                     .map_err(|e| err(C::Parse, id, e.to_string()))?,
             )
             .map_err(|e| err(C::Parse, id, e.to_string()))?;
+            crate::quality::descriptor_text(s).map_err(|e| err(C::Parse, id, e))?;
             let o = s
                 .operations
                 .iter()

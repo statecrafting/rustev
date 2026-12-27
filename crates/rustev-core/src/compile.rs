@@ -545,7 +545,7 @@ fn step_ref(r: &str) -> Option<&str> {
     r.strip_prefix("step:")
 }
 
-fn is_semver(v: &str) -> bool {
+pub(crate) fn is_semver(v: &str) -> bool {
     let parts: Vec<&str> = v.split('.').collect();
     parts.len() == 3
         && parts.iter().all(|p| {
@@ -3343,27 +3343,34 @@ fn static_derivations(
             out.insert(id.clone(), Derivation::ModelDerived);
             continue;
         }
+        // An input's class is its worst case over the classes it accepts
+        // (spec 002, 3.12.3).
+        let class_of = |r: &str| {
+            if let Some(n) = r.strip_prefix("input:") {
+                let model = inputs
+                    .get(n)
+                    .is_some_and(|(_, d)| d.provenance.contains(&ProvenanceClass::ModelDerived));
+                if model {
+                    Derivation::ModelDerived
+                } else {
+                    Derivation::ExactDerived
+                }
+            } else if let Some(s) = step_ref(r) {
+                out.get(s).copied().unwrap_or(Derivation::MixedDerived)
+            } else {
+                Derivation::ExactDerived
+            }
+        };
         // Corroboration never changes a derivation class (spec 032, 2.1):
         // the step's class is its claim's.
-        let claim_only;
-        let reads: &[String] = match infos.get(id) {
-            Some(StepInfo::Corroborate { decl, .. }) => {
-                claim_only = vec![quality::claim_path(decl).0];
-                &claim_only
-            }
-            _ => &deps[id],
-        };
-        let all_exact = reads.iter().all(|r| {
-            if let Some(n) = r.strip_prefix("input:") {
-                !inputs
-                    .get(n)
-                    .is_some_and(|(_, d)| d.provenance.contains(&ProvenanceClass::ModelDerived))
-            } else if let Some(s) = step_ref(r) {
-                out.get(s) == Some(&Derivation::ExactDerived)
-            } else {
-                true
-            }
-        });
+        if let Some(StepInfo::Corroborate { decl, .. }) = infos.get(id) {
+            let class = class_of(&quality::claim_path(decl).0);
+            out.insert(id.clone(), class);
+            continue;
+        }
+        let all_exact = deps[id]
+            .iter()
+            .all(|r| class_of(r) == Derivation::ExactDerived);
         out.insert(
             id.clone(),
             if all_exact {

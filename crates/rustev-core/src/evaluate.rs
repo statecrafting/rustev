@@ -2108,6 +2108,26 @@ impl<'c> Evaluation<'c> {
         })
     }
 
+    /// Whether `r` reads the matched values of a join with items, none of
+    /// which has an entry (spec 032, 3.5.2), in a step that also reads the
+    /// join itself, whose grade covers both of its sides.
+    fn reads_no_match(&self, r: &quality::Read, reads: &[quality::Read]) -> bool {
+        use crate::value::JoinMatch;
+        let of_match = matches!(r.path.as_slice(), [i, m, ..] if i == "*" && m == "match");
+        if !of_match || !reads.iter().any(|n| n.base == r.base && n.path.is_empty()) {
+            return false;
+        }
+        let join = r
+            .base
+            .strip_prefix("step:")
+            .and_then(|s| self.exact_values.get(s));
+        let Some(Value::Joined(entries)) = join else {
+            return false;
+        };
+        let no_entry = |m: &JoinMatch| matches!(m, JoinMatch::Unmatched { key_path: None });
+        !entries.is_empty() && entries.iter().all(|e| no_entry(&e.matched))
+    }
+
     /// Evaluate a plan 3 exact step: its requirements and graded hard gates
     /// first (spec 032, 3.9.1), then the operator, then its metadata.
     fn eval_exact_v2(
@@ -2125,6 +2145,11 @@ impl<'c> Evaluation<'c> {
             }
             let ceiling = quality::read_ceiling(r, &info.trees);
             let meta = grading::read_meta(r, &self.metas);
+            // No value is there to judge: the operator excludes each item as
+            // `unmatched`, or reads it as missing evidence (3.4.4, 3.5.4).
+            if self.reads_no_match(r, &reads) {
+                continue;
+            }
             if let Err(u) = grading::check_read(r, &ceiling, &meta, self.now) {
                 return (Err(u), None, none);
             }
