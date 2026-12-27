@@ -2268,6 +2268,13 @@ for it and serves no later one. The generations are held in the shared-call
 registry only; no key, record or shared call id changes. Tests:
 `crates/rustev-runtime/tests/shared_calls.rs` and `tests/persistent.rs`.
 
+**2026-12-27, code follows the text of 3.2.1 item 4 (no claim of this spec
+changes).** A request that can join the attempt in flight for its key joins it
+without waiting for a backend permit; one that leads or runs alone takes a
+permit as before. When that attempt ends before the request joins it, the
+request takes a permit and goes on by itself. Tests:
+`crates/rustev-runtime/tests/shared_calls.rs` and `tests/persistent.rs`.
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child
