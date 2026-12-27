@@ -319,6 +319,11 @@ impl Pending {
             .or_insert(generations);
     }
 
+    /// The generations captured for a key, if the store answered.
+    pub(crate) fn captured(&self, key_id: &str) -> Option<EntryGenerations> {
+        lock(&self.captured).get(key_id).copied()
+    }
+
     pub(crate) fn queue(&self, write: PendingWrite) {
         lock(&self.writes).push(write);
     }

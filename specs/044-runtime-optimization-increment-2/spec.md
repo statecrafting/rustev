@@ -2260,6 +2260,14 @@ tests. Its row 14 and item 4's `recompute` entry also name the increment
 and section 5 row is met, increment 8's production posture included, so
 this spec is `complete`.
 
+**2026-12-26, code follows the text of spec 017 3.7 (no claim of this spec
+changes).** A request joins a shared call only when both run under the same
+namespace generation and, with a store, the same captured store generations. So
+a call dispatched before an invalidation finishes the requests already waiting
+for it and serves no later one. The generations are held in the shared-call
+registry only; no key, record or shared call id changes. Tests:
+`crates/rustev-runtime/tests/shared_calls.rs` and `tests/persistent.rs`.
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child
