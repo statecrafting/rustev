@@ -114,6 +114,14 @@ pub fn judge_scores(
                 continue;
             }
         };
+        // Refuses the call for every reproduced judgment, so it comes before
+        // the reasons that only leave the case unscored.
+        let j = r.judgment();
+        if j.derivation == Derivation::ExactDerived {
+            return Err(JudgeError::DerivationMismatch {
+                case: e.case.clone(),
+            });
+        }
         let subject = Value::String(e.subject.to_string());
         let supplied = r
             .snapshot()
@@ -124,12 +132,6 @@ pub fn judge_scores(
         if supplied != Some(&subject) {
             entries.push(unscored(reserved::SUBJECT_MISMATCH));
             continue;
-        }
-        let j = r.judgment();
-        if j.derivation == Derivation::ExactDerived {
-            return Err(JudgeError::DerivationMismatch {
-                case: e.case.clone(),
-            });
         }
         let judge_run = Some(
             r.run()

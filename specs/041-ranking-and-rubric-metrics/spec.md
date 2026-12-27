@@ -1203,6 +1203,11 @@ bounds of gold maps (3.3.2); the exclusions, list paths and origin metrics of
 3.4; what a score may be (3.5.2, 3.7.5); and a judged level outside the scale
 (3.8.3). File: `crates/rustev-eval/tests/edges_041.rs`.
 
+**2026-12-27, code follows the text (no claim of this spec changes).**
+`judge_scores` checks the derivation class of a reproduced judgment before the
+reasons that only leave a case unscored, so an exact-derived judge refuses the
+call whatever its subject is. Tests: `crates/rustev-eval/tests/reports.rs`.
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child faithfully

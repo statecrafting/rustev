@@ -155,7 +155,7 @@
       }
     ],
     "sectionDigests": {
-      "041-ranking-constraint-match-and-rubric-metrics-pluggable-scorers-amends-004-014-and-029": "b11bde36e5d16449bbdaf8a0ab5595ee80d4b2f833f747217ad9c5164d01884a",
+      "041-ranking-constraint-match-and-rubric-metrics-pluggable-scorers-amends-004-014-and-029": "aad3db1cb4a4445ef2f240014f324483ab8ecac8c001f6243100652e76f67ae4",
       "1-purpose": "51e08a00cd8e097638290d693e2250388a20657c51c40a9cbbfc7a284c15fe6b",
       "2-1-binding-principles-of-76": "4577bc59b9d80257a80e0a7e7fabaf4af2495ecd1bd37a24db0b490679cbaf36",
       "2-territory": "10bf11315180583b5619e68cd08324c7ec7bed0213cbb3dc4c2f9e77aec184eb",
@@ -177,7 +177,7 @@
       "5-observable-negative-cases": "cbb8b613b8740522d26156dba3477032ef7242915d01e71a9c7d4ca4654e13bc",
       "acceptance": "db750e1fabffd0367dce0d09f43304fe9164a2fcb1b959fe30d5f86ff0eb7824",
       "decisions-at-approval": "ed38f237ae942b3c0f7c28bece0f5bf1e5c629ba0d57999b8ba6d1c34d7f1e3e",
-      "implementation-record": "f317e9eff4749ea7a29983306199a3be93b4fb4ddd87a22d950a1d9ae0684a8f",
+      "implementation-record": "c4498351f0d7bbde1814cb1e2ff628d54482eb856cc4c4862e0d9667ccbc263e",
       "verification": "af794b3fa8ae405be60ce2bcf37dfa61c9061528d56791dca89eaa9ad902338d"
     },
     "sectionHeadings": [
@@ -211,6 +211,6 @@
     "summary": "An amendment of approved specs 004, 014 and 029 (R-16), for #76 child E1. Under a new `rustev.evaluator-config/3`, evaluation adds ranking metrics (precision, recall, nDCG, MRR and hit at k over graded gold relevance, with unjudged items excluded and counted, and per-position backfill rate), declarative constraint-match metrics declared in a new `rustev.task-adapter/2` and bound into evaluation identity, origin and evidence-quality rates for the constructs of #76 B1, B2, B5, B6, B7 and C2 (specs 036, 032, 037, 038, 035 and 039), and rubric metrics from pluggable scorers. Scorers are composed at compile time (a Rust trait, or a TypeScript object through the Node binding under R-38); their scores travel as `rustev.scores/1` documents bound to `rustev.score-views/1`. Model judges are ordinary plans with a `rubric` step whose retained bundles eval reproduces; their metrics are model-derived, named under `model/` and never pooled with deterministic ones, with judge agreement statistics. Gold records arrive in a new `rustev.dataset/2`. Every new metric defines its per-case measure, so spec 029's repeat statistics, intervals, slices and selection gates apply. Existing documents, identities, plans and CLI outputs keep their bytes. Approved (A-38); implementation is complete. Approval authorizes no live run, provider call or spend, and no quality claim (R-37).\n",
     "title": "Ranking, constraint-match and rubric metrics; pluggable scorers (amends 004, 014 and 029)"
   },
-  "shardHash": "0fe9ef1bd95630027b61ea18e25220fb927c3c20aa912fc6599d99f0d5cd717b",
+  "shardHash": "e06feaf0a702a3e87fdba942ceed98fb11bc6ef11f0cb44a7e988a082fbf62f0",
   "specVersion": "1.11.0"
 }
