@@ -1713,3 +1713,25 @@ fn determinism_and_fallback_logprobs_are_backend_shortfalls() {
         }
     }
 }
+
+/// Spec 038, 3.6.4: a threshold over a step without distributions or over a
+/// list field is a kind mismatch.
+#[test]
+fn a_mass_condition_without_an_eligible_distribution_is_a_kind_mismatch() {
+    for (field, option, none) in [("insufficient", "true", true), ("features", "pool", false)] {
+        let (mut d, b) = distribution_fixture();
+        if none {
+            extract(&mut d).distributions = rustev_contract::extraction::Distributions::None;
+        }
+        let step = format!("request_filters/{field}");
+        let uncalibrated = json!({"declared":{"reason":"synthetic"}});
+        for when in [
+            json!({"mass_at_least":{"step":step,"option":option,"threshold":"0.5","uncalibrated_threshold":uncalibrated}}),
+            json!({"top_mass_below":{"step":step,"threshold":"0.5","uncalibrated_threshold":uncalibrated}}),
+        ] {
+            d.policy.rules[0].when = serde_json::from_value(when).unwrap();
+            let r = compiled(&d, &prompt(), &b, &[]).unwrap_err();
+            assert_eq!(r.category, C::KindMismatch, "{field}: {r}");
+        }
+    }
+}

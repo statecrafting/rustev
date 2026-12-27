@@ -1533,3 +1533,56 @@ fn a_list_vocabulary_outside_its_bounds_is_unavailable() {
         );
     }
 }
+
+/// Spec 038, 3.3.2: an input vocabulary may be an enum field of a record
+/// input, and the item byte limit applies to text lists, not to an enum's
+/// declared options.
+#[test]
+fn enum_input_vocabularies_use_their_declared_options() {
+    let long = "x".repeat(65);
+    for (ty, reference, value, options) in [
+        (
+            json!({"record":{"fields":[{"name":"kind","type":{"enum":{"options":["pool","spa"]}}}]}}),
+            "input:kinds/kind",
+            json!({"kind":"spa"}),
+            vec!["pool", "spa"],
+        ),
+        (
+            json!({"enum":{"options":[long, "pool"]}}),
+            "input:kinds",
+            json!("pool"),
+            vec![long.as_str(), "pool"],
+        ),
+    ] {
+        let mut d = definition();
+        let mut input = d.inputs[0].clone();
+        input.name = "kinds".into();
+        input.ty = serde_json::from_value(ty).unwrap();
+        d.inputs.push(input);
+        extract(&mut d).vocabularies.insert(
+            "feature_vocabulary".into(),
+            serde_json::from_value(json!({"input":reference})).unwrap(),
+        );
+        let c = compile(&d);
+        let mut s = snapshot();
+        s.entries.push(common::entry(
+            "kinds",
+            value,
+            P::SystemOfRecord,
+            common::NOW,
+        ));
+        let mut e = Evaluation::start(&c, &s, common::ts(common::NOW)).unwrap();
+        let request = e.extraction_request("request_filters").unwrap();
+        assert_eq!(request.vocabularies["feature_vocabulary"], options);
+        e.supply(
+            "request_filters",
+            &[],
+            output(json!({"features":[options[0]]})),
+        )
+        .unwrap();
+        let (_, evidence) = e.finish("enum-vocabulary").unwrap();
+        let fields = &evidence.extraction.unwrap()[0].fields;
+        let f = fields.iter().find(|f| f.name == "features").unwrap();
+        assert_eq!(f.origin, ExtractionOrigin::Extracted, "{reference}");
+    }
+}
