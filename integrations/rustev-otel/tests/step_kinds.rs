@@ -1047,6 +1047,60 @@ async fn a_select_step_states_its_origins_and_shortfall() {
     }
 }
 
+/// The one `member` among the record's step evidence.
+fn recorded<'a>(rec: &'a mut Value, member: &str) -> &'a mut Value {
+    let steps = rec["core"]["recorded"]["steps"].as_array_mut().unwrap();
+    let found = steps.iter_mut().find(|s| s.get(member).is_some()).unwrap();
+    &mut found[member]
+}
+
+/// 3.6: each count is its own, over evidence where they all differ.
+#[tokio::test]
+async fn every_ranking_count_states_its_own_number() {
+    let first = |_: &Value| Some(RawOutput::Label("first".into()));
+    let mode = json!({"pairwise": {"schedule": "round_robin@1", "max_comparisons": 64}});
+    let (rec, plan) = ranked(mode, &IDS, first, Primary::new(ALL)).await;
+    let mut v: Value = serde_json::from_slice(&rec.record_canonical().unwrap()).unwrap();
+    let ranking = &mut recorded(&mut v, "ranking")["ranking"];
+    let mut dropped: Vec<Value> = vec![];
+    for i in 0..5 {
+        dropped.push(json!({"id": format!("gone-{i}"), "reason": "unknown_id"}));
+    }
+    ranking["dropped"] = dropped.into();
+    ranking["score_disagreements"] = json!(7);
+    ranking["pairwise"]["inconsistent_pairs"] = json!(11);
+    ranking["pairwise"]["cyclic_triples"] = json!(13);
+    let rec: RunRecord = serde_json::from_value(v).unwrap();
+    let p = plain(&rec, Some(&plan));
+    assert_eq!(
+        stated(step(&p, "ranked"), "ranking", RANKING),
+        [
+            "pairwise", "3", "3", "0", "5", "false", "7", "3", "11", "13"
+        ]
+    );
+}
+
+/// 3.6: the backfill names no other test reaches.
+#[tokio::test]
+async fn a_selection_states_no_backfill_and_an_unresolved_one() {
+    let (rec, plan) = ranked(listwise(), &IDS, second_only, Primary::new(ALL)).await;
+    let detail = json!({"backend_unavailable": {"detail": CANARY}});
+    for (backfill, want) in [
+        (json!("none"), "none"),
+        (json!({"unresolved": {"reason": detail}}), "unresolved"),
+    ] {
+        let mut v: Value = serde_json::from_slice(&rec.record_canonical().unwrap()).unwrap();
+        recorded(&mut v, "selection")["backfill"] = backfill;
+        let rec: RunRecord = serde_json::from_value(v).unwrap();
+        let p = plain(&rec, Some(&plan));
+        assert_eq!(
+            stated(step(&p, "chosen"), "selection", &["backfill"]),
+            [want]
+        );
+        assert!(!text(&p.lines).contains(CANARY));
+    }
+}
+
 /// 3.6: one `backfill` a decision, however many entries it took.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_backfilled_decision_adds_one_to_the_fallbacks_counter() {
@@ -1312,6 +1366,37 @@ fn failed_tiers_cached_pages_and_skipped_steps() {
         attr(pages(&p, l)[0], "rustev.acquisition.result"),
         Some(&s("not_supplied"))
     );
+}
+
+/// 3.3: the tier, cache and charge names no other test reaches.
+#[test]
+fn every_tier_cache_and_charge_name_is_stated() {
+    let plan = acquisition_plan("widen");
+    let rec = acquired("widen/widen");
+    let outcomes = ["empty", "skipped", "not_needed"];
+    for outcome in outcomes {
+        let rec = reacquired(&rec, |_, e| e["tiers"][0]["outcome"] = json!(outcome));
+        let p = plain(&rec, Some(&plan));
+        let found = tiers(step(&p, "pool"));
+        assert!(
+            found[0].starts_with(&format!("specific {outcome} ")),
+            "{found:?}"
+        );
+    }
+    for (charge, want) in [
+        (json!({"estimated": {"units": 9}}), "estimated 9"),
+        (json!("unknown"), "unknown -"),
+    ] {
+        let rec = reacquired(&rec, |pages, _| {
+            pages[0]["cache"] = json!("stored");
+            pages[0]["attempts"][0]["cost"]["charge"] = charge.clone();
+        });
+        let p = plain(&rec, Some(&plan));
+        let page = pages(&p, step(&p, "pool"))[0];
+        assert_eq!(attr(page, "rustev.acquisition.cache"), Some(&s("stored")));
+        let attempt = &page_attempts(page)[0];
+        assert!(attempt.ends_with(want), "{attempt}");
+    }
 }
 
 /// I-1: no digest of an item, a page or a request, under any policy.

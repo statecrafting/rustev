@@ -448,6 +448,11 @@ version, since no step kind lacks rows.
 `make verify` and in the `runtime-evidence` acceptance group, and the spec moves
 to `complete`. No code changes with it.
 
+**2026-12-27, test only (no claim of this spec changes).** Rules no test
+held are now tested. Each ranking count states its own number (3.6), and the
+backfill, tier, cache and charge names no other test reached are stated
+(3.3, 3.6).
+
 ## Decisions at ratification
 
 The owner ratified this spec on 2026-12-23 (A-102), accepting each
