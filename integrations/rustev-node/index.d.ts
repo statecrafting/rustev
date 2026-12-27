@@ -23,14 +23,16 @@ export interface RuntimeConfig {
   blockingThreads?: number;
 }
 
-/** What a host sink is given with a record (3.6.3). */
+/** What a host sink is given with a record (3.6.3). The engine always gives
+ * `remainingMs` and `signal`; they are optional here so that code which builds
+ * this object itself still compiles. */
 export interface SinkCall {
   decisionId: string;
   /** The delivery timeout, `sinkTimeoutMs`. */
-  remainingMs: number;
+  remainingMs?: number;
   /** Aborted when the engine stops waiting for this delivery. A cancelled
    * decision's record is still delivered, so cancelling does not abort it. */
-  signal: AbortSignal;
+  signal?: AbortSignal;
   traceparent?: string;
 }
 
@@ -72,13 +74,15 @@ export interface DecisionBackend {
   infer(call: InferCall): Promise<InferAnswer>;
 }
 
-/** What a host context source is given with the plan's input fields (3.6.3). */
+/** What a host context source is given with the plan's input fields (3.6.3).
+ * The engine always gives `remainingMs` and `signal`; they are optional here for
+ * the reason given at `SinkCall`. */
 export interface ContextCall {
   decisionId: string;
   /** The deadline the decision will have: the plan's, or a tighter one. */
-  remainingMs: number;
+  remainingMs?: number;
   /** Aborted when the decision's own signal is, or at shutdown. */
-  signal: AbortSignal;
+  signal?: AbortSignal;
   traceparent?: string;
 }
 

@@ -1361,12 +1361,14 @@ reads a bundle that parses and fails its structural checks as that case's
   decision's id (3.6.3). A delivery's time is `sinkTimeoutMs` and its signal is
   aborted when the engine stops waiting; cancelling a decision does not abort
   the delivery of its record. A fetch is given the deadline its decision will
-  have, and its signal is aborted with the decision's.
+  have, and its signal is aborted with the decision's. The two members are
+  optional in `index.d.ts`, so a host's code that builds the object compiles.
 - A refused request that names a running decision's id leaves that decision's
   `traceparent` as it was (3.8).
 - The runtime bounds, the two thread counts and `maxConcurrency` of a host and
   of a rules backend are checked as integers of their range before they cross
-  to the native layer (3.3.5, 3.5.1); a bound of 0 stays `zero_bound`.
+  to the native layer (3.3.5, 3.5.1); a bound of 0 stays `zero_bound`, and a
+  `sinkTimeoutMs` of 0 stays valid.
 
 Tests: `test/negative.test.mjs`, and the crate's unit tests for the two that
 no host call can bring about by itself.

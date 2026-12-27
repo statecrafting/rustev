@@ -160,7 +160,8 @@ function bound(field, value) {
 }
 
 /** An integer from `min` to `max`, checked here for the same reason. A bound
- * of the runtime also passes at 0, which the runtime refuses as `zero_bound`. */
+ * of the runtime also passes at 0, which the runtime refuses as `zero_bound`;
+ * a `sinkTimeoutMs` of 0 is valid and gives a delivery no time. */
 function sized(field, value, min = 0, max = 0xffff_ffff) {
   if (!Number.isInteger(value) || value < min || value > max) {
     throw new classes.ConfigRefused('out_of_range', { field, min, max, value });

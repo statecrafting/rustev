@@ -706,7 +706,7 @@ test('a bound or sizing value that is no integer of its range is refused by its 
     maxInFlight: [(v) => ({ runtime: { ...runtime, maxInFlight: v } }), [undefined, null], [1, u32 - 1]],
     maxQueued: [(v) => ({ runtime: { ...runtime, maxQueued: v } }), [undefined, null], [0, u32 - 1]],
     maxParallelRequests: [(v) => ({ runtime: { ...runtime, maxParallelRequests: v } }), [undefined, null], [1, u32 - 1]],
-    sinkTimeoutMs: [(v) => ({ runtime: { ...runtime, sinkTimeoutMs: v } }), [undefined, null], [1, u32 - 1]],
+    sinkTimeoutMs: [(v) => ({ runtime: { ...runtime, sinkTimeoutMs: v } }), [undefined, null], [0, 1, u32 - 1]],
     workerThreads: [(v) => ({ runtime: { ...runtime, workerThreads: v } }), [0, 65], [1, 64, undefined]],
     blockingThreads: [(v) => ({ runtime: { ...runtime, blockingThreads: v } }), [0, 513], [1, 512, undefined]],
     'backend.maxConcurrency': [backend, [undefined, null], [1, u32 - 1]],
