@@ -303,3 +303,9 @@ The Verification's last command now finds the debug binary through `cargo
 metadata`'s target directory instead of `target/debug/rustev`, which held
 only where the target directory is the default, and the script resolves a
 relative `RUSTEV` path before it changes into its work directory.
+
+**2026-12-27, test only (no claim of this spec changes).** Rules no test
+held are now tested. Every flag of every command that names where to write
+is checked before any input is read, the refusal naming the missing
+directory (3.2.1). The table reads the command list, so a new command is
+covered when it is declared.
