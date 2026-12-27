@@ -328,4 +328,32 @@ mod tests {
         );
         assert!(l.check_all("http://127.0.0.1:4318", |_| None).is_ok());
     }
+
+    #[test]
+    fn every_endpoint_variable_is_checked_and_each_loopback_literal_is_plaintext() {
+        let l = list(&[
+            "http://127.0.0.1:4318",
+            "http://127.0.0.2:4318",
+            "http://[::1]:4318",
+            "http://[fe80::1]:4318",
+            "http://128.0.0.1:4318",
+        ]);
+        for var in [
+            "OTEL_EXPORTER_OTLP_ENDPOINT",
+            "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+            "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT",
+            "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT",
+        ] {
+            let env = |v: &str| (v == var).then(|| "http://127.0.0.1:9".to_string());
+            assert!(l.check_all("http://127.0.0.1:4318", env).is_err(), "{var}");
+        }
+        for (url, admitted) in [
+            ("http://127.0.0.2:4318", true),
+            ("http://[::1]:4318", true),
+            ("http://[fe80::1]:4318", false),
+            ("http://128.0.0.1:4318", false),
+        ] {
+            assert_eq!(l.check(url).is_ok(), admitted, "{url}");
+        }
+    }
 }

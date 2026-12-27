@@ -899,3 +899,111 @@ fn the_step_kind_fields_of_spec_081_are_in_the_catalogue() {
         assert!(trace_fields::event::ALL.contains(&e));
     }
 }
+
+/// 3.3.2: among mixed lineage the more restrictive class wins, in the stated
+/// order, whatever order the inputs come in.
+#[test]
+fn mixed_lineage_takes_the_first_class_of_the_stated_order() {
+    use ProvenanceClass::*;
+    let order = [
+        AttributedClaim,
+        ThirdParty,
+        UserSupplied,
+        ModelDerived,
+        AuthenticatedAppField,
+        SystemOfRecord,
+    ];
+    for (i, strict) in order.iter().enumerate() {
+        for other in &order[i..] {
+            let want = FieldClass::from(*strict);
+            assert_eq!(lineage_class(false, [*strict, *other]), want, "{other:?}");
+            assert_eq!(lineage_class(false, [*other, *strict]), want, "{other:?}");
+        }
+    }
+}
+
+/// 3.3 and 3.5: the catalogue's text, third-party and identifying fields are
+/// in the classes the default policy withholds or digests.
+#[test]
+fn catalogue_fields_that_can_carry_text_or_identity_have_their_class() {
+    use FieldClass::*;
+    for (class, names) in [
+        (
+            FreeTextDetail,
+            &[
+                "rustev.transition.reason",
+                "rustev.attempt.failure_detail",
+                "rustev.exchange.member_detail",
+                "rustev.outcome.unresolved_detail",
+            ][..],
+        ),
+        (
+            ThirdParty,
+            &[
+                "rustev.exchange.retry_after",
+                "rustev.exchange.extra.anything",
+            ],
+        ),
+        (
+            ContentDigest,
+            &[
+                "rustev.exchange.request_digest",
+                "rustev.exchange.response_digest",
+                "rustev.snapshot.id",
+            ],
+        ),
+        (
+            Id,
+            &[
+                "rustev.decision.id",
+                "rustev.attempt.id",
+                "rustev.step.instance",
+                "rustev.input.source",
+                "rustev.position.candidate",
+                "rustev.excluded.candidate",
+                "rustev.batch.id",
+            ],
+        ),
+        (
+            ModelIdentity,
+            &["gen_ai.request.model", "rustev.exchange.route"],
+        ),
+    ] {
+        for name in names {
+            assert_eq!(
+                trace_fields::lookup(name).map(|e| e.rule),
+                Some(trace_fields::ClassRule::Class(class)),
+                "{name}"
+            );
+        }
+    }
+}
+
+/// 3.10.1: a parent id is a span id, and only the decision span carries the
+/// resource.
+#[test]
+fn a_line_with_a_bad_parent_or_a_misplaced_resource_is_refused() {
+    let refused = |l: &TraceLine, what: &str| {
+        assert_eq!(
+            l.to_line(),
+            Err(TraceLineError::Invalid { what: what.into() })
+        );
+    };
+    for parent in [
+        "",
+        "b7ad6b716920333",
+        "B7AD6B7169203331",
+        "0000000000000000",
+    ] {
+        let mut l = root();
+        l.parent_span_id = Some(parent.into());
+        refused(&l, "parent_span_id");
+    }
+    let mut l = root();
+    l.parent_span_id = Some("00f067aa0ba902b7".into());
+    l.to_line().unwrap();
+    l.name = span::STEP.into();
+    refused(&l, "resource");
+    l.resource = None;
+    l.to_line().unwrap();
+}

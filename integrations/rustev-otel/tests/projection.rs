@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use common::*;
 use rustev_contract::execution::FailureClass;
-use rustev_contract::judgment::{Notice, NoticeKind, Outcome, Unresolved};
+use rustev_contract::judgment::{Notice, NoticeKind, OutValue, Outcome, Unresolved};
 use rustev_contract::redaction::{Action, FieldOverride, RedactionPolicy, Redactor};
 use rustev_contract::run::{AttemptEnd, CoreEvidence, RunRecord, Termination, Transition};
 use rustev_contract::trace::{Mark, SpanKind, SpanStatus, TraceLine, TraceValue};
@@ -379,4 +379,275 @@ fn screening_units_survive_missing_core_evidence_and_accept_plan_v3() {
             .screening_units,
         None
     );
+}
+
+/// 3.5: attempts of one request: the retry index counts earlier attempts on
+/// the same target, a deadline is an error, a cancelled attempt is not, the
+/// step covers them all, and each transition keeps its members.
+#[test]
+fn retries_fallbacks_and_the_step_window_over_several_attempts() {
+    let mut rec = record("support");
+    rec.timing.elapsed_ms = 3_000;
+    let r = &mut rec.requests[0];
+    let first = r.attempts[0].clone();
+    r.attempts = [
+        (0, 10, 20, AttemptEnd::Deadline),
+        (0, 30, 60, AttemptEnd::Cancelled),
+        (1, 50, 55, AttemptEnd::Output),
+        (0, 56, 57, AttemptEnd::Output),
+    ]
+    .map(|(target, from, to, end)| {
+        let mut a = first.clone();
+        (a.target, a.dispatched_ms, a.ended_ms, a.end) = (target, from, to, end);
+        a
+    })
+    .to_vec();
+    r.transitions = vec![
+        Transition::Retry {
+            after: 1,
+            class: FailureClass::Transient,
+            delay_ms: 7,
+        },
+        Transition::Fallback {
+            after: 2,
+            class: FailureClass::Overloaded,
+            to: 1,
+        },
+    ];
+    let p = default_project(&rec, true);
+    let at = p
+        .lines
+        .iter()
+        .position(|l| l.name == "rustev.attempt")
+        .unwrap();
+    let attempts = &p.lines[at..at + 4];
+    let index: Vec<_> = attempts
+        .iter()
+        .map(|l| attr(l, "rustev.attempt.retry_index").cloned())
+        .collect();
+    assert_eq!(index, [0, 1, 0, 2].map(|n| Some(TraceValue::Int(n))));
+    assert_eq!(attempts[0].status, SpanStatus::Error);
+    assert_eq!(attr(&attempts[0], "error.type"), Some(&s("deadline")));
+    for l in &attempts[1..] {
+        assert_eq!(l.status, SpanStatus::Unset);
+        assert!(attr(l, "error.type").is_none());
+    }
+    let step = &p.lines[at - 1];
+    let ms = 1_000_000;
+    assert_eq!(step.start_unix_nanos, ANCHOR_NANOS + 10 * ms);
+    assert_eq!(step.end_unix_nanos, ANCHOR_NANOS + 60 * ms);
+    let events: Vec<BTreeMap<&str, TraceValue>> = step
+        .events
+        .iter()
+        .map(|e| {
+            assert_eq!(e.time_unix_nanos, step.start_unix_nanos);
+            e.attributes
+                .iter()
+                .map(|(k, a)| (k.as_str(), a.v.clone()))
+                .collect()
+        })
+        .collect();
+    let int = TraceValue::Int;
+    assert_eq!(
+        events,
+        [
+            BTreeMap::from([
+                ("kind", s("retry")),
+                ("class", s("transient")),
+                ("after", int(1)),
+                ("delay_ms", int(7))
+            ]),
+            BTreeMap::from([
+                ("kind", s("fallback")),
+                ("class", s("overloaded")),
+                ("after", int(2)),
+                ("to", int(1))
+            ]),
+        ]
+    );
+    // Past the 2 000 ms deadline nothing remains, and nothing wraps.
+    assert_eq!(
+        attr(&p.lines[0], "rustev.deadline.remaining_ms"),
+        Some(&int(0))
+    );
+}
+
+/// 3.5.4: a mapped provider with no exchange record discloses nothing, and
+/// an unmapped backend is no GenAI client at all.
+#[test]
+fn a_mapped_provider_without_an_exchange_record_is_unknown() {
+    let rec = record("support");
+    for (bindings, mapped) in [(remote_bindings(), true), (Bindings::default(), false)] {
+        let p = project_golden(
+            &rec,
+            None,
+            &BTreeMap::new(),
+            &bindings,
+            RedactionPolicy::default(),
+        );
+        for l in p.lines.iter().filter(|l| l.name == "rustev.attempt") {
+            let genai: Vec<&String> = l
+                .attributes
+                .keys()
+                .filter(|k| k.starts_with("gen_ai."))
+                .collect();
+            if !mapped {
+                assert_eq!(l.kind, SpanKind::Internal);
+                assert!(genai.is_empty(), "{genai:?}");
+                continue;
+            }
+            assert_eq!(l.kind, SpanKind::Client);
+            assert_eq!(
+                attr(l, "gen_ai.provider.name"),
+                Some(&s("example-provider"))
+            );
+            assert_eq!(
+                attr(l, "gen_ai.request.model"),
+                attr(l, "rustev.attempt.artifact")
+            );
+            assert_eq!(attr(l, "gen_ai.response.model"), Some(&s("unknown")));
+            assert_eq!(attr(l, "rustev.served.disclosure"), Some(&s("unknown")));
+            assert!(
+                !genai.iter().any(|k| k.starts_with("gen_ai.usage.")),
+                "{genai:?}"
+            );
+        }
+    }
+}
+
+/// 3.10.2: a line over 64 KiB loses events first, then long strings, and
+/// says how much.
+#[test]
+fn an_oversized_line_is_cut_and_the_cut_is_counted() {
+    let mut rec = record("support");
+    evidence(&mut rec).judgment.notices = (0..100)
+        .map(|_| Notice {
+            screening: None,
+            kind: NoticeKind::Truncation,
+            subject: "s".repeat(4000),
+            reason: "r".into(),
+            action: None,
+        })
+        .collect();
+    let p = default_project(&rec, true);
+    let root = &p.lines[0];
+    root.to_line().unwrap();
+    let kept = root.events.len();
+    assert!(kept > 3 && kept < 20, "{kept}");
+    assert_eq!(root.events[0].name, "rustev.input");
+    // 3 inputs and 100 notices.
+    assert_eq!(p.events_cut, 103 - kept as u64);
+    assert_eq!(
+        attr(root, "rustev.events_cut"),
+        Some(&TraceValue::Int(103 - kept as i64))
+    );
+
+    let mut rec = record("support");
+    let mut policy = RedactionPolicy::default();
+    let Outcome::Propose { params, .. } = &mut evidence(&mut rec).judgment.outcome else {
+        panic!()
+    };
+    for i in 0..20 {
+        params.insert(format!("p{i}"), OutValue::Text("x".repeat(4000)));
+        policy.fields.push(FieldOverride {
+            field: format!("rustev.outcome.param.p{i}"),
+            action: Action::Allow,
+        });
+    }
+    let p = project_golden(&rec, None, &BTreeMap::new(), &Bindings::default(), policy);
+    let root = &p.lines[0];
+    root.to_line().unwrap();
+    assert!(root.events.is_empty());
+    // 3 inputs and the record's own notice.
+    assert_eq!((p.events_cut, p.attributes_cut), (4, 20));
+    for i in 0..20 {
+        let a = &root.attributes[&format!("rustev.outcome.param.p{i}")];
+        assert_eq!((a.v.as_str().unwrap().len(), a.r), (256, Mark::Truncated));
+    }
+}
+
+/// 3.3.2 and 3.5: a scalar parameter keeps its kind, a composite is its JSON,
+/// and only a boolean or an enum is exported without its lineage's class.
+#[test]
+fn parameters_keep_their_kind_and_filters_are_counted() {
+    use rustev_contract::judgment::{Excluded, Filtered, Shortlist};
+    let excluded = |ids: &[&str]| -> Vec<Excluded> {
+        ids.iter()
+            .map(|id| Excluded {
+                id: id.to_string(),
+                reasons: vec!["rule".into()],
+            })
+            .collect()
+    };
+    let values = [
+        ("bool", OutValue::Bool(true), TraceValue::Bool(true)),
+        ("enum", OutValue::Enum("gold".into()), s("gold")),
+        ("integer", OutValue::Integer(-3), TraceValue::Int(-3)),
+        (
+            "decimal",
+            OutValue::Decimal(rustev_contract::Decimal::parse("1.5").unwrap()),
+            s("1.5"),
+        ),
+        (
+            "timestamp",
+            OutValue::Timestamp(rustev_contract::time::Timestamp::from_ms(9).unwrap()),
+            TraceValue::Int(9),
+        ),
+        (
+            "duration",
+            OutValue::Duration(rustev_contract::time::DurationMs(8)),
+            TraceValue::Int(8),
+        ),
+        (
+            "list",
+            OutValue::List(vec![OutValue::Integer(1)]),
+            s(r#"{"list":[{"integer":1}]}"#),
+        ),
+    ];
+    let mut rec = record("support");
+    let mut allow = RedactionPolicy::default();
+    let Outcome::Propose { params, .. } = &mut evidence(&mut rec).judgment.outcome else {
+        panic!()
+    };
+    for (name, value, _) in &values {
+        params.insert(name.to_string(), value.clone());
+        allow.fields.push(FieldOverride {
+            field: format!("rustev.outcome.param.{name}"),
+            action: Action::Allow,
+        });
+    }
+    params.insert(
+        "filtered".into(),
+        OutValue::Filtered(Filtered {
+            eligible: vec![],
+            excluded: excluded(&["a", "b"]),
+            counts: BTreeMap::new(),
+        }),
+    );
+    params.insert(
+        "shortlist".into(),
+        OutValue::Shortlist(Shortlist {
+            ids: vec![],
+            truncated: 4,
+            excluded: excluded(&["c"]),
+        }),
+    );
+    let of = |policy| project_golden(&rec, None, &BTreeMap::new(), &Bindings::default(), policy);
+    let (named, plain) = (of(allow), of(RedactionPolicy::default()));
+    for (name, _, want) in &values {
+        let field = format!("rustev.outcome.param.{name}");
+        assert_eq!(attr(&named.lines[0], &field), Some(want), "{name}");
+        let exported = attr(&plain.lines[0], &field).is_some();
+        assert_eq!(exported, matches!(*name, "bool" | "enum"), "{name}");
+    }
+    let policy = plain.lines.last().unwrap();
+    assert_eq!(
+        attr(policy, "rustev.policy.excluded_count"),
+        Some(&TraceValue::Int(3))
+    );
+    assert_eq!(
+        attr(policy, "rustev.policy.truncated"),
+        Some(&TraceValue::Int(4))
+    );
+    assert_eq!(policy.events.len(), 3);
 }

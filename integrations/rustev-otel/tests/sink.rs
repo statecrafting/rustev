@@ -1218,3 +1218,289 @@ async fn a_tee_forwards_the_primary_sinks_selected_run_schema() {
     assert_eq!(ex.trees().len(), 1);
     conserved(&otel);
 }
+
+/// 3.8.2: a batch holds whole trees up to `batch_size` spans, and one larger
+/// tree goes alone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_batch_holds_whole_trees_up_to_its_size() {
+    // The first tree of 12 spans is exported alone while four more queue.
+    for (batch_size, exports) in [(48, 2), (24, 3), (23, 5), (1, 5)] {
+        let ex = TestExporter::gated();
+        let s = sink(
+            SinkConfig {
+                batch_size,
+                export_timeout_ms: 10_000,
+                ..config()
+            },
+            ex.clone(),
+        );
+        let rec = record("support");
+        s.deliver(&rec).await.unwrap();
+        entered(&ex, 1).await;
+        for _ in 0..4 {
+            s.deliver(&rec).await.unwrap();
+        }
+        ex.gate.add_permits(10);
+        settle(&s).await;
+        assert_eq!(ex.entered.load(Ordering::SeqCst), exports, "{batch_size}");
+        assert_eq!(s.stats().spans.exported, 60);
+    }
+}
+
+/// 3.8 and 3.9.4: the stated defaults, and each range's last admitted value.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn configuration_defaults_and_upper_limits() {
+    let d = SinkConfig::default();
+    assert_eq!((d.schema, d.ack, d.logs), (1, AckMode::Accepted, false));
+    assert_eq!((d.max_queued_spans, d.batch_size), (65_536, 512));
+    assert_eq!((d.export_timeout_ms, d.context_ttl_ms), (10_000, 600_000));
+    assert_eq!(
+        (d.value_bound, d.max_pending_contexts, d.join_buffer),
+        (4096, 4096, 4096)
+    );
+    assert_eq!(
+        (d.sampling.parent, d.sampling.root),
+        (ParentSampling::Honor, RootSampling::Always)
+    );
+    assert!(d.sampling.always_sample_on.is_empty() && d.key.is_none());
+
+    type Set = fn(&mut SinkConfig, u64);
+    let rows: [(&str, Set, u64); 8] = [
+        (
+            "max_queued_spans",
+            |c, n| c.max_queued_spans = n as usize,
+            1_048_576,
+        ),
+        ("batch_size", |c, n| c.batch_size = n as usize, 8192),
+        ("export_timeout_ms", |c, n| c.export_timeout_ms = n, 600_000),
+        ("value_bound", |c, n| c.value_bound = n as usize, 4096),
+        (
+            "max_pending_contexts",
+            |c, n| c.max_pending_contexts = n as usize,
+            65_536,
+        ),
+        ("context_ttl_ms", |c, n| c.context_ttl_ms = n, 86_400_000),
+        ("join_buffer", |c, n| c.join_buffer = n as usize, 65_536),
+        (
+            "ratio",
+            |c, n| {
+                c.sampling.root = RootSampling::Ratio {
+                    per_million: n as u32,
+                }
+            },
+            1_000_000,
+        ),
+    ];
+    let build = |set: Set, n: u64| {
+        let mut c = config();
+        set(&mut c, n);
+        OtelSink::with_parts(
+            c,
+            TestExporter::new(Behavior::Succeed),
+            Arc::new(Clock::default()),
+            Box::new(SeededIds::new(b"x")),
+        )
+    };
+    for (name, set, max) in rows {
+        assert!(build(set, max).is_ok(), "{name}");
+        let e = build(set, max + 1).unwrap_err();
+        assert!(
+            matches!(e, ConfigError::OutOfRange { value, .. } if value == max + 1),
+            "{name}: {e}"
+        );
+    }
+    assert!(build(|c, n| c.value_bound = n as usize, 16).is_ok());
+    assert!(build(|c, n| c.value_bound = n as usize, 15).is_err());
+}
+
+/// 3.4.4 and 3.7: the anchor is `begin`'s wall time, or delivery's less the
+/// elapsed time; `tracestate` needs a valid parent; an exchange record not
+/// joined within the time to live is counted.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn anchors_trace_state_and_the_join_time_to_live() {
+    let clock = Arc::new(Clock::default());
+    let ex = TestExporter::new(Behavior::Succeed);
+    let c = SinkConfig {
+        context_ttl_ms: 1_000,
+        ..config()
+    };
+    let s = sink_with_clock(c, ex.clone(), clock.clone());
+    let mut rec = record("support");
+    (rec.timing.queued_ms, rec.timing.elapsed_ms) = (0, 40);
+    clock.ms.store(10, Ordering::SeqCst);
+    let mut begun = vec![];
+    for (id, parent) in [("bad", Some("00-zz-01")), ("none", None)] {
+        begun.push(s.begin(id, parent, Some("vendor=y")).unwrap());
+    }
+    clock.ms.store(100, Ordering::SeqCst);
+    for id in ["bad", "none", "unregistered"] {
+        rec.decision_id = id.into();
+        s.deliver(&rec).await.unwrap();
+        settle(&s).await;
+    }
+    let trees = ex.trees();
+    for (t, b) in trees.iter().zip(&begun) {
+        assert_eq!(t.lines[0].trace_id, b.trace_id);
+        assert!(t.tracestate.is_none() && t.lines[0].parent_span_id.is_none());
+    }
+    let ms = 1_000_000;
+    let starts: Vec<u64> = trees
+        .iter()
+        .map(|t| (t.lines[0].start_unix_nanos - ANCHOR_NANOS) / ms)
+        .collect();
+    assert_eq!(starts, [10, 10, 60]);
+
+    let ex = TestExporter::new(Behavior::Succeed);
+    let c = SinkConfig {
+        context_ttl_ms: 1_000,
+        ..config()
+    };
+    let s = sink_with_clock(c, ex.clone(), clock.clone());
+    s.record_exchange(exchanges().values().next().unwrap());
+    clock.ms.store(1_100, Ordering::SeqCst);
+    s.deliver(&record("support")).await.unwrap();
+    settle(&s).await;
+    assert_eq!(s.stats().exchange_unjoined, 1);
+    let joined = |l: &rustev_contract::trace::TraceLine| {
+        l.attributes.contains_key("rustev.served.disclosure")
+    };
+    assert!(!ex.trees()[0].lines.iter().any(joined));
+}
+
+/// 3.6.1: the points of steps, fallbacks, cost and GenAI calls, and the loss
+/// counter by reason.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn metrics_count_steps_fallbacks_cost_calls_and_losses() {
+    use rustev_otel::metrics::Points;
+    let mut c = config();
+    c.bindings = remote_bindings();
+    c.max_queued_spans = 1;
+    let s = sink(c, TestExporter::new(Behavior::Succeed));
+    let xs = exchanges();
+    for x in xs.values() {
+        s.record_exchange(x);
+    }
+    let mut rec = record("support");
+    rec.timing.elapsed_ms = 900;
+    for a in rec.requests.iter_mut().flat_map(|r| &mut r.attempts) {
+        (a.dispatched_ms, a.ended_ms) = (100, 350);
+    }
+    rec.requests[0].transitions.push(Transition::Fallback {
+        after: 1,
+        class: FailureClass::Overloaded,
+        to: 1,
+    });
+    if let CoreEvidence::Recorded(e) = &mut rec.core {
+        e.steps[4].status =
+            rustev_contract::evidence::StepStatus::Unresolved(Unresolved::DeadlineExceeded);
+    }
+    // One span of room: the tree is lost, its metrics are not (3.6.2).
+    s.deliver(&rec).await.unwrap_err();
+    let m = s.metrics();
+    for reason in loss::ALL {
+        let n = u64::from(reason == loss::QUEUE_FULL);
+        assert_eq!(
+            m.counter(name::TELEMETRY_LOST, &[("reason", reason)]),
+            n,
+            "{reason}"
+        );
+    }
+    let plan_id = rec.plan_id.to_string();
+    let step = [
+        ("rustev.plan.id", plan_id.as_str()),
+        ("rustev.step.unresolved_reason", "deadline_exceeded"),
+        ("scope", "step"),
+    ];
+    assert_eq!(m.counter(name::UNRESOLVED, &step), 1);
+    assert_eq!(
+        m.counter(name::FALLBACKS, &[("kind", "runtime_fallback")]),
+        1
+    );
+    // The count and sum of an instrument's points with the value `v`.
+    let sum = |instrument: &str, v: Option<&str>| {
+        let Points::Histogram(points) = &m.instruments[instrument] else {
+            panic!("{instrument}")
+        };
+        points
+            .iter()
+            .filter(|(attrs, _)| v.is_none_or(|v| attrs.iter().any(|(_, x)| x == v)))
+            .fold((0, 0.0), |(n, t), (_, h)| (n + h.count, t + h.sum))
+    };
+    assert_eq!(sum(name::DECISION_DURATION, None), (1, 900.0));
+    assert_eq!(
+        sum(name::DECISION_COST, None),
+        (1, rec.cost.observed as f64)
+    );
+    assert_eq!(sum(name::ATTEMPT_DURATION, None), (3, 750.0));
+    // Seconds, as the GenAI conventions state, for the two calls that
+    // reported a mapped count.
+    assert_eq!(sum(name::OPERATION_DURATION, None), (2, 0.5));
+    for (kind, key) in [("input", "input_units"), ("output", "output_units")] {
+        let reported: Vec<u64> = xs
+            .values()
+            .filter_map(|x| x.usage.get(key).copied())
+            .collect();
+        let want = (reported.len() as u64, reported.iter().sum::<u64>() as f64);
+        assert_eq!(sum(name::TOKEN_USAGE, Some(kind)), want, "{kind}");
+    }
+}
+
+/// 3.6.3: the templates of an escalation, a cancellation and a deadline.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn log_templates_for_escalation_cancellation_and_deadline() {
+    let mut escalated = record("support");
+    if let CoreEvidence::Recorded(e) = &mut escalated.core {
+        e.judgment.outcome = Outcome::Escalate {
+            reason: "billing_review".into(),
+        };
+    }
+    escalated.requests[0].attempts[0].end = rustev_contract::run::AttemptEnd::Deadline;
+    let mut cancelled = record("support");
+    cancelled.termination = Termination::Cancelled;
+    cancelled.core = CoreEvidence::NotProduced;
+    for (rec, want) in [
+        (escalated, &["decision escalated", "attempt deadline"][..]),
+        (cancelled, &["decision cancelled"]),
+    ] {
+        let ex = TestExporter::new(Behavior::Succeed);
+        let s = sink(
+            SinkConfig {
+                logs: true,
+                ..config()
+            },
+            ex.clone(),
+        );
+        s.deliver(&rec).await.unwrap();
+        settle(&s).await;
+        let logs = &ex.trees()[0].logs;
+        let bodies: Vec<&str> = logs.iter().map(|l| l.body.as_str()).collect();
+        assert_eq!(bodies, want);
+        assert!(logs.iter().all(|l| l.severity_number == 13));
+    }
+}
+
+/// 3.9.1: the primary sink's failure is the delivery's, and nothing is sent
+/// for a record it did not take.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_tee_returns_the_primary_failure_and_sends_no_telemetry() {
+    struct Refusing;
+    impl EvidenceSink for Refusing {
+        fn deliver<'a>(&'a self, _: &'a RunRecord) -> BoxFuture<'a, Result<String, String>> {
+            Box::pin(async { Err("primary refused".into()) })
+        }
+    }
+    let ex = TestExporter::new(Behavior::Succeed);
+    let otel = Arc::new(sink(config(), ex.clone()));
+    let tee = TeeSink {
+        primary: Arc::new(Refusing),
+        telemetry: otel.clone(),
+        require_telemetry: false,
+        telemetry_timeout_ms: 1_000,
+    };
+    assert_eq!(
+        tee.deliver(&record("support")).await,
+        Err("primary refused".into())
+    );
+    assert_eq!(otel.stats(), Default::default());
+    assert!(ex.trees().is_empty());
+}
