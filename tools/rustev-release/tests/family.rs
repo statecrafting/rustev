@@ -460,3 +460,70 @@ fn qualification_steps(m: &ReleaseManifest, dir: &Path) {
         }
     }
 }
+
+#[test]
+fn a_manifest_names_each_artifact_once_with_a_real_sbom_and_the_family_registries() {
+    let (_root, _, m) = fixture();
+    assert!(ReleaseManifest::parse(&m.canonical()).is_ok());
+    let binary = m.artifacts.iter().position(|a| a.kind == "binary").unwrap();
+    for (case, expected) in [
+        ("duplicate", "invalid or duplicate artifact"),
+        ("not an SBOM", "missing SBOM"),
+        ("another registry", "unexpected registries"),
+        ("no registry", "unexpected registries"),
+    ] {
+        let mut x = m.clone();
+        match case {
+            "duplicate" => x.artifacts.push(x.artifacts[binary].clone()),
+            "not an SBOM" => x.artifacts[binary].sbom = Some("changelog.md".into()),
+            "another registry" => x.registries[1] = "https://registry.example.invalid".into(),
+            _ => {
+                x.registries.pop();
+            }
+        }
+        let error = ReleaseManifest::parse(&x.canonical()).unwrap_err();
+        assert!(error.contains(expected), "{case}: {error}");
+    }
+}
+
+#[test]
+fn collection_checks_the_sbom_format_and_every_checksum_file() {
+    let npm = "rustev-rustev-wasm-0.1.0.tgz";
+    let cli = "rustev-0.1.0-linux-x64-gnu.tar.gz";
+    let sums = format!("{}  ./{npm}\n", sha256_hex(npm.as_bytes()));
+    for (path, bytes, expected) in [
+        ("npm/SHA256SUMS".to_string(), sums.clone(), None),
+        (
+            "npm/SHA256SUMS".to_string(),
+            sums.replace(npm, "other.tgz"),
+            Some("npm/SHA256SUMS: differs"),
+        ),
+        (
+            format!("cli/{cli}.sha256"),
+            format!("{}  {cli}\n", "0".repeat(64)),
+            Some("sha256: missing or differs"),
+        ),
+        (
+            format!("sbom/{npm}.cdx.json"),
+            r#"{"bomFormat":"CycloneDX","specVersion":"1.4"}"#.to_string(),
+            Some("expected CycloneDX 1.5"),
+        ),
+        (
+            format!("sbom/{cli}.cdx.json"),
+            r#"{"bomFormat":"SPDX","specVersion":"1.5"}"#.to_string(),
+            Some("expected CycloneDX 1.5"),
+        ),
+    ] {
+        let (root, set, _) = fixture();
+        let dir = root.join("artifacts");
+        write(&dir.join(&path), bytes.as_bytes());
+        let result = fa::collect(&set, &root.join("evidence"), Some(&dir));
+        match expected {
+            None => assert!(result.is_ok(), "{path}: {result:?}"),
+            Some(e) => {
+                let error = result.unwrap_err();
+                assert!(error.contains(e), "{path}: {error}");
+            }
+        }
+    }
+}
