@@ -115,6 +115,40 @@ test('a seam queue capacity of 0 or above 65,536 is refused before any thread', 
   }
 });
 
+test('a seam queue capacity that is no integer from 1 to 65,536 is refused by its field name', async () => {
+  const seams = {
+    'backend.queueCapacity': (queueCapacity) => ({ backends: [{
+      descriptor: DESCRIPTORS[0], costModel: 'bounded', costBound: { bounded: { max_units: 5 } },
+      maxConcurrency: 8, queueCapacity, infer: ok,
+    }] }),
+    'sink.queueCapacity': (queueCapacity) => ({ sink: { queueCapacity, deliver: async () => 'ack' } }),
+    'contextSource.queueCapacity': (queueCapacity) => ({
+      contextSource: { queueCapacity, fetch: async () => fx('support.snapshot.json') },
+    }),
+  };
+  const base = {
+    runtime: { maxInFlight: 1, maxQueued: 0, maxParallelRequests: 3, sinkTimeoutMs: 1000 },
+    clock: 'manual', sink: { queueCapacity: 8, deliver: async () => 'ack' }, backends: [],
+  };
+  const wrong = [];
+  for (const [field, seam] of Object.entries(seams)) {
+    for (const value of [undefined, null, '4', NaN, 1.5, -1, 0, 65_537, 2 ** 32 + 1]) {
+      const got = await rustev.Engine.create({ ...base, ...seam(value) }).then(
+        async (e) => { await e.shutdown({ drainMs: 1000 }); return 'accepted'; },
+        (err) => err);
+      const refused = got instanceof rustev.ConfigRefused && got.code === 'out_of_range'
+        && got.detail.field === field && got.detail.min === 1 && got.detail.max === 65_536;
+      if (!refused) wrong.push(`${field} ${value}: ${got}`);
+    }
+    // Both ends of the range are accepted.
+    for (const value of [1, 65_536]) {
+      const e = await rustev.Engine.create({ ...base, ...seam(value) });
+      await e.shutdown({ drainMs: 1000 });
+    }
+  }
+  assert.deepEqual(wrong, []);
+});
+
 test('a host backend resolving after the deadline is discarded and counted', async () => {
   let late;
   const { e, p } = await engine({
@@ -462,4 +496,31 @@ test('gauges arrive through a drop-oldest subscription; its period is bounded', 
   await until(() => seen.length >= 1);
   stop();
   assert.ok('inFlight' in seen[0] && Array.isArray(seen[0].seams));
+});
+
+test('a host backend failure names origin host and is addressed to the host (033 3.9.1)', async () => {
+  const { e } = await engine({
+    sink: { queueCapacity: 8, acceptsRun3: true, deliver: async () => 'ack' },
+    infer: async (call) =>
+      task(call) === 'support.topic'
+        ? { failure: { class: 'permanent', detail: 'SYNTHETIC' }, charge: { observed: { units: 0 } }, remote: 'finished' }
+        : ok(call),
+  });
+  const { definition } = JSON.parse(fx('support.plan.json'));
+  definition.schema = 'rustev.definition/2';
+  definition.actionability = {
+    caller_controlled: ['user-supplied'], remediations: [], questions: [], constraint_groups: [], checks: [],
+  };
+  definition.policy.on_unresolved.find((h) => h.target === 'step:topic').action = 'propagate';
+  const p = await e.compile({
+    definition: Buffer.from(JSON.stringify(definition)),
+    descriptors: DESCRIPTORS,
+    calibrations: [fx('topic.calibration.json')],
+  });
+  const r = await p.decide(request());
+  const { reason, action } = r.judgment.outcome.unresolved;
+  assert.ok(reason.backend_unavailable, JSON.stringify(reason));
+  assert.deepEqual(action.caused_by, [{ backend: { step: 'topic', origin: 'host' } }]);
+  assert.equal(action.computed, 'host');
+  assert.equal(action.addressed_to, 'host');
 });

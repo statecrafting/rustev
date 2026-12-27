@@ -1335,6 +1335,14 @@ the exact bounds of its name, version and rules (spec 006, 3.8).
 **2026-12-26, code only (no claim of this spec changes).** The shared
 `calibrate fit` skips a bundle of another snapshot (spec 006, 3.10.1).
 
+**2026-12-26, code only (no claim of this spec changes).** A backend that the
+host implements is registered with origin `host` (spec 033, 3.9.1); rules and
+local embedding backends keep `upstream`. `queueCapacity` of a backend, a sink
+and a context source is checked as an integer from 1 to 65,536 before it
+crosses to the native layer, so any other value is `ConfigRefused` with
+`out_of_range` and the field's name (3.3.5, 3.6.2); a scorer's two bounds use
+the same check. Tests: `test/negative.test.mjs` and `test/scorer.test.mjs`.
+
 ## Decisions at approval
 
 1. **npm package names and scope** (left to the implementer by #56; decided
