@@ -414,6 +414,11 @@ conformance and plan golden, every schema and every binding type is
 byte-identical. The five acceptance seeds are the `"spec 064"` group of
 `crates/rustev-eval/mutation/seeds.py`, each detected.
 
+**2026-12-27, tests added (no requirement changes).** Tests now hold that
+stdout shows only counts for a `case_regressions` member of `and_any`, and that
+a recorded regression names the baseline's and the candidate's own value in both
+directions. Tests: `crates/rustev-eval/tests/case_regressions.rs`.
+
 ## Decisions at approval
 
 Decided in this text, with the reason beside each: the per-case value is

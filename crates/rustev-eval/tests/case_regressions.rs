@@ -105,14 +105,25 @@ fn exact_boundaries_detect_inclusive_and_binary64_mutations() {
         let cases = r.cases.as_ref().unwrap().as_ref().unwrap();
         assert_eq!(cases.regressions.total, if regresses { 2 } else { 0 });
         assert_eq!(s.exit_code(), if regresses { 11 } else { 0 });
+        let recorded = |s: &rustev_eval::selection::Selection| {
+            let r = s.candidates[0].clauses.last().unwrap();
+            let list = &r.cases.as_ref().unwrap().as_ref().unwrap().regressions.list;
+            list.first()
+                .map(|r| (r.case.clone(), r.baseline, r.candidate))
+        };
         if regresses {
             assert_eq!(cases.regressions.list[0].drop, by);
+            assert_eq!(recorded(&s), Some(("a".into(), b, c)));
         }
         let mut higher = v;
         higher["metrics"]["mean_log_loss"] = json!("higher_is_better");
         f.loss(false, c, c);
         f.loss(true, b, b);
-        assert_eq!(f.select(&parse(&higher)).exit_code(), s.exit_code());
+        let h = f.select(&parse(&higher));
+        assert_eq!(h.exit_code(), s.exit_code());
+        if regresses {
+            assert_eq!(recorded(&h), Some(("a".into(), c, b)));
+        }
     }
 }
 #[test]
@@ -161,6 +172,49 @@ fn evaluated_preconditions_historical_and_projection_compatibility() {
     let s = f.select_reports(&parse(&gate_value()), &base, &b, &c);
     assert_eq!(s.exit_code(), 12);
     assert_eq!(s.candidates[0].clauses.last().unwrap().cases, Some(None));
+}
+
+#[test]
+fn stdout_keeps_only_counts_for_a_member_of_and_any() {
+    let mut f = Fixture::new();
+    f.loss(true, 0.7, 0.7);
+    let regressing = gate_value()["require"][0].clone();
+    for (other, exit) in [("1", 0), ("0.1", 11)] {
+        let mut v = gate_value();
+        v["require"] = json!([
+            {"metric":"coverage","not_worse_than":"baseline","within":{"absolute":"0"}}
+        ]);
+        v["and_any"] = json!([
+            regressing,
+            {"metric":"mean_log_loss","not_worse_than":"baseline","within":{"absolute":other}}
+        ]);
+        let g = parse(&v);
+        let s = f.select(&g);
+        assert_eq!(s.exit_code(), exit);
+        let member = |v: &Value| -> Value {
+            let clauses = v["clauses"].as_array().unwrap();
+            clauses
+                .iter()
+                .find(|c| c["clause"] == "and_any[0]")
+                .unwrap()["cases"]
+                .clone()
+        };
+        let full = member(&serde_json::to_value(&s.candidates[0]).unwrap());
+        assert_eq!(full["regressions"]["list"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            member(&stdout_candidates(&g, &s.candidates)[0]),
+            json!({"regressions":2,"at_most":0,"unresolved":0,
+                "first":[{"case":"a","drop":"0.2"},{"case":"b","drop":"0.2"}]})
+        );
+        if exit == 11 {
+            assert_eq!(
+                s.candidates[0].verdict,
+                Verdict::Rejected {
+                    clause: "and_any".into()
+                }
+            );
+        }
+    }
 }
 
 #[test]
