@@ -218,3 +218,102 @@ fn execution_notices_and_unsupported_capability() {
     assert_eq!(fallback.right, json!({"unsupported":"synthetic"}));
     assert_eq!(fallback.left, json!(false));
 }
+
+/// `plan` with `edit` applied to its definition's JSON form.
+fn edited(plan: &Plan, edit: impl Fn(&mut Value)) -> Plan {
+    let mut v = serde_json::to_value(plan).unwrap();
+    edit(&mut v["definition"]);
+    Plan::parse(&serde_json::to_vec(&v).unwrap()).unwrap()
+}
+#[test]
+fn inputs_rules_and_adjustments_are_added_removed_and_changed() {
+    let input = |name: &str, bytes: u64| {
+        json!({"name":name,"type":{"text":{"max_bytes":bytes}},
+        "provenance":["user-supplied"],"freshness":"not_required"})
+    };
+    let rule = |id: &str, reason: &str| {
+        json!({"id":id,"when":"always",
+        "then":{"escalate":{"reason":reason}}})
+    };
+    let adjustment = |id: &str, param: &str| {
+        json!({"id":id,"when":"always",
+        "param":param,"scale":["a","b"]})
+    };
+    let with = |inputs: Value, rules: Value, adjustments: Value| {
+        edited(&compiled(ON, "interactive"), |d| {
+            d["inputs"] = inputs.clone();
+            d["policy"]["rules"] = rules.clone();
+            d["policy"]["adjustments"] = adjustments.clone();
+        })
+    };
+    let l = with(
+        json!([input("same", 8), input("old", 8), input("both", 8)]),
+        json!([rule("same", "r"), rule("old", "r"), rule("both", "r")]),
+        json!([
+            adjustment("same", "x"),
+            adjustment("old", "x"),
+            adjustment("both", "x")
+        ]),
+    );
+    let r = with(
+        json!([input("same", 8), input("both", 9), input("new", 8)]),
+        json!([rule("same", "r"), rule("both", "s"), rule("new", "r")]),
+        json!([
+            adjustment("same", "x"),
+            adjustment("both", "y"),
+            adjustment("new", "x")
+        ]),
+    );
+    let v = serde_json::to_value(checked(&l, &r)).unwrap();
+    for (list, leaf) in [
+        ("inputs", "/type/text/max_bytes"),
+        ("rules", "/then/escalate/reason"),
+        ("adjustments", "/param"),
+    ] {
+        assert_eq!(
+            v[list],
+            json!({"added":["new"],"removed":["old"],
+                "changed":[{"key":"both","leaves":[leaf],"truncated":false}]}),
+            "{list}"
+        );
+    }
+}
+#[test]
+fn a_changed_runtime_fallback_is_an_execution_change() {
+    use rustev_contract::{
+        execution::CostPolicy,
+        plan::{DeclaredExecution, FallbackBinding, PlanExecution, PlanStepDetail},
+    };
+    let base = compiled(ON, "interactive");
+    let bound = base
+        .steps
+        .iter()
+        .find_map(|s| match &s.detail {
+            PlanStepDetail::Semantic(b) => Some((s.id.clone(), b)),
+            _ => None,
+        })
+        .unwrap();
+    let policy = execution(CostPolicy::Unlimited, vec![]);
+    let with = |backend: &str| {
+        let mut plan = base.clone();
+        plan.execution = PlanExecution::Declared(Box::new(DeclaredExecution {
+            id: policy.id().unwrap(),
+            policy: policy.clone(),
+            fallbacks: vec![FallbackBinding {
+                step: bound.0.clone(),
+                target: 1,
+                backend_id: backend.into(),
+                artifact: bound.1.artifact.clone(),
+                descriptor: bound.1.descriptor.clone(),
+                output: bound.1.output.clone(),
+            }],
+            decision_cache: None,
+        }));
+        plan
+    };
+    let d = checked(&with("one"), &with("two"));
+    assert_eq!(d.execution.len(), 1);
+    assert_eq!(d.execution[0].field, "fallbacks");
+    assert_eq!(d.execution[0].left[0]["backend_id"], "one");
+    assert_eq!(d.execution[0].right[0]["backend_id"], "two");
+}

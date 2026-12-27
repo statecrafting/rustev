@@ -1013,6 +1013,12 @@ Both tests are in the `verify:cli` block. This amendment moved
 on `main`, and now also runs the contract's `schemas` test, which compares the
 committed template schema with the emitted bytes.
 
+**2026-12-26, test only (no claim of this spec changes).** Tests now hold
+declaration limits and bounds, base profiles, recorded values and chains on
+load, the parameters a refused limit names, and further rows of the plan
+comparison. Files: `crates/rustev-core/tests/instantiate_edges.rs` and
+`tests/plan_diff.rs`.
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child
