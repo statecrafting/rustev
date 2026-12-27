@@ -1790,8 +1790,8 @@ offline and explanation refusals are counted under their codes. A gap inside an
 invalidation batch is a gap; after one a polled source needs a fresh baseline
 poll, which drops what was cached before it, and a pushed source a contiguous
 batch. An erasure reports only responses that are retained and unexpired.
-Tests: `integrations/rustev-serve/tests/handlers.rs` and the unit tests of
-`src/invalidations.rs` and `src/offline.rs`.
+Tests: `integrations/rustev-serve/tests/handlers.rs`,
+`tests/unit/invalidations.rs` and the unit tests of `src/offline.rs`.
 
 ## Decisions at approval
 
