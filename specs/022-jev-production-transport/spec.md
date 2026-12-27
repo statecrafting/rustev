@@ -607,6 +607,13 @@ reads it, for batching on without such a report; no report in the
 repository is `qualified`, so no production binding enables batching (R-28).
 The record and its tests are in spec 044's implementation record.
 
+**2026-12-26, test only (no claim of this spec changes).** Tests now hold the
+binding's own prices and endpoint path, the refusal of further invalid facts,
+and the served identity recorded on a mismatch (3.2, 3.4, 3.7.4); that the mechanics
+constructor takes only loopback, a testing journal and the synthetic mapping
+(3.7.1); the whole reconciliation and the refusal of an incomplete billing line
+(3.5); and what stage 3 records (3.8.5).
+
 ## Questions settled at approval
 
 The owner settled the draft's open questions in the 2026-10-16 delivery work
