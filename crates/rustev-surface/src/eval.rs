@@ -133,13 +133,13 @@ fn read_bundles_of<'a>(
                 &format!("more than {} bytes", REPLAY_V1.max_bytes),
             )
             .into(),
-            Ok(Some(bytes)) => match ReplayBundle::parse(&bytes) {
-                // Parsing checks the structure of version 2 only; either
-                // version that fails it is corrupt (spec 015, 3.1.1).
-                Ok(b) => match b.check(None) {
-                    Ok(()) => b.into(),
-                    Err(e) => LoadFailure::new(BundleLoad::Corrupt, &e.to_string()).into(),
-                },
+            // Parsing checks the structure of version 2 only; either version
+            // that fails it is corrupt (spec 015, 3.1.1).
+            Ok(Some(bytes)) => match ReplayBundle::parse(&bytes)
+                .map_err(|e| e.to_string())
+                .and_then(|b| b.check(None).map(|()| b).map_err(|e| e.to_string()))
+            {
+                Ok(b) => b.into(),
                 Err(e) => LoadFailure::new(BundleLoad::Corrupt, &e.to_string()).into(),
             },
         };
