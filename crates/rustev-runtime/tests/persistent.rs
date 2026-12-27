@@ -105,6 +105,8 @@ struct State {
     fail_get: bool,
     fail_put: bool,
     fail_invalidate: bool,
+    /// The next `invalidate` waits for this before it answers.
+    hold_invalidate: Option<tokio::sync::oneshot::Receiver<()>>,
     /// Answer every `put` with this instead of storing.
     answer: Option<PutAnswer>,
     /// Advance the namespace generation on the next `get`, after reading:
@@ -243,6 +245,10 @@ impl RuntimeStore for TestStore {
         _call: StoreCall,
     ) -> BoxFuture<'a, Result<Invalidated, StoreFailure>> {
         Box::pin(async move {
+            let hold = self.state().hold_invalidate.take();
+            if let Some(hold) = hold {
+                hold.await.unwrap();
+            }
             let mut s = self.state();
             if s.fail_invalidate {
                 return Err(failed("invalidate"));
@@ -820,6 +826,45 @@ async fn invalidation_reaches_every_tier() {
     assert_eq!(store.state().entries.len(), 3);
     let d = run("warm").await.unwrap();
     assert!(every(&d, OptimizationOutcome::Hit));
+}
+
+/// Spec 044, 3.10.3: a selection stays unavailable until its own store
+/// invalidation, also when an earlier one of the same selection completes.
+#[tokio::test(flavor = "current_thread")]
+async fn an_invalidation_made_during_another_awaits_its_own_store_call() {
+    for scope in [None, Some(b"tenant-a".as_slice())] {
+        let backend = answering(linear_head());
+        let store = TestStore::new();
+        let rt = runtime(&backend, Some(store.clone()));
+        let plan = rt.prepare(support_compiled(Some(&policy()))).unwrap();
+        let cancel = CancelSignal::new();
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        store.state().hold_invalidate = Some(rx);
+        let (first, ()) = tokio::join!(rt.invalidate(&plan, scope), async {
+            let again = match scope {
+                None => rt.invalidate_plan(&plan),
+                Some(s) => rt.invalidate_scope(&plan, s),
+            };
+            assert!(!again.unwrap().complete);
+            tx.send(()).unwrap();
+        });
+        let first = first.unwrap();
+        assert!(matches!(
+            first.persistent,
+            Some(PersistentInvalidation::Done { generation: 1, .. })
+        ));
+        assert!(!first.complete);
+        let gets = store.state().gets;
+        let d = rt.decide(&plan, request("between"), &cancel).await.unwrap();
+        assert!(diagnosed(&d, "unavailable until invalidation completes"));
+        assert_eq!(store.state().gets, gets);
+        assert_eq!(store.state().puts, 0);
+        // A later call covers every earlier one.
+        assert!(rt.invalidate(&plan, scope).await.unwrap().complete);
+        rt.decide(&plan, request("after"), &cancel).await.unwrap();
+        let d = rt.decide(&plan, request("warm"), &cancel).await.unwrap();
+        assert!(every(&d, OptimizationOutcome::Hit));
+    }
 }
 
 /// Spec 044, 3.10.3: a scope's invalidation reaches only that scope.

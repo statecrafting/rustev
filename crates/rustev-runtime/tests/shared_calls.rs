@@ -702,6 +702,51 @@ async fn a_full_call_is_refused_under_admission_refuse() {
     judged(&decided(done(d2).await));
 }
 
+/// Spec 044, 3.2.1 item 5: a plan at its `max_shared_calls` leads no other
+/// call. The policy's `admission` decides, and both say why.
+#[tokio::test(flavor = "current_thread")]
+async fn a_plan_at_its_shared_call_limit_refuses_or_runs_alone() {
+    for admission in [
+        OptimizationAdmission::Refuse,
+        OptimizationAdmission::ExecuteIndependent,
+    ] {
+        let refuse = admission == OptimizationAdmission::Refuse;
+        let head = gate_all(linear_head())
+            .with_cost(CostModel::Bounded, CostBound::Bounded { max_units: 5 });
+        let rig = rig(config(4, 0, 3), &[(head.clone(), 8)]);
+        let mut p = policy(4, admission);
+        let calls = p.optimization.as_mut().unwrap().shared_calls.as_mut();
+        calls.unwrap().max_shared_calls = 1;
+        let plan = Arc::new(rig.rt.prepare(support_compiled(Some(&p))).unwrap());
+        let c = CancelSignal::new();
+        let d1 = start(&rig, &plan, "d1", &c);
+        let sent = if refuse { 1 } else { 3 };
+        until(|| head.gated().len() == sent).await;
+        settle().await;
+        assert_eq!(head.dispatched().len(), sent);
+        release_all(&head);
+        let d = decided(done(d1).await);
+        let full: Vec<_> = d
+            .record
+            .requests
+            .iter()
+            .filter(|r| {
+                let o = r.optimization.as_ref().unwrap();
+                serde_json::to_string(o).unwrap().contains("shared_full")
+            })
+            .collect();
+        assert_eq!(full.len(), 2, "one call leads, two exceed the limit");
+        for r in full {
+            let refused = r.optimization.as_ref().unwrap().outcome == OptimizationOutcome::Refused;
+            assert_eq!((refused, r.attempts.len()), (refuse, usize::from(!refuse)));
+            assert_eq!(matches!(r.result, RequestResult::Failed(_)), refuse);
+        }
+        if !refuse {
+            judged(&d);
+        }
+    }
+}
+
 /// Acceptance, differential tests: a shared attempt's leader and joiner each
 /// end as their independent execution does, for outputs, a failure and a
 /// fallback: the same judgment, core evidence, request results and

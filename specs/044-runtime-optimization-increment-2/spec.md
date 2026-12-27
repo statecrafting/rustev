@@ -2284,6 +2284,15 @@ enters the registry. Tests: the unit tests of
 `crates/rustev-runtime/src/shared.rs` and
 `crates/rustev-runtime/tests/shared_calls.rs`.
 
+**2026-12-27, code follows the text of 3.10.3 (no claim of this spec
+changes).** A persistent selection that is invalidated again while its store
+invalidation runs stays unavailable until a later `invalidate` completes; the
+earlier one reports `complete: false`. Tests also hold `max_shared_calls` under
+both admission policies (3.2.1 item 5) and that a rerun reserves only what the
+served run left of the budget (3.6.5). Tests:
+`crates/rustev-runtime/tests/persistent.rs`, `tests/shared_calls.rs` and
+`tests/decision_cache.rs`.
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child
