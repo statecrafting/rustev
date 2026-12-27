@@ -2373,7 +2373,7 @@ pub(crate) async fn drive(
             // owner records no attempt of its own.
             let (end, cancellation, remote, charge, dispatched_ms, attempt_id, owner) =
                 match shared_registry(cx, t, &b) {
-                    Some((registry, material)) => {
+                    Some((registry, key)) => {
                         // Only a live re-execution holds spend (spec 043),
                         // and it never shares (spec 026, 3.4).
                         debug_assert!(spend_held.is_none());
@@ -2381,7 +2381,7 @@ pub(crate) async fn drive(
                             cx,
                             Sharing {
                                 registry,
-                                material,
+                                key,
                                 permit,
                                 held,
                                 target,
@@ -2525,8 +2525,22 @@ pub(crate) struct SharedEnd {
     attempt_id: String,
 }
 
-/// One plan's shared-call registry, keyed by request key material.
-pub(crate) type SharedCalls = std::sync::Arc<crate::shared::Registry<Vec<u8>, SharedEnd>>;
+/// What must be equal for a request to join an attempt in flight: the request
+/// key's material, and the generations the attempt runs under, so an attempt
+/// dispatched before an invalidation serves no request that comes after it
+/// (spec 017, 3.7). The generations are in no record and no identity.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct SharedKey {
+    material: Vec<u8>,
+    /// The namespace generation when the request came to the registry.
+    generation: u64,
+    /// The store's namespace and scope generations this request's read
+    /// captured, which its write is conditional on (spec 044, 3.4.3).
+    store: Option<(u64, u64)>,
+}
+
+/// One plan's shared-call registry.
+pub(crate) type SharedCalls = std::sync::Arc<crate::shared::Registry<SharedKey, SharedEnd>>;
 
 /// How a waiter's part in a shared attempt ended.
 enum Waited {
@@ -2540,7 +2554,7 @@ enum Waited {
 
 struct Sharing<'r, 'h> {
     registry: SharedCalls,
-    material: Vec<u8>,
+    key: SharedKey,
     permit: tokio::sync::OwnedSemaphorePermit,
     held: Held<'h>,
     target: &'r Target,
@@ -2557,7 +2571,7 @@ fn shared_registry(
     cx: &DecisionCtx<'_, '_>,
     t: usize,
     b: &Builder<'_>,
-) -> Option<(SharedCalls, Vec<u8>)> {
+) -> Option<(SharedCalls, SharedKey)> {
     let policy = cx.optimization()?.shared_calls.as_ref()?;
     if t != 0 || cx.live.is_some() || cx.stream.is_some() {
         return None;
@@ -2566,7 +2580,14 @@ fn shared_registry(
     let max = usize::try_from(policy.max_shared_calls).unwrap_or(usize::MAX);
     Some((
         cx.rt.optimizer.shared_calls(&key.namespace, max),
-        key.material.clone(),
+        SharedKey {
+            material: key.material.clone(),
+            generation: cx.rt.optimizer.generation(&key.namespace),
+            store: cx
+                .persistent
+                .and_then(|p| p.captured(&key.id))
+                .map(|g| (g.namespace, g.scope)),
+        },
     ))
 }
 
@@ -2580,7 +2601,7 @@ async fn share(cx: &DecisionCtx<'_, '_>, sharing: Sharing<'_, '_>, b: &mut Build
     use rustev_contract::optimization::{SharedRecord, SharedRole};
     let Sharing {
         registry,
-        material,
+        key,
         permit,
         held,
         target,
@@ -2667,7 +2688,7 @@ async fn share(cx: &DecisionCtx<'_, '_>, sharing: Sharing<'_, '_>, b: &mut Build
             })
         }
     };
-    let (waiter, role) = match registry.enter(&material, deadline, max_waiters, attempt_id, lead) {
+    let (waiter, role) = match registry.enter(&key, deadline, max_waiters, attempt_id, lead) {
         Entered::Led(w) => (w, SharedRole::Led),
         Entered::Joined(w) => {
             drop(permit.lock().unwrap_or_else(|e| e.into_inner()).take());
@@ -2770,7 +2791,7 @@ async fn share(cx: &DecisionCtx<'_, '_>, sharing: Sharing<'_, '_>, b: &mut Build
                     record.handed_off_to = handed_off_to.map(waiter_id);
                     record.final_owner = false;
                     held.settle(Charge::Observed { units: 0 });
-                    record.shared_call_id = shared_call_id(&material);
+                    record.shared_call_id = shared_call_id(&key.material);
                     record.attempt_id = label;
                     set_shared(b, record, false);
                     return Waited::Left(why);
@@ -2814,7 +2835,7 @@ async fn share(cx: &DecisionCtx<'_, '_>, sharing: Sharing<'_, '_>, b: &mut Build
         Charge::Observed { units: 0 }
     });
     record.final_owner = owner;
-    record.shared_call_id = shared_call_id(&material);
+    record.shared_call_id = shared_call_id(&key.material);
     record.attempt_id = end.attempt_id.clone();
     set_shared(b, record, owner);
     Waited::Ended(end, owner)
@@ -2822,7 +2843,7 @@ async fn share(cx: &DecisionCtx<'_, '_>, sharing: Sharing<'_, '_>, b: &mut Build
 
 /// A waiter and its reservation while it waits for a shared attempt.
 struct Guard<'h> {
-    waiter: Option<crate::shared::Waiter<Vec<u8>, SharedEnd>>,
+    waiter: Option<crate::shared::Waiter<SharedKey, SharedEnd>>,
     held: Option<Held<'h>>,
 }
 

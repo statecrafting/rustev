@@ -10,8 +10,9 @@ use std::sync::Arc;
 use common::*;
 use rustev_contract::execution::{CostPolicy, Delay, ExecutionPolicy, FailureClass};
 use rustev_contract::optimization::{
-    OptimizationAdmission, OptimizationMechanism, OptimizationOutcome, OptimizationPolicy,
-    SharedCallPolicy, SharedChargeAllocation, SharedLeave, SharedRecord, SharedRole,
+    EvictionOrder, MemoryCachePolicy, OptimizationAdmission, OptimizationMechanism,
+    OptimizationOutcome, OptimizationPolicy, SharedCallPolicy, SharedChargeAllocation, SharedLeave,
+    SharedRecord, SharedRole,
 };
 use rustev_contract::run::{
     AttemptEnd, CancelAnswer, Cancellation, Charge, CostBound, CostModel, RemoteState,
@@ -328,6 +329,93 @@ async fn a_late_request_does_not_join_a_completed_attempt() {
             .iter()
             .all(|r| part(r).role == SharedRole::Led)
     );
+}
+
+/// Spec 017, 3.7: an attempt dispatched before an invalidation finishes the
+/// requests already waiting for it and serves no later one, whether the
+/// plan or one scope was invalidated. A later request leads its own attempt,
+/// which the requests after it join.
+#[tokio::test(flavor = "current_thread")]
+async fn a_request_after_an_invalidation_never_joins_an_earlier_attempt() {
+    for scope in [false, true] {
+        let s = shared(4, OnCancel::Ignore);
+        let c = CancelSignal::new();
+        let led = start(&s.rig, &s.plan, "d1", &c);
+        until(|| s.head.gated().len() == 3).await;
+        let waiting = start(&s.rig, &s.plan, "d2", &c);
+        settle().await;
+        assert_eq!(s.head.gated().len(), 3, "d2 joined");
+        let result = if scope {
+            s.rig
+                .rt
+                .invalidate_scope(&s.plan, &request("d3").principal_handle)
+        } else {
+            s.rig.rt.invalidate_plan(&s.plan)
+        };
+        assert_eq!(result.unwrap().generation, 1);
+        let later = start(&s.rig, &s.plan, "d3", &c);
+        settle().await;
+        assert_eq!(s.head.gated().len(), 6, "d3 made its own attempts");
+        let after = start(&s.rig, &s.plan, "d4", &c);
+        settle().await;
+        assert_eq!(s.head.gated().len(), 6, "d4 joined d3");
+        release_all(&s.head);
+        let by = |d: &Decided, leader: &str, role: SharedRole| {
+            judged(d);
+            assert_eq!(d.record.requests.len(), 3);
+            for r in &d.record.requests {
+                assert_eq!(part(r).role, role);
+                assert!(part(r).attempt_id.starts_with(leader), "{r:?}");
+            }
+        };
+        by(&decided(done(led).await), "d1/", SharedRole::Led);
+        by(&decided(done(waiting).await), "d1/", SharedRole::Joined);
+        by(&decided(done(later).await), "d3/", SharedRole::Led);
+        by(&decided(done(after).await), "d3/", SharedRole::Joined);
+    }
+}
+
+/// Spec 017, 3.7: a request that started after an invalidation cannot carry
+/// an earlier attempt's result into the memory cache by taking over its
+/// charge.
+#[tokio::test(flavor = "current_thread")]
+async fn an_earlier_attempt_handed_off_after_an_invalidation_is_not_stored() {
+    let head =
+        gate_all(linear_head()).with_cost(CostModel::Bounded, CostBound::Bounded { max_units: 5 });
+    let rig = rig(config(4, 0, 3), &[(head.clone(), 8)]);
+    let mut p = policy(4, OptimizationAdmission::Refuse);
+    p.optimization.as_mut().unwrap().memory_cache = Some(MemoryCachePolicy {
+        acquisition_pages: false,
+        max_bytes: 100_000,
+        max_entries: 8,
+        max_entry_bytes: 16_384,
+        max_scope_bytes: 100_000,
+        ttl_ms: 60_000,
+        eviction: EvictionOrder::Fifo,
+    });
+    let plan = Arc::new(rig.rt.prepare(support_compiled(Some(&p))).unwrap());
+    let (c1, c2) = (CancelSignal::new(), CancelSignal::new());
+    let d1 = start(&rig, &plan, "d1", &c1);
+    until(|| head.gated().len() == 3).await;
+    rig.rt.invalidate_plan(&plan).unwrap();
+    let d2 = start(&rig, &plan, "d2", &c2);
+    settle().await;
+    c1.raise();
+    settle().await;
+    release_all(&head);
+    assert_eq!(decided(done(d1).await).completion, Completion::Cancelled);
+    judged(&decided(done(d2).await));
+    // d2's own results were stored, and are what a later request is served.
+    let d3 = decided(done(start(&rig, &plan, "d3", &c2)).await);
+    judged(&d3);
+    for r in &d3.record.requests {
+        let o = r.optimization.as_ref().unwrap();
+        assert_eq!(
+            (o.mechanism, o.outcome),
+            (OptimizationMechanism::MemoryCache, OptimizationOutcome::Hit)
+        );
+        assert!(o.source_attempt_id.as_ref().unwrap().starts_with("d2/"));
+    }
 }
 
 #[tokio::test(flavor = "current_thread")]

@@ -17,7 +17,8 @@ use rustev_contract::optimization::{
     DecisionCacheOutcome, DecisionCachePolicy, DecisionCacheRecord, DecisionCacheTier,
     EvictionOrder, ExpiryBasis, MemoryCachePolicy, OptimizationAdmission, OptimizationMechanism,
     OptimizationOutcome, OptimizationPolicy, OptimizationRecord, PersistentCachePolicy,
-    RefreshFailurePolicy, StoreContract, StoreFailurePolicy,
+    RefreshFailurePolicy, SharedCallPolicy, SharedChargeAllocation, StoreContract,
+    StoreFailurePolicy,
 };
 use rustev_contract::run::{RequestRecord, RequestResult, RunRecord};
 use rustev_contract::{Document, schema};
@@ -554,6 +555,59 @@ async fn an_invalidation_during_the_decision_keeps_its_result_out() {
         .count();
     assert_eq!(refused, 1);
     assert_eq!(store.state().entries.len(), 2);
+}
+
+/// Spec 044, 3.4.3, with a shared call: the store's generation advances
+/// while an attempt runs. A request that read the store afterwards does not
+/// join that attempt, so taking over its charge cannot write its result
+/// under the new generation.
+#[tokio::test(flavor = "current_thread")]
+async fn a_request_that_read_a_later_generation_does_not_join_an_earlier_attempt() {
+    let backend = gate_all(linear_head());
+    let store = TestStore::new();
+    // Permits for both decisions: a request needs one before it can join.
+    let rt = Runtime::builder(
+        Arc::new(ManualClock::new()),
+        Arc::new(SinkHandle(ScriptedSink::new(SinkAnswer::Ack))),
+        config(2, 0, 3),
+    )
+    .backend(Arc::new(Handle(backend.clone())), 8)
+    .store(store.clone());
+    let rt = Arc::new(rt.build().unwrap());
+    let mut p = policy();
+    p.optimization.as_mut().unwrap().shared_calls = Some(SharedCallPolicy {
+        max_shared_calls: 8,
+        max_waiters_per_call: 4,
+        allocation: SharedChargeAllocation::FinalOwner,
+    });
+    let plan = Arc::new(rt.prepare(support_compiled(Some(&p))).unwrap());
+    let begin = |id: &str, cancel: &CancelSignal| {
+        let (rt, plan, req, cancel) = (rt.clone(), plan.clone(), request(id), cancel.clone());
+        tokio::spawn(async move { rt.decide(&plan, req, &cancel).await.unwrap() })
+    };
+    // The first of d1's three reads captures generation 0; the store then
+    // moves to 1, which every other read captures.
+    store.state().advance_after_get = true;
+    let (c1, c2) = (CancelSignal::new(), CancelSignal::new());
+    let d1 = begin("d1", &c1);
+    until(|| backend.gated().len() == 3).await;
+    let d2 = begin("d2", &c2);
+    settle().await;
+    assert_eq!(backend.gated().len(), 4, "d2 joined the two current ones");
+    c1.raise();
+    assert_eq!(d1.await.unwrap().completion, Completion::Cancelled);
+    release_all(&backend);
+    let d2 = d2.await.unwrap();
+    assert!(matches!(d2.completion, Completion::Judged(_)));
+    let own = d2
+        .record
+        .requests
+        .iter()
+        .filter(|r| r.attempts[0].attempt_id.starts_with("d2/"))
+        .count();
+    assert_eq!(own, 1);
+    // Every stored result was dispatched under the store's generation 1.
+    assert_eq!(store.state().entries.len(), 3);
 }
 
 /// Section 5, "Two processes store an entry for the same key at once": the
