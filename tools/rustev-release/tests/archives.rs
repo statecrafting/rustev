@@ -390,14 +390,20 @@ fn an_entry_outside_the_archive_root_is_refused_before_extraction() {
     let tmp = std::env::temp_dir().join(format!("rustev-release-names-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp).unwrap();
-    // `tar -z` reads an uncompressed archive too.
     let archive = tmp.join("pkg-0.1.0.crate");
     let out = tmp.join("out");
-    std::fs::write(&archive, ustar("pkg-0.1.0/a.rs")).unwrap();
+    let write = |name: &str| {
+        let plain = tmp.join("plain.tar");
+        std::fs::write(&plain, ustar(name)).unwrap();
+        let zipped = Command::new("gzip").arg("-c").arg(&plain).output().unwrap();
+        assert!(zipped.status.success());
+        std::fs::write(&archive, zipped.stdout).unwrap();
+    };
+    write("pkg-0.1.0/a.rs");
     assert_eq!(unpack(&archive, &out, "pkg-0.1.0").unwrap().len(), 1);
     std::fs::remove_dir_all(&out).unwrap();
     for name in ["../x", "pkg-0.1.0/../../x", "/x", "pkg-0.1.0\\x"] {
-        std::fs::write(&archive, ustar(name)).unwrap();
+        write(name);
         let err = unpack(&archive, &out, "pkg-0.1.0").unwrap_err();
         assert!(err.contains("unsafe entry"), "{name}: {err}");
         assert!(!out.exists(), "{name}: nothing was extracted");
