@@ -19,6 +19,10 @@ fn usage(field: &str) -> napi::Error {
 fn present(a: &Value, key: &str) -> bool {
     a.get(key).is_some_and(|v| !v.is_null())
 }
+/// Spec 073, 3.3.1: an empty list of documents is as none supplied.
+fn supplied(a: &Value, key: &str) -> bool {
+    present(a, key) && a[key].as_array().is_none_or(|l| !l.is_empty())
+}
 fn opt<'a>(a: &'a Value, key: &str) -> Result<Option<&'a str>> {
     if !present(a, key) {
         return Ok(None);
@@ -85,12 +89,13 @@ pub fn validate(name: &str, a: &Value) -> Result<()> {
                 "profileBases",
                 "variant",
                 "definitionVersion",
-                // Spec 073, 3.2.2: a compiled plan embeds its documents.
-                "extractRules",
-                "templates",
             ]
             .into_iter()
             .find(|k| present(a, k))
+            // Spec 073, 3.2.2: a compiled plan embeds its documents.
+            .or(["extractRules", "templates"]
+                .into_iter()
+                .find(|k| supplied(a, k)))
         {
             return Err(usage(&format!("plan with {key}")));
         }
@@ -98,7 +103,7 @@ pub fn validate(name: &str, a: &Value) -> Result<()> {
         // CLI's usage refusal, before any document is read.
         if let Some(field) = ["extractRules", "templates"]
             .into_iter()
-            .find(|k| present(a, k))
+            .find(|k| supplied(a, k))
             && let Some(key) = ["profile", "profileBases", "variant", "definitionVersion"]
                 .into_iter()
                 .find(|k| present(a, k))
@@ -279,38 +284,8 @@ pub fn compile(inputs: &BTreeMap<String, Vec<u8>>, a: &Value) -> Result<Prepared
     let definitions = ds.iter().map(|s| read(s)).collect::<Result<Vec<_>>>()?;
     let bases = bs.iter().map(|s| read(s)).collect::<Result<Vec<_>>>()?;
     let profile = opt(a, "profile")?.map(read).transpose()?;
-    let descriptors = list(a, "descriptors")?
-        .iter()
-        .map(|s| BackendDescriptor::parse(read(s)?).map_err(|e| usage(&e.to_string())))
-        .collect::<Result<Vec<_>>>()?;
-    let calibrations = list(a, "calibrations")?
-        .iter()
-        .map(|s| CalibrationArtifact::parse(read(s)?).map_err(|e| usage(&e.to_string())))
-        .collect::<Result<Vec<_>>>()?;
-    // 063 3.5.2: compiled against the sources named, never the installed set.
-    let sources = list(a, "sources")?
-        .iter()
-        .map(|s| SourceDescriptor::parse(read(s)?).map_err(|e| usage(&e.to_string())))
-        .collect::<Result<Vec<_>>>()?;
-    let execution = opt(a, "execution")?
-        .map(|s| ExecutionPolicy::parse(read(s)?).map_err(|e| usage(&e.to_string())))
-        .transpose()?;
-    // Spec 073, 3.1 and 3.4.1: each document under its type's bound, a
-    // malformed one `InvalidDocument` naming the field and index.
-    let programs = list(a, "extractRules")?
-        .iter()
-        .enumerate()
-        .map(|(i, s)| {
-            ExtractRules::parse(read(s)?).map_err(|e| usage(&format!("extractRules[{i}]: {e}")))
-        })
-        .collect::<Result<Vec<_>>>()?;
-    let templates = list(a, "templates")?
-        .iter()
-        .enumerate()
-        .map(|(i, s)| {
-            PromptTemplate::parse(read(s)?).map_err(|e| usage(&format!("templates[{i}]: {e}")))
-        })
-        .collect::<Result<Vec<_>>>()?;
+    // Spec 073, 3.4.3: the definition is read first, then the descriptors,
+    // calibrations, sources, programs and templates, the execution policy last.
     // The test `plan_command` applies, after the bound its host read applies
     // (DEFINITION_V1.max_bytes): an oversized document is refused here, never
     // misrouted by a failed detection parse.
@@ -327,7 +302,7 @@ pub fn compile(inputs: &BTreeMap<String, Vec<u8>>, a: &Value) -> Result<Prepared
                     || v.get("variants").is_some()
                     || Definition::parse(definitions[0]).is_err())
         });
-    let compiled = if template
+    let concrete = if template
         || profile.is_some()
         || !bases.is_empty()
         || present(a, "variant")
@@ -335,18 +310,52 @@ pub fn compile(inputs: &BTreeMap<String, Vec<u8>>, a: &Value) -> Result<Prepared
         || definitions.len() != 1
     {
         // Spec 073, 3.3.4: not on an instantiated compile in this version.
-        if let Some(field) = [
-            ("extractRules", programs.len()),
-            ("templates", templates.len()),
-        ]
-        .iter()
-        .find_map(|(f, n)| (*n > 0).then_some(*f))
+        if let Some(field) = ["extractRules", "templates"]
+            .into_iter()
+            .find(|k| supplied(a, k))
         {
             return Err(usage(&format!(
                 "{field} is not supported with a profile, a variant or a parameterized definition (spec 073, 3.3.4)"
             )));
         }
-        rustev_core::instantiate::compile_profiled_with(
+        None
+    } else {
+        Some(Definition::parse(definitions[0]).map_err(|e| usage(&e.to_string()))?)
+    };
+    let descriptors = list(a, "descriptors")?
+        .iter()
+        .map(|s| BackendDescriptor::parse(read(s)?).map_err(|e| usage(&e.to_string())))
+        .collect::<Result<Vec<_>>>()?;
+    let calibrations = list(a, "calibrations")?
+        .iter()
+        .map(|s| CalibrationArtifact::parse(read(s)?).map_err(|e| usage(&e.to_string())))
+        .collect::<Result<Vec<_>>>()?;
+    // 063 3.5.2: compiled against the sources named, never the installed set.
+    let sources = list(a, "sources")?
+        .iter()
+        .map(|s| SourceDescriptor::parse(read(s)?).map_err(|e| usage(&e.to_string())))
+        .collect::<Result<Vec<_>>>()?;
+    // Spec 073, 3.1 and 3.4.1: each document under its type's bound, a
+    // malformed one `InvalidDocument` naming the field and index.
+    let programs = list(a, "extractRules")?
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            ExtractRules::parse(read(s)?).map_err(|e| usage(&format!("extractRules[{i}]: {e}")))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let templates = list(a, "templates")?
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            PromptTemplate::parse(read(s)?).map_err(|e| usage(&format!("templates[{i}]: {e}")))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let execution = opt(a, "execution")?
+        .map(|s| ExecutionPolicy::parse(read(s)?).map_err(|e| usage(&e.to_string())))
+        .transpose()?;
+    let compiled = match &concrete {
+        None => rustev_core::instantiate::compile_profiled_with(
             &definitions,
             profile,
             &bases,
@@ -357,30 +366,28 @@ pub fn compile(inputs: &BTreeMap<String, Vec<u8>>, a: &Value) -> Result<Prepared
             &sources,
             execution.as_ref(),
         )
-        .map_err(refusal)?
-    } else {
-        let def = Definition::parse(definitions[0]).map_err(|e| usage(&e.to_string()))?;
+        .map_err(refusal)?,
         // Spec 073, 3.3.1 and 3.3.2: exactly today's call without documents.
-        if programs.is_empty() && templates.is_empty() {
+        Some(def) if programs.is_empty() && templates.is_empty() => {
             rustev_core::compile_with_sources(
-                &def,
+                def,
                 &descriptors,
                 &calibrations,
                 &sources,
                 execution.as_ref(),
             )
-        } else {
-            rustev_core::compile::compile_with_extraction_documents(
-                &def,
-                &descriptors,
-                &calibrations,
-                &sources,
-                execution.as_ref(),
-                &templates,
-                &programs,
-            )
+            .map_err(crate::errors::refusal)?
         }
-        .map_err(crate::errors::refusal)?
+        Some(def) => rustev_core::compile::compile_with_extraction_documents(
+            def,
+            &descriptors,
+            &calibrations,
+            &sources,
+            execution.as_ref(),
+            &templates,
+            &programs,
+        )
+        .map_err(crate::errors::refusal)?,
     };
     Ok(PreparedInputs {
         compiled,

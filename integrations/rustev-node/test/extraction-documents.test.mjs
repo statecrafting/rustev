@@ -18,12 +18,12 @@ const program = golden('program.json');
 const template = golden('template.json');
 const planId = golden('plan.id').toString();
 
-async function engine(t) {
+async function engine(t, descriptors = [descriptor]) {
   const e = await rustev.Engine.create({
     clock: 'manual', runtime: { maxInFlight: 1, maxQueued: 0, maxParallelRequests: 4, sinkTimeoutMs: 1000 },
     sink: { queueCapacity: 1, acceptsRun3: true, deliver: async () => { throw Error('unexpected decision'); } },
-    backends: [{ descriptor, costModel: 'bounded', costBound: { bounded: { max_units: 1 } },
-      maxConcurrency: 1, queueCapacity: 1, infer: async () => { throw Error('unexpected inference'); } }],
+    backends: descriptors.map(descriptor => ({ descriptor, costModel: 'bounded', costBound: { bounded: { max_units: 1 } },
+      maxConcurrency: 1, queueCapacity: 1, infer: async () => { throw Error('unexpected inference'); } })),
   });
   t.after(() => e.shutdown());
   return e;
@@ -120,4 +120,73 @@ test('an instantiation or a plan with the new fields is refused before any parse
   assert.equal(r.code, 4);
   assert.equal(json(r.out).status, 'invalid_input');
   assert.equal(json(r.out).input, 'program');
+});
+
+test('an empty list of documents is as none supplied', async t => {
+  // 3.3.1: neither a plan nor an instantiation is refused for it.
+  const fx = file => readFileSync(join(root, 'tools/rustev-conformance/fixtures/cli/parameterized.compile', file));
+  const own = fx('descriptor');
+  const e = await engine(t, [descriptor, own]);
+  const empty = { extractRules: [], templates: [] };
+  const plan = e.compileSync(args()).raw;
+  const profiled = { definition: fx('template'), profile: fx('on'), variant: 'interactive', descriptors: [own] };
+  for (const [a, expected] of [
+    [{ plan, descriptors: [descriptor] }, planId],
+    [profiled, e.compileSync(profiled).planId],
+  ]) {
+    assert.equal(e.compileSync({ ...a, ...empty }).planId, expected);
+    assert.equal((await e.compile({ ...a, ...empty })).planId, expected);
+  }
+  // The pure commands take the lists as input names, under the same rule.
+  const inputs = { template: fx('template'), on: fx('on'), descriptor: own };
+  const named = { definition: 'template', profile: 'on', variant: 'interactive', descriptors: ['descriptor'] };
+  const r = e.commandSync('check', inputs, { ...named, ...empty });
+  assert.equal(r.code, 0, Buffer.from(r.out).toString());
+  assert.deepEqual(Buffer.from(r.out), Buffer.from(e.commandSync('check', inputs, named).out));
+});
+
+test('the first malformed input in the declared order is the one reported', async t => {
+  // 3.4.3; the sources of 063 3.5.2 are read after the calibrations.
+  const e = await engine(t);
+  // Each malformed document holds one unknown member, which its refusal names.
+  const order = ['definition', 'descriptors', 'calibrations', 'sources', 'extractRules', 'templates', 'execution']
+    .map(field => {
+      const bad = { [`unknown_${field}`]: 0 };
+      return [field, ['definition', 'execution'].includes(field) ? bad : [bad], `unknown_${field}`];
+    });
+  for (let i = 0; i < order.length; i++) {
+    const a = args(Object.fromEntries(order.slice(i).reverse()));
+    const first = err => err instanceof rustev.InvalidDocument && String(err.detail).includes(order[i][2]);
+    assert.throws(() => e.compileSync(a), first, order[i][0]);
+    await assert.rejects(e.compile(a), first, order[i][0]);
+  }
+});
+
+test('every other input compiles the same with extraction documents', async t => {
+  // 3.3.2: descriptors, calibrations, sources and the execution policy reach
+  // the compile that takes programs and templates. These definitions name
+  // none of them, so the plan is the one compiled without them.
+  const fx = file => readFileSync(join(root, 'tools/rustev-conformance/fixtures/runtime', file));
+  const retry = JSON.parse(fx('retry.plan.json'));
+  const descriptors = ['linear-head', 'label-only', 'linear-head-replica', 'other-head'].map(n => fx(`synthetic-${n}.descriptor.json`));
+  const graded = {
+    schema: 'rustev.definition/2', name: 'graded', version: '0.1.0', package: 'synthetic',
+    inputs: [{ name: 'tier', type: { text: { max_bytes: 16 } }, provenance: ['system-of-record'], freshness: 'not_required',
+      evidence: { graded: { sources: ['accounts'], caps: [] } } }],
+    steps: [],
+    policy: { on_unresolved: [], rules: [{ id: 'all', when: 'always', then: { escalate: { reason: 'review' } } }], adjustments: [] },
+    limits: { max_semantic_requests: 0, on_excess: 'refuse', max_projection_bytes: 0, distribution_tolerance: '0.000001', deadline_ms: 1000 },
+  };
+  const accounts = { schema: 'rustev.source/1', name: 'accounts', version: '1.0.0',
+    facts: [{ name: 'tier', provenance: 'system-of-record', grades: [{ path: '', max_grade: 'cached', reliability: 'reliable' }] }] };
+  const e = await engine(t, descriptors);
+  for (const inputs of [
+    { definition: retry.definition, execution: retry.execution.declared.policy, calibrations: [fx('topic.calibration.json')], descriptors },
+    { definition: graded, sources: [accounts] },
+  ]) {
+    const plain = Buffer.from(e.compileSync(inputs).raw);
+    const documents = { ...inputs, extractRules: [program], templates: [template] };
+    assert.deepEqual(Buffer.from(e.compileSync(documents).raw), plain);
+    assert.deepEqual(Buffer.from((await e.compile(documents)).raw), plain);
+  }
 });

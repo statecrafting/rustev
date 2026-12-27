@@ -1053,11 +1053,14 @@ function profileInputs(a) {
   const has = k => a[k] !== undefined && a[k] !== null;
   const invalid = field => { throw new classes.InvalidDocument('invalid_document', field); };
   if (has('definition') && has('definitions')) invalid('definitions with definition');
-  const withPlan = ['definitions', 'profile', 'profileBases', 'variant', 'definitionVersion', 'extractRules', 'templates'].find(has);
+  // Spec 073, 3.3.1: an empty list of documents is as none supplied.
+  const supplied = k => has(k) && !(Array.isArray(a[k]) && a[k].length === 0);
+  const withPlan = ['definitions', 'profile', 'profileBases', 'variant', 'definitionVersion'].find(has)
+    ?? ['extractRules', 'templates'].find(supplied);
   if (has('plan') && withPlan) invalid(`plan with ${withPlan}`);
   // Spec 073, 3.3.4: extraction programs and templates reach only a concrete
   // definition's compile; an instantiation named here is refused before any parse.
-  const documents = ['extractRules', 'templates'].find(has);
+  const documents = ['extractRules', 'templates'].find(supplied);
   if (documents) {
     const instantiation = ['profile', 'profileBases', 'variant', 'definitionVersion'].find(has)
       ?? (Array.isArray(a.definitions) && a.definitions.length > 1 ? 'definitions' : undefined);

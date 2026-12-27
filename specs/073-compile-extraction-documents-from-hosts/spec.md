@@ -459,6 +459,18 @@ cargo test -p rustev-conformance --locked --test cli --test manifest
   package is unchanged. 073 joins `make verify` and the `cli-backends`
   group.
 
+**2026-12-27, code only (no claim of this spec changes).** On Node,
+`compile`, `compileSync` and the pure commands treat an empty `extractRules`
+or `templates` as not supplied, so neither a plan nor an instantiation is
+refused for it (3.3.1), and `compile` parses the definition first and the
+execution policy last, so the first malformed input in the order of 3.4.3 is
+the one reported (063's sources follow the calibrations). Tests: that order
+on both surfaces, the other inputs reaching the compile with documents
+(3.3.2), the template bound (3.1), and an extraction program beside a
+parameterized definition (3.3.4);
+`crates/rustev-cli/tests/extraction_documents.rs`,
+`integrations/rustev-node/test/extraction-documents.test.mjs`.
+
 ## Decisions at approval
 
 Ratified by the owner on 2026-11-24 (A-94), with every question the draft
