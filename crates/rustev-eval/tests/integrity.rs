@@ -298,3 +298,146 @@ fn host_counts_answered_unscored_only_maximum_and_missing_scores() {
             .contains("scores-missing")
     );
 }
+
+#[test]
+fn every_run_of_an_evaluated_set_is_bounded_on_each_side() {
+    use rustev_eval::comparison::{NamedCandidate, RepeatEvidence};
+    use rustev_eval::repeat::{Run, repeat};
+    for (side, bad) in [("baseline", false), ("candidate", true)] {
+        let mut fixtures = vec![Fixture::new(); 3];
+        for f in &mut fixtures {
+            f.source = rustev_eval::repeat::Source::Captured;
+        }
+        failure(&mut fixtures[2], bad, "backend_unavailable");
+        let runs = |candidate: bool| -> Vec<Run<'_>> {
+            fixtures.iter().flat_map(|f| f.runs(candidate)).collect()
+        };
+        let (br, cr) = (runs(false), runs(true));
+        let b = repeat(&fixtures[0].inputs(&br)).unwrap();
+        let c = repeat(&fixtures[0].inputs(&cr)).unwrap();
+        let base = rustev_eval::baseline::record("base", &fixtures[0].inputs(&br), &b, 0).unwrap();
+        let s = rustev_eval::evaluate_selection(
+            &bounded(None, Some(0)),
+            &base,
+            &RepeatEvidence {
+                report: &b,
+                inputs: fixtures[0].inputs(&br),
+            },
+            &[NamedCandidate {
+                name: "candidate",
+                evidence: RepeatEvidence {
+                    report: &c,
+                    inputs: fixtures[0].inputs(&cr),
+                },
+            }],
+        )
+        .unwrap();
+        assert_eq!(
+            s.candidates[0].verdict,
+            Verdict::Unknown {
+                clause: format!("{side}.runs[2].integrity")
+            }
+        );
+        let entries: Vec<_> = s.candidates[0]
+            .clauses
+            .iter()
+            .filter(|c| c.clause.ends_with("integrity"))
+            .map(|c| c.clause.as_str())
+            .collect();
+        assert_eq!(
+            entries,
+            [
+                "baseline.runs[0].integrity",
+                "baseline.runs[1].integrity",
+                "baseline.runs[2].integrity",
+                "candidate.runs[0].integrity",
+                "candidate.runs[1].integrity",
+                "candidate.runs[2].integrity",
+            ]
+        );
+    }
+}
+
+#[test]
+fn both_bounds_are_checked_and_reported_together() {
+    use host_support::{RunSpec, config, import, repeat_config, set_docs};
+    use rustev_eval::host_repeat::HostSetInputs;
+    use rustev_eval::host_select::{self, HostSetEvidence, NamedHostCandidate};
+    let (c, rc) = (config(), repeat_config());
+    // In every run the judge leaves c4 unscored and c6 fails.
+    let docs = set_docs(&c, &(0..3).map(RunSpec::new).collect::<Vec<_>>());
+    let set = import(&c, &rc, &docs).unwrap();
+    let runs: Vec<_> = docs.iter().map(|d| d.inputs()).collect();
+    let evidence = || HostSetEvidence {
+        report: &set.report,
+        cases: &set.cases,
+        inputs: HostSetInputs {
+            config: &rc,
+            evaluator: &c,
+            runs: &runs,
+        },
+    };
+    let base = host_select::record("base", &evidence(), 0).unwrap();
+    for (invalid, upstream, holds, reported) in [
+        (
+            1,
+            1,
+            true,
+            [
+                "invalid: count=1, limit=1",
+                "upstream-failures: count=1, limit=1",
+            ],
+        ),
+        (
+            1,
+            0,
+            false,
+            [
+                "invalid: count=1, limit=1",
+                "upstream-failures-exceeded: count=1, limit=0",
+            ],
+        ),
+        (
+            0,
+            1,
+            false,
+            [
+                "invalid-exceeded: count=1, limit=0",
+                "upstream-failures: count=1, limit=1",
+            ],
+        ),
+    ] {
+        let mut g = edit_gate(&bounded(Some(invalid), Some(upstream)), |v| {
+            v["metrics"] = json!({"rubric/brevity": "higher_is_better"});
+            v["require"] = json!([{"metric":"rubric/brevity","not_worse_than":"baseline","within":{"absolute":"1"}}]);
+            v["rank_by"] = json!(["rubric/brevity"]);
+            v["min_comparable_coverage"] = json!("0");
+            v["min_labeled_coverage"] = json!("0");
+        });
+        g.and_any = None;
+        let s = host_select::evaluate_selection(
+            &g,
+            &base,
+            &evidence(),
+            &[NamedHostCandidate {
+                name: "same",
+                evidence: evidence(),
+            }],
+        )
+        .unwrap();
+        assert_eq!(
+            s.candidates[0].verdict == Verdict::Qualifies,
+            holds,
+            "{s:?}"
+        );
+        let entry = s.candidates[0]
+            .clauses
+            .iter()
+            .find(|c| c.clause == "candidate.runs[1].integrity")
+            .unwrap();
+        let text = format!("{:?}", entry.result);
+        for r in reported {
+            assert!(text.contains(r), "{r}: {text}");
+        }
+    }
+}

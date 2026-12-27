@@ -348,6 +348,10 @@ reviewed archive list in `tools/rustev-release/archive-policy.json`
 (spec 021, 3.5; the `extends` edge on `tools/rustev-release/`, 031,
 additive).
 
+**2026-12-27, tests added (no requirement changes).** Tests now hold that every
+run of an evaluated set is bounded on each side, and that two declared bounds are
+both checked and both reported. Tests: `crates/rustev-eval/tests/integrity.rs`.
+
 ## Decisions at approval
 
 Decided in this text, with the reason beside each: integrity is a
