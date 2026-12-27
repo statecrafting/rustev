@@ -372,6 +372,10 @@ step that made no request, so its last id came from the system and not from
 the host's id source. `tests/generation.rs` covers both, and the event bound
 of 028 3.5.5 over a generate step's field events.
 
+**2026-12-27, test only (no claim of this spec changes).** Rules no test
+held are now tested. A field event of a per-item step names its item, and a
+step skipped because its outcome condition did not match says so (3.2).
+
 ## Decisions at ratification
 
 The owner ratified this spec on 2026-12-22 (A-98), accepting each
