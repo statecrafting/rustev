@@ -1,7 +1,7 @@
 use super::*;
 use rustev_contract::definition::{Candidates, ItemSource, StepBody};
 use rustev_contract::judgment::Derivation;
-use rustev_contract::redaction::{FieldClass, lineage_class};
+use rustev_contract::redaction::{FieldClass, ValueShape, value_classes};
 use serde_json::Value;
 use std::collections::BTreeSet;
 
@@ -172,19 +172,44 @@ impl Builder<'_> {
             bound: LineageBound::Judgment,
         })
     }
-    pub fn value_class(&self, lineage: Option<&FactLineage>, boolean: bool) -> FieldClass {
-        let inputs = lineage
-            .into_iter()
-            .flat_map(|l| &l.inputs)
-            .filter_map(|name| {
-                let a = self
-                    .set
-                    .get("record", &format!("{CORE}/inputs"))?
-                    .as_array()?;
-                let input = a.iter().find(|v| v["field"].as_str() == Some(name))?;
-                serde_json::from_value(input.pointer("/status/resolved/provenance")?.clone()).ok()
-            });
-        lineage_class(boolean, inputs)
+    /// The class of a judgment value of `shape` made by the step `linked`,
+    /// or read by the judgment as a whole: the strictest under the policy of
+    /// everything it was made from (028, 3.3.2). The static closure of
+    /// `linked` narrows the judgment's lineage when the plan is supplied.
+    pub fn value_class(&self, linked: Option<&str>, shape: ValueShape) -> FieldClass {
+        let Some(policy) = self.policy else {
+            return FieldClass::AttributedClaim;
+        };
+        let Some(evidence) = &self.set.recorded else {
+            return policy
+                .strictest_class([FieldClass::AttributedClaim, FieldClass::GeneratedText]);
+        };
+        let narrow = linked
+            .zip(self.set.plan.as_ref())
+            .and_then(|(step, plan)| Some((step, closure(plan, step)?)));
+        let (inputs, steps) = match &narrow {
+            Some((step, l)) => (
+                &l.inputs,
+                l.steps
+                    .iter()
+                    .map(String::as_str)
+                    .chain(Some(*step))
+                    .collect(),
+            ),
+            None => {
+                let l = &evidence.judgment.lineage;
+                (
+                    &l.inputs,
+                    l.steps.iter().map(String::as_str).collect::<Vec<_>>(),
+                )
+            }
+        };
+        policy.strictest_class(value_classes(
+            shape,
+            evidence,
+            inputs.iter().map(String::as_str),
+            steps,
+        ))
     }
     pub fn annotate(
         &mut self,

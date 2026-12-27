@@ -17,6 +17,7 @@ pub mod endpoint;
 pub mod ids;
 pub mod jsonl;
 pub mod metrics;
+mod options;
 #[cfg(any(feature = "otlp-grpc", feature = "otlp-http"))]
 pub mod otlp;
 #[cfg(feature = "otlp-http")]

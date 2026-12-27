@@ -1,8 +1,8 @@
 //! Shared ordered parameter walk and evidence helpers for item queries.
-use super::facts::{Builder, J, closure, escape, matched};
+use super::facts::{Builder, J, escape, matched};
 use super::*;
 use rustev_contract::judgment::Derivation;
-use rustev_contract::redaction::FieldClass;
+use rustev_contract::redaction::{FieldClass, ValueShape};
 use serde_json::{Value, json};
 
 pub(super) struct Scope<'a> {
@@ -50,14 +50,10 @@ impl Scope<'_> {
         member: &str,
         number: bool,
     ) -> Result<FactId, ExplainError> {
-        let lineage = match (self.linked.as_deref(), &b.set.plan) {
-            (Some(s), Some(p)) => closure(p, s).or_else(|| b.lineage()),
-            _ => b.lineage(),
-        };
         let class = if number {
             FieldClass::Number
         } else {
-            b.value_class(lineage.as_ref(), false)
+            b.value_class(self.linked.as_deref(), ValueShape::Other)
         };
         let id = b.copy(
             claim,

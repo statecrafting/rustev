@@ -1,6 +1,6 @@
-use super::facts::{Builder, J, closure, matched};
+use super::facts::{Builder, J, matched};
 use super::*;
-use rustev_contract::redaction::FieldClass as C;
+use rustev_contract::redaction::{FieldClass as C, ValueShape};
 use serde_json::{Value, json};
 
 pub(super) fn build(b: &mut Builder<'_>, item: &Item) -> Result<Answer, ExplainError> {
@@ -34,11 +34,7 @@ fn selected(b: &mut Builder<'_>, item: &Item) -> Result<SelectedAnswer, ExplainE
             continue;
         };
         found = true;
-        let lineage = match (&scope.linked, &b.set.plan) {
-            (Some(step), Some(plan)) => closure(plan, step).or_else(|| b.lineage()),
-            _ => b.lineage(),
-        };
-        let class = b.value_class(lineage.as_ref(), false);
+        let class = b.value_class(scope.linked.as_deref(), ValueShape::Other);
         let mut facts = vec![];
         if b.list(1) {
             let id = b.derived(

@@ -148,7 +148,7 @@
       }
     ],
     "sectionDigests": {
-      "028-opentelemetry-evidence-sink-and-redaction-policy": "ef1a249c20b21f18ac0daab1a95644e852a3b53c9a73fb50b81a1908790a3b2e",
+      "028-opentelemetry-evidence-sink-and-redaction-policy": "79928af78cd6f4049ca49742b589a0e81e49bc6f32d4d4068b35cf885dc024cb",
       "1-purpose": "9a8e269d964ec855a5b9a6750daaaf76b939617d2f39e6fd38b2fee73575c628",
       "2-territory": "95114a6fca9e3219a53a62ef9751cb78798a5167c3b16a5ee13b541bb81a28c4",
       "3-1-placement-of-the-pure-parts": "13821d83e7d6f7707a7d15ecc5603cd1a8fd73edda1048f1100d94768f93ba7f",
@@ -170,7 +170,7 @@
       "5-observable-negative-cases": "f0ee9489332d573db0a2e03c1f0dc9f029751efe3ef20e6b49cd4fd9e7c3bbb6",
       "acceptance": "c19c49061ebb84a0504d1045e739cc08faa53651d1189f5fdb3129cf5f85612c",
       "decisions-at-approval": "e6ae4fcb6d9e4479b0b6b670e35159ef90b7e24c981b5a33ecb7bfdfa4de5d9e",
-      "implementation-record": "41e005480f358f9da1c4533549f96503fbdc2a30ed18650d30f24bc450b88bb5",
+      "implementation-record": "c1efbd25351811fd4e6c90509a3c50c3b146f18d3d98e201b4ff970021134a45",
       "verification": "6b1a6e97cd25583793e2d2c66d1ef70c1d34d0613250926002ec2cdd3eed27b7"
     },
     "sectionHeadings": [
@@ -204,6 +204,6 @@
     "summary": "Approved (A-24) as its own reviewable change before code; implemented in seven increments. A new optional integration, `integrations/rustev-otel`, exports each delivered run record as OpenTelemetry spans, metrics and optional log records, with GenAI semantic-convention attributes on backend attempts, W3C trace-context parenting from the host, OTLP over gRPC or HTTP to allowlisted host collectors only, and a local JSONL exporter. Every exported field passes a declared redaction policy, `rustev.redaction/1`, that defaults to deny for caller, third-party, attributed-claim and generated text. The policy document, its evaluation, the keyed digest and the `rustev.trace/1` span line document are pure additions to `rustev-contract`; `rustev trace tail` is added to the CLI with no OpenTelemetry dependency; the boundary check gains the telemetry exporter family. Approval does not authorize a release, a deployment, an export to any collector outside tests, or real-user data.\n",
     "title": "OpenTelemetry evidence sink and redaction policy"
   },
-  "shardHash": "3bd5169c73dfd03f6fa3acc66ca6f43ace56267378b879bcbb53eca450e2c930",
+  "shardHash": "bf462d1ad7ad9d49adeaa5c797ecc8a1e7a2ad3ff46414bff3c322a9c669cb98",
   "specVersion": "1.11.0"
 }

@@ -3,9 +3,10 @@ use crate::resolve::{Budget, ItemFailure, check_bytes, item_bytes};
 use rustev_contract::retention::{Availability as Retained, RetentionItem};
 use rustev_contract::{Document, Identified};
 use rustev_contract::{
+    evidence::EvidenceRecord,
     plan::Plan,
     replay::{ItemLocation, ReplayBundle},
-    run::RunRecord,
+    run::{CoreEvidence, RunRecord},
 };
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -15,6 +16,8 @@ pub(super) struct Set {
     pub absent: BTreeMap<String, Unavailable>,
     pub side: Side,
     pub plan: Option<Plan>,
+    /// The record's core evidence as parsed; `None` when it has none.
+    pub recorded: Option<Box<EvidenceRecord>>,
 }
 fn value<T: Document + PartialEq>(doc: &T, name: &str) -> Result<Value, ExplainError> {
     let bytes = doc
@@ -206,14 +209,19 @@ impl Set {
                 .entry("plan".into())
                 .or_insert(Unavailable::PlanNotSupplied {});
         }
+        let mut recorded = None;
         if let Some(r) = record {
             docs.insert("record".into(), value(&r, "record")?);
+            if let CoreEvidence::Recorded(e) = r.core {
+                recorded = Some(e);
+            }
         }
         Ok(Self {
             docs,
             absent,
             side,
             plan,
+            recorded,
         })
     }
     pub fn get(&self, role: &str, pointer: &str) -> Option<&Value> {

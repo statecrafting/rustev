@@ -1,5 +1,6 @@
-use super::facts::{Builder, J, closure, escape, matched};
+use super::facts::{Builder, J, escape, matched};
 use super::*;
+use rustev_contract::redaction::ValueShape;
 use serde_json::Value;
 
 pub(super) fn build(b: &mut Builder<'_>) -> Result<Answer, ExplainError> {
@@ -55,11 +56,7 @@ fn visit(
         *any = true;
         // Both keyed facts belong to one list entry and are retained together.
         if b.list(2) {
-            let lineage = match (linked, &b.set.plan) {
-                (Some(s), Some(p)) => closure(p, s).or_else(|| b.lineage()),
-                _ => b.lineage(),
-            };
-            let class = b.value_class(lineage.as_ref(), false);
+            let class = b.value_class(linked, ValueShape::Text);
             let text_field = b.copy(
                 Claim::TextField,
                 "record",

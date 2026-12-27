@@ -16,7 +16,7 @@ use rustev_contract::descriptor::{
 use rustev_contract::evidence::EvidenceRecord;
 use rustev_contract::output::{RankingScores, RawOutput, ScreenUnits};
 use rustev_contract::plan::Plan;
-use rustev_contract::redaction::{Action, RedactionPolicy};
+use rustev_contract::redaction::{Action, FieldClass, FieldOverride, RedactionPolicy};
 use rustev_contract::run::{
     Charge, CoreEvidence, CostBound, CostModel, RequestResult, RunRecord, Termination,
 };
@@ -1142,6 +1142,131 @@ async fn a_rank_step_without_evidence_keeps_its_attempts() {
     assert_eq!(stated(l, "ranking", RANKING), ["-"; 10]);
 }
 
+fn attribute_values(p: &Projected, k: &str) -> Vec<TraceValue> {
+    p.lines.iter().filter_map(|l| attr(l, k).cloned()).collect()
+}
+
+/// 3.8.3 holds of a request by what the request itself says: with neither a
+/// registered plan nor evidence, a screened item's id is on no span.
+#[tokio::test]
+async fn an_item_id_needs_no_plan_or_evidence_to_be_withheld() {
+    let (rec, plan) = screened_run().await;
+    let bytes = String::from_utf8(rec.record_canonical().unwrap()).unwrap();
+    let bytes = bytes
+        .replace("\"a\"", "\"zqitem-a\"")
+        .replace(":0/a/", ":0/zqitem-a/")
+        .replace("\"b\"", "\"zqitem-b\"")
+        .replace(":0/b/", ":0/zqitem-b/");
+    let mut rec = RunRecord::parse(bytes.as_bytes()).unwrap();
+    rec.termination = Termination::Cancelled;
+    rec.core = CoreEvidence::NotProduced;
+    let left = String::from_utf8(rec.record_canonical().unwrap()).unwrap();
+    assert!(left.contains("zqitem-a") && left.contains("zqitem-b"));
+
+    for plan in [Some(&plan), None] {
+        for policy in [everything(), RedactionPolicy::default()] {
+            let p = show(&rec, plan, policy);
+            let out = format!("{}{:?}", text(&p.lines), p.facts);
+            assert!(!out.contains("zqitem"), "{out}");
+            assert!(attribute_values(&p, "rustev.step.instance").is_empty());
+        }
+    }
+    let p = show(&rec, None, everything());
+    let of = |id: &str| -> Vec<&TraceLine> {
+        p.lines
+            .iter()
+            .filter(|l| l.name == "rustev.step" && attr(l, "rustev.step.id") == Some(&s(id)))
+            .flat_map(|l| attempts(&p, l))
+            .collect()
+    };
+    let items = of("screen:catalogue:0");
+    assert_eq!(items.len(), 2);
+    assert!(items.iter().all(|a| attr(a, "rustev.attempt.id").is_none()));
+    // A step that screens one value has no item, and keeps its attempt's id.
+    let one = of("screen:caller_text:0");
+    assert_eq!(one.len(), 1);
+    assert!(attr(one[0], "rustev.attempt.id").is_some());
+}
+
+/// The same of a ranking's candidates, in each mode, and of evidence that
+/// holds no ranking.
+#[tokio::test]
+async fn a_candidate_id_needs_no_plan_or_evidence_to_be_withheld() {
+    type Answer = fn(&Value) -> Option<RawOutput>;
+    let pairwise = json!({"pairwise": {"schedule": "round_robin@1", "max_comparisons": 64}});
+    let first: Answer = |_| Some(RawOutput::Label("first".into()));
+    let none: Answer = |_| None;
+    let modes: [(Value, Answer, bool); 4] = [
+        (json!("pointwise"), none, false),
+        (json!("pointwise"), first, false),
+        (pairwise, first, true),
+        (listwise(), second_only, true),
+    ];
+    for (mode, answer, keeps) in modes {
+        let (rec, plan) = ranked(mode.clone(), &IDS, answer, Primary::new(ALL)).await;
+        let mut gone = rec.clone();
+        gone.termination = Termination::Cancelled;
+        gone.core = CoreEvidence::NotProduced;
+        for rec in [&rec, &gone] {
+            for (plan, policy) in [
+                (None, everything()),
+                (None, RedactionPolicy::default()),
+                (Some(&plan), everything()),
+            ] {
+                let p = show(rec, plan, policy);
+                let steps: Vec<_> = p
+                    .lines
+                    .iter()
+                    .filter(|l| attr(l, "rustev.step.id") == Some(&s("ranked")))
+                    .collect();
+                assert!(!steps.is_empty());
+                if rec.core == CoreEvidence::NotProduced {
+                    let out = format!("{}{:?}", text(&p.lines), p.facts);
+                    assert!(!out.contains("zqc-"), "{mode}: {out}");
+                }
+                for l in steps {
+                    assert!(attr(l, "rustev.step.instance").is_none(), "{mode}: {l:?}");
+                    for a in attempts(&p, l) {
+                        // Only a pointwise attempt's id holds a candidate's.
+                        assert_eq!(attr(a, "rustev.attempt.id").is_some(), keeps, "{mode}");
+                        let out = text(std::slice::from_ref(a));
+                        assert!(!out.contains("zqc-"), "{out}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A reused output's origin is an attempt id, and follows the same rule.
+#[tokio::test]
+async fn a_reused_candidate_answer_names_no_candidate() {
+    let first = |_: &Value| Some(RawOutput::Label("first".into()));
+    let (mut rec, _) = ranked(json!("pointwise"), &IDS, first, Primary::new(ALL)).await;
+    rec.termination = Termination::Cancelled;
+    rec.core = CoreEvidence::NotProduced;
+    let mut v: Value = serde_json::from_slice(&rec.record_canonical().unwrap()).unwrap();
+    for r in v["requests"].as_array_mut().unwrap() {
+        let from = r["attempts"][0]["attempt_id"].clone();
+        r["attempts"] = json!([]);
+        r["transitions"] = json!([]);
+        r["result"] = json!({"output": {"target": 0}});
+        r["optimization"] = json!({"mechanism": "memory_cache", "outcome": "hit",
+            "key_schema_version": 1, "source_attempt_id": from, "age_ms": 1,
+            "invalidation_generation": 0, "charge_owner": false,
+            "allocated_charge_units": 0, "shared_liability_units": 0});
+    }
+    let rec = RunRecord::parse(&serde_json::to_vec(&v).unwrap()).unwrap();
+    assert!(rec.requests.iter().all(|r| {
+        r.supplied_from()
+            .is_some_and(|f| f.reused_from.is_some_and(|id| id.contains("zqc-")))
+    }));
+    let p = show(&rec, None, everything());
+    let out = text(&p.lines);
+    assert!(!out.contains("zqc-"), "{out}");
+    assert!(attribute_values(&p, "rustev.step.reused_from").is_empty());
+}
+
 // `acquire` and `widen` (3.3).
 
 fn acquisition_plan(name: &str) -> Plan {
@@ -1491,4 +1616,200 @@ async fn the_step_kinds_reproduce_their_golden_span_trees() {
             text(&p.lines).as_bytes(),
         );
     }
+}
+
+// The options of an extracted enum (spec 028, 3.3.2).
+
+const TIER: &str = "SYNTHETIC-TIER";
+
+/// The extraction plan with enum fields whose vocabularies are written in
+/// the plan, are an enum input's, or are the text of the input `tiers`, and
+/// a proposal of each.
+fn vocabulary_plan() -> Plan {
+    let path = format!("{CONFORMANCE}/fixtures/capture/capture-rules-first.plan.json");
+    let mut v: Value = serde_json::from_slice(&read(&path)).unwrap();
+    let def = &mut v["definition"];
+    for (name, ty) in [
+        (
+            "tiers",
+            json!({"list": {"item": {"text": {"max_bytes": 64}}, "max_items": 4}}),
+        ),
+        ("known", json!({"enum": {"options": [TIER]}})),
+    ] {
+        let mut input = def["inputs"][0].clone();
+        input["name"] = json!(name);
+        input["type"] = ty;
+        def["inputs"].as_array_mut().unwrap().push(input);
+    }
+    let extract = &mut def["steps"][0]["body"]["extract"];
+    extract["vocabularies"]["tiers"] = json!({"input": "input:tiers"});
+    extract["vocabularies"]["known"] = json!({"input": "input:known"});
+    let one = |name: &str, vocabulary: &str| {
+        json!({"name": name,
+        "type": {"enum": {"vocabulary": vocabulary}}})
+    };
+    let fields = extract["output"]["fields"].as_array_mut().unwrap();
+    fields.push(one("tier", "tiers"));
+    fields.push(json!({"name": "tier_list", "type": {"list": {
+        "item": {"enum": {"vocabulary": "tiers"}}, "max_items": 4}}}));
+    fields.push(json!({"name": "stay", "type": {"record": {"fields": [
+        one("tier", "tiers"), one("feature", "feature_vocabulary")]}}}));
+    fields.push(one("feature", "feature_vocabulary"));
+    fields.push(one("known", "known"));
+    let mut accept = def["steps"][1].clone();
+    accept["id"] = json!("tier_ok");
+    accept["body"]["accept_model_derived"]["field"] = json!("step:request_filters/tier");
+    accept["body"]["accept_model_derived"]["validate"] = json!("none");
+    def["steps"].as_array_mut().unwrap().push(accept);
+    let refs = [
+        ("tier", "request_filters/tier"),
+        ("accepted", "tier_ok"),
+        ("tier_list", "request_filters/tier_list"),
+        ("stay", "request_filters/stay"),
+        ("stay_tier", "request_filters/stay/tier"),
+        ("stay_feature", "request_filters/stay/feature"),
+        ("feature", "request_filters/feature"),
+        ("known", "request_filters/known"),
+    ];
+    let mut params: Vec<Value> = refs
+        .iter()
+        .map(|(n, r)| json!({"name": n, "value": {"ref": format!("step:{r}")}}))
+        .collect();
+    params.push(json!({"name": "written", "value": {"lit": {"enum": TIER}}}));
+    let rule = &mut def["policy"]["rules"];
+    rule[0]["then"]["propose"]["params"] = json!(params);
+    // A rule that did not fire writes `tier` itself.
+    let mut other = rule[0].clone();
+    other["id"] = json!("other");
+    other["then"]["propose"]["params"] =
+        json!([{"name": "tier", "value": {"lit": {"enum": TIER}}}]);
+    rule.as_array_mut().unwrap().insert(0, other);
+    serde_json::from_value(v).unwrap()
+}
+
+/// The record proposing `TIER` in each parameter; `tiers` was `provenance`.
+fn proposed(provenance: &str, steps: &[&str]) -> RunRecord {
+    let mut v: Value =
+        serde_json::from_slice(&extracted("partial").record_canonical().unwrap()).unwrap();
+    let core = &mut v["core"]["recorded"];
+    for (name, provenance) in [("tiers", provenance), ("known", "system-of-record")] {
+        let mut input = core["inputs"][0].clone();
+        input["field"] = json!(name);
+        input["meta"]["provenance"] = json!([provenance]);
+        input["status"]["resolved"]["provenance"] = json!(provenance);
+        core["inputs"].as_array_mut().unwrap().push(input);
+    }
+    let mut row = core["steps"][1].clone();
+    row["step"] = json!("tier_ok");
+    core["steps"].as_array_mut().unwrap().push(row);
+    // The record names what the model read, never the vocabulary.
+    core["judgment"]["lineage"] = json!({"inputs": ["message"], "steps": steps});
+    let one = json!({"enum": TIER});
+    core["judgment"]["outcome"]["propose"]["params"] = json!({
+        "tier": one, "accepted": one, "tier_list": {"list": [one]},
+        "stay": {"record": {"tier": one, "feature": one}}, "stay_tier": one,
+        "stay_feature": one, "feature": one, "known": one, "written": one});
+    serde_json::from_value(v).unwrap()
+}
+
+/// The parameters exported with their value.
+fn shown(rec: &RunRecord, plan: Option<&Plan>, policy: RedactionPolicy) -> Vec<String> {
+    let p = show(rec, plan, policy);
+    p.lines[0]
+        .attributes
+        .iter()
+        .filter(|(_, a)| a.v.as_str().is_some_and(|v| v.contains(TIER)))
+        .filter_map(|(k, _)| k.strip_prefix(trace_fields::PARAM_PREFIX))
+        .map(String::from)
+        .collect()
+}
+
+/// Every class a policy can allow as a whole.
+fn classes_allowed() -> RedactionPolicy {
+    let mut p = RedactionPolicy::default();
+    for c in FieldClass::ALL.into_iter().filter(|c| !c.is_deny()) {
+        p.classes.insert(c, Action::Allow);
+    }
+    p
+}
+
+#[test]
+fn an_option_an_input_supplied_takes_the_class_of_that_input() {
+    let plan = vocabulary_plan();
+    let steps = ["request_filters", "tier_ok"];
+    let declared = ["feature", "known", "stay_feature", "written"];
+    for provenance in ["user-supplied", "third-party", "attributed-claim"] {
+        let rec = proposed(provenance, &steps);
+        assert_eq!(shown(&rec, Some(&plan), classes_allowed()), declared);
+    }
+    // An input whose class the policy allows is shown; by default it is not,
+    // while an option the plan declares is.
+    let rec = proposed("system-of-record", &steps);
+    assert_eq!(
+        shown(&rec, Some(&plan), classes_allowed()),
+        [
+            "accepted",
+            "feature",
+            "known",
+            "stay",
+            "stay_feature",
+            "stay_tier",
+            "tier",
+            "tier_list",
+            "written"
+        ]
+    );
+    assert_eq!(
+        shown(&rec, Some(&plan), RedactionPolicy::default()),
+        declared
+    );
+}
+
+/// Withheld by name, and shown when the policy names the field.
+#[test]
+fn a_withheld_option_is_named_and_can_be_allowed_by_name() {
+    let plan = vocabulary_plan();
+    let rec = proposed("user-supplied", &["request_filters"]);
+    let field = format!("{}tier", trace_fields::PARAM_PREFIX);
+    let p = show(&rec, Some(&plan), classes_allowed());
+    let withheld = attr(&p.lines[0], "rustev.redaction.withheld");
+    assert!(format!("{withheld:?}").contains(&field), "{withheld:?}");
+    let mut policy = classes_allowed();
+    policy.fields.push(FieldOverride {
+        field,
+        action: Action::Allow,
+    });
+    assert!(shown(&rec, Some(&plan), policy).contains(&"tier".into()));
+}
+
+#[test]
+fn without_the_plan_the_source_of_an_option_is_unknown() {
+    // Lineage with an extraction, or with a step the record does not hold.
+    for steps in [&["request_filters"][..], &["tier_ok", "not_recorded"]] {
+        let rec = proposed("system-of-record", steps);
+        assert!(shown(&rec, None, classes_allowed()).is_empty());
+    }
+    // No extraction: the plan declared every option it could propose.
+    let mut rec = proposed("system-of-record", &[]);
+    let CoreEvidence::Recorded(ev) = &mut rec.core else {
+        panic!("recorded")
+    };
+    let rustev_contract::judgment::Outcome::Propose { params, .. } = &mut ev.judgment.outcome
+    else {
+        panic!("a proposal")
+    };
+    params.retain(|name, _| name == "written");
+    assert_eq!(shown(&rec, None, RedactionPolicy::default()), ["written"]);
+    // An action the plan does not propose says nothing about its options.
+    let rec = {
+        let mut v: Value = serde_json::from_slice(
+            &proposed("system-of-record", &["request_filters"])
+                .record_canonical()
+                .unwrap(),
+        )
+        .unwrap();
+        v["core"]["recorded"]["judgment"]["outcome"]["propose"]["action"] = json!("another");
+        serde_json::from_value::<RunRecord>(v).unwrap()
+    };
+    assert!(shown(&rec, Some(&vocabulary_plan()), classes_allowed()).is_empty());
 }

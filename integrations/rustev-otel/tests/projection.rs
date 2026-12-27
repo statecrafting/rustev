@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use common::*;
 use rustev_contract::execution::FailureClass;
 use rustev_contract::judgment::{Notice, NoticeKind, OutValue, Outcome, Unresolved};
-use rustev_contract::redaction::{Action, FieldOverride, RedactionPolicy, Redactor};
+use rustev_contract::redaction::{Action, FieldClass, FieldOverride, RedactionPolicy, Redactor};
 use rustev_contract::run::{AttemptEnd, CoreEvidence, RunRecord, Termination, Transition};
 use rustev_contract::trace::{Mark, SpanKind, SpanStatus, TraceLine, TraceValue};
 use rustev_otel::jsonl::{JsonlError, JsonlExporter, encode};
@@ -650,4 +650,72 @@ fn parameters_keep_their_kind_and_filters_are_counted() {
         Some(&TraceValue::Int(4))
     );
     assert_eq!(policy.events.len(), 3);
+}
+
+// 3.3.2 with 036: an acquired value takes the class of its page.
+#[test]
+fn acquired_text_and_scores_take_the_class_of_their_page() {
+    let digest = format!("sha256:{}", "1".repeat(64));
+    let recorded = |provenance: &str, inputs: Vec<String>| {
+        let mut rec = record("lodging");
+        let ev = evidence(&mut rec);
+        ev.acquisitions = Some(vec![
+            serde_json::from_value(serde_json::json!({
+                "step": "lookup", "kind": "acquire", "outcome": "resolved",
+                "stopped_by": "exhausted", "truncated": 0, "request_constructed": false,
+                "items": [{"digest": digest, "meta": {"grade": "cached",
+                    "provenance": [provenance], "sources": ["catalog"],
+                    "as_of_ms": {"ms": 900}, "basis": {"acquired": {"step": "lookup"}}}}],
+                "tiers": [{"name": "lookup", "outcome": "ok", "relaxation": 0,
+                    "source": "catalog", "operation": "search", "request_constructed": false,
+                    "items_received": 1, "unique_items_added": 1, "duplicates": 0,
+                    "pages": []}]}))
+            .unwrap(),
+        ]);
+        for i in &mut ev.inputs {
+            if let rustev_contract::evidence::InputStatus::Resolved { provenance, .. } =
+                &mut i.status
+            {
+                *provenance = rustev_contract::definition::ProvenanceClass::SystemOfRecord;
+            }
+        }
+        ev.judgment.lineage.inputs = inputs;
+        ev.judgment.lineage.steps = vec!["lookup".into()];
+        let Outcome::Propose { params, .. } = &mut ev.judgment.outcome else {
+            panic!("a proposal")
+        };
+        params.insert("note".into(), OutValue::Text("SYNTHETIC-PAGE-TEXT".into()));
+        params.insert("count".into(), OutValue::Integer(271_828));
+        rec
+    };
+    let input = |rec: &mut RunRecord| evidence(rec).inputs[0].field.clone();
+    let field = input(&mut record("lodging"));
+    let mut allow = RedactionPolicy::default();
+    allow
+        .classes
+        .insert(FieldClass::SystemOfRecord, Action::Allow);
+    for (provenance, inputs, shown) in [
+        ("third-party", vec![], false),
+        ("third-party", vec![field.clone()], false),
+        ("system-of-record", vec![field], true),
+    ] {
+        let rec = recorded(provenance, inputs);
+        let p = project_golden(
+            &rec,
+            None,
+            &BTreeMap::new(),
+            &Bindings::default(),
+            allow.clone(),
+        );
+        let text = String::from_utf8(encode(&p.lines).unwrap()).unwrap();
+        assert_eq!(text.contains("SYNTHETIC-PAGE-TEXT"), shown, "{provenance}");
+        assert_eq!(text.contains("271828"), shown, "{provenance}");
+        assert_eq!(
+            text.contains(r#""score":{"r":"allow""#),
+            shown,
+            "{provenance}"
+        );
+        // Withheld by name, never left out in silence.
+        assert!(text.contains("rustev.outcome.param"));
+    }
 }

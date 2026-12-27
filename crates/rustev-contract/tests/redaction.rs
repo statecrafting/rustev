@@ -5,15 +5,18 @@ use std::collections::BTreeMap;
 
 use rustev_contract::Document;
 use rustev_contract::definition::ProvenanceClass;
+use rustev_contract::evidence::EvidenceRecord;
+use rustev_contract::judgment::OutValue;
 use rustev_contract::redaction::{
     Action, Applied, DigestKey, FieldClass, FieldOverride, KeyError, PolicyError, REDACTION,
-    RedactionPolicy, Redactor, RedactorError, View, lineage_class,
+    RedactionPolicy, Redactor, RedactorError, ValueShape, View, lineage_class, value_classes,
 };
 use rustev_contract::trace::{
     Mark, SpanKind, SpanStatus, TRACE, TraceAttr, TraceEvent, TraceLine, TraceLineError,
     TraceResource, TraceScope, TraceValue,
 };
 use rustev_contract::trace_fields::{self, SCHEMA_URL, fixed, span};
+use serde_json::{Value, json};
 
 /// Assert `v` fits the emitted JSON Schema of `version` (spec 027, 3.2.2;
 /// R-46 added this document to the emission).
@@ -461,6 +464,269 @@ fn a_number_copied_from_a_user_input_is_dropped_by_default() {
         r.apply("rustev.outcome.param.amount", class, &TraceValue::Int(1200)),
         Applied::Kept(_)
     ));
+}
+
+// 3.3.2 with 036: everything a value was made from decides its class.
+
+fn meta(provenance: &[&str]) -> Value {
+    json!({"grade": "ungraded", "provenance": provenance, "sources": [],
+           "as_of_ms": "none", "basis": "computed"})
+}
+
+fn made_from(inputs: Value, steps: Value, acquisitions: Value) -> EvidenceRecord {
+    let id = format!("sha256:{}", "0".repeat(64));
+    let mut v = json!({
+        "schema": "rustev.evidence/2", "decision_id": "d", "plan_id": id,
+        "definition_id": id, "snapshot_id": id, "evaluation_time_ms": 0,
+        "inputs": inputs, "steps": steps,
+        "judgment": {"schema": "rustev.judgment/1", "plan_id": id, "snapshot_id": id,
+            "evaluation_time_ms": 0, "outcome": {"escalate": {"reason": "r"}},
+            "derivation": "exact-derived", "lineage": {"inputs": [], "steps": []},
+            "notices": [], "trace": []},
+    });
+    if acquisitions != Value::Null {
+        v["acquisitions"] = acquisitions;
+    }
+    serde_json::from_value(v).unwrap()
+}
+
+fn input(field: &str, provenance: &str) -> Value {
+    json!({"field": field, "status": {"resolved":
+        {"provenance": provenance, "as_of_ms": 0, "source": "host"}}})
+}
+
+fn row(step: &str, derivation: &str) -> Value {
+    json!({"step": step, "instance": [],
+           "status": {"resolved": {"kind": "text", "derivation": derivation}}})
+}
+
+fn acquired(step: &str, outcome: Value, items: Vec<Value>) -> Value {
+    let digest = format!("sha256:{}", "1".repeat(64));
+    let items: Vec<Value> = items
+        .into_iter()
+        .map(|meta| json!({"digest": digest, "meta": meta}))
+        .collect();
+    json!({"step": step, "kind": "acquire", "outcome": outcome, "stopped_by": "exhausted",
+        "truncated": 0, "request_constructed": false, "items": items,
+        "tiers": [{"name": step, "outcome": "ok", "relaxation": 0, "source": "catalog",
+            "operation": "search", "request_constructed": false, "items_received": 1,
+            "unique_items_added": 1, "duplicates": 0, "pages": []}]})
+}
+
+fn classes(
+    e: &EvidenceRecord,
+    shape: ValueShape,
+    inputs: &[&str],
+    steps: &[&str],
+) -> Vec<FieldClass> {
+    value_classes(shape, e, inputs.iter().copied(), steps.iter().copied())
+        .into_iter()
+        .collect()
+}
+
+#[test]
+fn an_acquired_value_takes_the_provenance_its_items_state() {
+    use FieldClass::*;
+    let mut nested = meta(&[]);
+    nested["fields"] = json!({"title": meta(&["user-supplied"])});
+    let e = made_from(
+        json!([input("policy", "system-of-record")]),
+        json!([
+            row("lookup", "exact-derived"),
+            row("filter", "exact-derived")
+        ]),
+        json!([acquired(
+            "lookup",
+            json!("resolved"),
+            vec![meta(&["third-party"]), nested]
+        )]),
+    );
+    for steps in [&["lookup"][..], &["filter", "lookup"]] {
+        assert_eq!(
+            classes(&e, ValueShape::Text, &[], steps),
+            [UserSupplied, ThirdParty]
+        );
+    }
+    // With an input, both count.
+    assert_eq!(
+        classes(&e, ValueShape::Other, &["policy"], &["lookup"]),
+        [UserSupplied, ThirdParty, SystemOfRecord]
+    );
+    // A closed value stays `enum`; another step's page does not count.
+    assert_eq!(
+        classes(&e, ValueShape::Closed, &["policy"], &["lookup"]),
+        [Enum]
+    );
+    assert_eq!(
+        classes(&e, ValueShape::Text, &["policy"], &["filter"]),
+        [SystemOfRecord]
+    );
+}
+
+#[test]
+fn a_source_the_record_does_not_establish_is_the_most_restrictive() {
+    use FieldClass::*;
+    let failed = json!({"unresolved": {"missing_evidence": {"fields": []}}});
+    let e = made_from(
+        json!([{"field": "gone", "status": {"unresolved": {"missing_evidence": {"fields": ["gone"]}}}}]),
+        json!([row("literal", "exact-derived")]),
+        json!([
+            acquired(
+                "silent",
+                json!("resolved"),
+                vec![meta(&["system-of-record"]), meta(&[])]
+            ),
+            acquired("empty", json!("resolved"), vec![]),
+            acquired("failed", failed, vec![]),
+            acquired("guarded", json!({"skipped": {"guard": "g"}}), vec![]),
+        ]),
+    );
+    for (inputs, steps, expected) in [
+        (&["gone"][..], &[][..], vec![AttributedClaim]),
+        (&["not-recorded"], &[], vec![AttributedClaim]),
+        (&[], &["not-recorded"], vec![AttributedClaim]),
+        (&[], &["silent"], vec![AttributedClaim, SystemOfRecord]),
+        (&[], &["empty"], vec![AttributedClaim]),
+        (&[], &["failed"], vec![AttributedClaim]),
+        // No page was read, and a literal has no source.
+        (&[], &["guarded"], vec![PlanMetadata]),
+        (&[], &["literal"], vec![PlanMetadata]),
+        (&[], &[], vec![PlanMetadata]),
+    ] {
+        assert_eq!(
+            classes(&e, ValueShape::Text, inputs, steps),
+            expected,
+            "{inputs:?} {steps:?}"
+        );
+    }
+}
+
+#[test]
+fn a_model_step_adds_its_own_class_and_its_text_is_generated() {
+    use FieldClass::*;
+    let id = format!("sha256:{}", "0".repeat(64));
+    let mut graded = row("claim", "exact-derived");
+    graded["meta"] = meta(&["user-supplied"]);
+    let mut e = made_from(
+        json!([input("message", "authenticated-app-field")]),
+        json!([
+            row("score", "model-derived"),
+            row("read", "model-derived"),
+            graded
+        ]),
+        Value::Null,
+    );
+    e.extraction = Some(vec![
+        serde_json::from_value(
+            json!({"step": "read", "template_id": id, "schema_digest": id,
+            "artifact": id, "fallback": "none",
+            "request_outcome": "succeeded", "fields": []}),
+        )
+        .unwrap(),
+    ]);
+    // A model's text is generated; its number, and another model's, are not.
+    for step in ["read", "read/note"] {
+        assert_eq!(
+            classes(&e, ValueShape::Text, &["message"], &[step]),
+            [AuthenticatedAppField, ModelDerived, GeneratedText]
+        );
+    }
+    for (shape, step) in [(ValueShape::Other, "read"), (ValueShape::Text, "score")] {
+        assert_eq!(
+            classes(&e, shape, &["message"], &[step]),
+            [AuthenticatedAppField, ModelDerived]
+        );
+    }
+    assert_eq!(
+        classes(&e, ValueShape::Text, &[], &["claim"]),
+        [UserSupplied]
+    );
+}
+
+#[test]
+fn the_strictest_class_is_the_one_the_policy_withholds_most() {
+    use FieldClass::*;
+    let mut p = RedactionPolicy::default();
+    // Equal actions: the order of 3.3.2, a model's text first.
+    assert_eq!(
+        p.strictest_class([SystemOfRecord, ThirdParty, GeneratedText]),
+        GeneratedText
+    );
+    assert_eq!(
+        p.strictest_class([UserSupplied, ThirdParty, AttributedClaim]),
+        AttributedClaim
+    );
+    assert_eq!(
+        p.strictest_class([SystemOfRecord, ModelDerived]),
+        ModelDerived
+    );
+    assert_eq!(p.strictest_class([]), PlanMetadata);
+    // The policy decides first, whatever the order.
+    p.classes.insert(GeneratedText, Action::Digest);
+    assert_eq!(
+        p.strictest_class([GeneratedText, UserSupplied]),
+        UserSupplied
+    );
+    p.classes.insert(ModelDerived, Action::Allow);
+    assert_eq!(
+        p.strictest_class([SystemOfRecord, ModelDerived]),
+        SystemOfRecord
+    );
+    p.classes
+        .insert(ModelDerived, Action::Truncate { bytes: 9 });
+    p.classes
+        .insert(SystemOfRecord, Action::Truncate { bytes: 8 });
+    assert_eq!(
+        p.strictest_class([ModelDerived, SystemOfRecord]),
+        SystemOfRecord
+    );
+}
+
+#[test]
+fn a_value_is_text_when_any_part_of_it_can_be() {
+    use OutValue::*;
+    let text = || Text("t".into());
+    let attributed = |v| Attributed {
+        value: Box::new(v),
+        derivation: rustev_contract::judgment::Derivation::ModelDerived,
+        origin: rustev_contract::extraction_results::AcceptedOrigin::Extracted,
+    };
+    for (v, shape) in [
+        (Bool(true), ValueShape::Closed),
+        (Enum("a".into()), ValueShape::Closed),
+        (Integer(1), ValueShape::Other),
+        (List(vec![Integer(1), Enum("a".into())]), ValueShape::Other),
+        (attributed(Enum("a".into())), ValueShape::Other),
+        (text(), ValueShape::Text),
+        (attributed(text()), ValueShape::Text),
+        (List(vec![Integer(1), text()]), ValueShape::Text),
+        (
+            Record([("k".to_string(), List(vec![text()]))].into()),
+            ValueShape::Text,
+        ),
+        (
+            Filtered(rustev_contract::judgment::Filtered {
+                eligible: vec![],
+                excluded: vec![],
+                counts: Default::default(),
+            }),
+            ValueShape::Text,
+        ),
+    ] {
+        assert_eq!(ValueShape::from(&v), shape, "{v:?}");
+    }
+}
+
+#[test]
+fn a_reader_withholds_a_judgment_value_that_a_model_may_have_written() {
+    let mut p = RedactionPolicy::default();
+    for c in FieldClass::ALL {
+        p.classes.insert(c, Action::Digest);
+    }
+    let field = "rustev.outcome.param.note";
+    assert_eq!(p.reader_action(field), Some(Action::Digest));
+    p.classes.remove(&FieldClass::GeneratedText);
+    assert_eq!(p.reader_action(field), Some(Action::Drop));
 }
 
 // 3.11.3: what a keyless reader shows.

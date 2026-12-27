@@ -453,6 +453,11 @@ held are now tested. Each ranking count states its own number (3.6), and the
 backfill, tier, cache and charge names no other test reached are stated
 (3.3, 3.6).
 
+**2026-12-27, code follows the text of 3.8.3 (no claim of this spec changes).**
+Without a registered plan the request itself says that it screens an input or
+ranks, and its item or candidate id is withheld as with one; the step's kind
+stays `unknown` (3.1.5). Tests: `integrations/rustev-otel/tests/step_kinds.rs`.
+
 ## Decisions at ratification
 
 The owner ratified this spec on 2026-12-23 (A-102), accepting each

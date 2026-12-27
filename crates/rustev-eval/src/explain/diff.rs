@@ -3,7 +3,7 @@ use super::*;
 use facts::{CORE, J};
 use rustev_contract::definition::{Cond, OutcomeDecl, ParamSource};
 use rustev_contract::judgment::Derivation;
-use rustev_contract::redaction::FieldClass;
+use rustev_contract::redaction::{FieldClass, ValueShape};
 use rustev_contract::{Document, limits::REPLAY_V1};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -68,10 +68,10 @@ fn key(v: &Value) -> (String, Vec<String>) {
 fn subject(k: &(String, Vec<String>)) -> String {
     format!("step:{}#{}", k.0, k.1.join(","))
 }
-fn builder(set: &evidence::Set) -> facts::Builder<'_> {
+fn builder<'a>(set: &'a evidence::Set, policy: Option<&'a RedactionPolicy>) -> facts::Builder<'a> {
     facts::Builder {
         set,
-        policy: None,
+        policy,
         facts: vec![],
         total: 0,
         limit: usize::MAX,
@@ -124,6 +124,9 @@ struct Walk<'a> {
     why: Option<Divergence>,
 }
 impl Walk<'_> {
+    fn builder(&self, side: usize) -> facts::Builder<'_> {
+        builder(self.sets[side], self.options.redaction)
+    }
     fn emit(
         &mut self,
         name: &str,
@@ -400,8 +403,7 @@ impl Walk<'_> {
             );
             for (i, op) in ops.iter_mut().enumerate() {
                 if member == "outcome" {
-                    op.class = builder(self.sets[i])
-                        .value_class(builder(self.sets[i]).lineage().as_ref(), false);
+                    op.class = self.builder(i).value_class(None, ValueShape::Text);
                 }
                 annotate(op, self.sets[i], None, None);
             }
@@ -497,8 +499,7 @@ impl Walk<'_> {
         for r in refs {
             let r = rustev_core::expr::base_ref_v2(&r);
             if let Some(s) = r.strip_prefix("step:") {
-                let Some(l) = facts::closure(plan, s).or_else(|| builder(self.sets[0]).lineage())
-                else {
+                let Some(l) = facts::closure(plan, s).or_else(|| self.builder(0).lineage()) else {
                     continue;
                 };
                 for i in l.inputs {
@@ -595,12 +596,7 @@ impl Walk<'_> {
                 ops[i].cites.extend(digest.cites);
             }
             annotate(&mut ops[i], self.sets[i], None, steps[i]);
-            let b = builder(self.sets[i]);
-            let lineage = self.sets[i]
-                .plan
-                .as_ref()
-                .and_then(|p| facts::closure(p, &k.0));
-            ops[i].class = b.value_class(lineage.as_ref().or(b.lineage().as_ref()), false);
+            ops[i].class = self.builder(i).value_class(Some(&k.0), ValueShape::Text);
         }
         // The current run schema records a target, not the raw output. It must
         // never be compared with a retained document or its digest.
@@ -909,6 +905,7 @@ mod tests {
                 .into(),
                 absent: Default::default(),
                 plan: None,
+                recorded: None,
                 side: serde_json::from_value(json!({"name":"a", "form":"record",
                     "record":{"digest":digest}, "plan":null, "bundle":null,
                     "capture":null, "decision_id":"d", "plan_id":digest}))

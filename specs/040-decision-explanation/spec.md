@@ -1258,6 +1258,11 @@ comparison result and leaves out the tie rule. Tests:
 says what spec 002, 3.2.6, lets a parser say. Test: `tests/explain.rs` in
 `rustev-surface`.
 
+**2026-12-27, code (no requirement of this spec changes).** Parameter and score
+values are classed by the lineage rule of spec 028, 3.3.2, as the contract's
+`value_classes` states it (3.13.2). Test: `tests/explain_redaction.rs` in
+`rustev-eval`.
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child
