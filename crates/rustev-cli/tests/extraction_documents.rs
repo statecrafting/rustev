@@ -218,16 +218,18 @@ fn a_template_definition_is_invalid_input_before_any_dependency_is_read() {
     let mut d: Json = serde_json::from_slice(&core_golden("definition.json")).unwrap();
     d["variants"] = serde_json::json!([]);
     s.write("template-definition.json", &serde_json::to_vec(&d).unwrap());
-    let r = s.rustev(&[
-        "plan",
-        "check",
-        "--definition",
-        "template-definition.json",
-        "--template",
-        "missing-template.json",
-    ]);
-    let j = r.expect(4, "invalid_input");
-    assert_eq!(j["input"], "missing-template.json");
+    for flag in ["--template", "--extract-rules"] {
+        let r = s.rustev(&[
+            "plan",
+            "check",
+            "--definition",
+            "template-definition.json",
+            flag,
+            "missing.json",
+        ]);
+        let j = r.expect(4, "invalid_input");
+        assert_eq!(j["input"], "missing.json");
+    }
 }
 
 #[test]
@@ -258,4 +260,111 @@ fn rules_still_takes_a_rules_backend_program() {
     let r = s.rustev(&check_args(&["--rules", "program.json"]));
     let j = r.expect(4, "invalid_input");
     assert_eq!(j["input"], "program.json");
+}
+
+/// The conformance suite's support routing definition, which needs a
+/// calibration, with an execution policy.
+fn support(s: &Scratch) -> Vec<String> {
+    let fixture = |name: &str| {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tools/rustev-conformance/fixtures/runtime");
+        std::fs::read(dir.join(name)).unwrap()
+    };
+    let plan: Json = serde_json::from_slice(&fixture("retry.plan.json")).unwrap();
+    let mut args = vec![];
+    for (flag, name, bytes) in [
+        ("definition", "support.json", plan["definition"].to_string()),
+        (
+            "execution",
+            "execution.json",
+            plan["execution"]["declared"]["policy"].to_string(),
+        ),
+    ] {
+        s.write(name, bytes.as_bytes());
+        args.extend([format!("--{flag}"), name.to_string()]);
+    }
+    let mut copy = |flag: &str, name: String| {
+        s.write(&name, &fixture(&name));
+        args.extend([format!("--{flag}"), name]);
+    };
+    copy("calibration", "topic.calibration.json".into());
+    for d in [
+        "linear-head",
+        "label-only",
+        "linear-head-replica",
+        "other-head",
+    ] {
+        copy("descriptor", format!("synthetic-{d}.descriptor.json"));
+    }
+    args
+}
+
+#[test]
+fn the_other_inputs_compile_the_same_with_extraction_documents() {
+    // 3.3.2: descriptors, calibrations and the execution policy reach the
+    // compile that takes programs and templates. The definition names none
+    // of these, so the plan is the one compiled without them.
+    let s = scratch("xdoc-other-inputs");
+    let inputs = support(&s);
+    let compile = |documents: &[&str], out: &str| {
+        let mut args = vec!["plan", "compile"];
+        args.extend(inputs.iter().map(String::as_str));
+        args.extend_from_slice(documents);
+        args.extend(["--out", out]);
+        s.rustev(&args).expect(0, "compiled");
+        s.read(out)
+    };
+    let plain = compile(&[], "plain.plan.json");
+    let plan: Json = serde_json::from_slice(&plain).unwrap();
+    assert!(plan["execution"]["declared"].is_object());
+    assert!(plan.to_string().contains("\"calibration\":{\"bound\""));
+    assert_eq!(compile(&DOCS, "documents.plan.json"), plain);
+}
+
+#[test]
+fn the_first_malformed_input_is_the_one_reported() {
+    // 3.4.3: definition, descriptors, calibrations, extraction programs,
+    // templates, execution policy, whatever the order of the flags.
+    let s = scratch("xdoc-order");
+    s.write("bad.json", b"not json");
+    let order = [
+        ("--descriptor", "descriptor:bad.json"),
+        ("--calibration", "calibration:bad.json"),
+        ("--extract-rules", "extract-rules:bad.json"),
+        ("--template", "template:bad.json"),
+        ("--execution", "execution:bad.json"),
+    ];
+    for i in 0..order.len() {
+        let mut args = vec!["plan", "check", "--definition", "definition.json"];
+        for (flag, _) in order[i..].iter().rev() {
+            args.extend([*flag, "bad.json"]);
+        }
+        let j = s.rustev(&args).expect(5, "refused");
+        assert_eq!(j["subject"], order[i].1);
+        args[3] = "bad.json";
+        let j = s.rustev(&args).expect(5, "refused");
+        assert_eq!(j["subject"], "definition");
+    }
+}
+
+#[test]
+fn a_template_is_read_within_the_bound_its_type_declares() {
+    // 3.1: a template may be larger than a program or a descriptor.
+    use rustev_contract::limits::{DEFINITION_V1, DESCRIPTOR_V1};
+    let s = scratch("xdoc-template-bound");
+    let mut bytes = core_golden("template.json");
+    for (len, ok) in [
+        (DESCRIPTOR_V1.max_bytes + 1, true),
+        (DEFINITION_V1.max_bytes, true),
+        (DEFINITION_V1.max_bytes + 1, false),
+    ] {
+        bytes.resize(len, b' ');
+        s.write("template.json", &bytes);
+        let r = s.rustev(&check_args(&DOCS));
+        if ok {
+            r.expect(0, "ok");
+        } else {
+            assert_ne!(r.code, 0, "{}", r.stdout_str());
+        }
+    }
 }
