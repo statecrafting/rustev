@@ -565,13 +565,13 @@ async fn an_invalidation_during_the_decision_keeps_its_result_out() {
 async fn a_request_that_read_a_later_generation_does_not_join_an_earlier_attempt() {
     let backend = gate_all(linear_head());
     let store = TestStore::new();
-    // Permits for both decisions: a request needs one before it can join.
+    // One permit for each attempt of its own: d1's three and d2's one.
     let rt = Runtime::builder(
         Arc::new(ManualClock::new()),
         Arc::new(SinkHandle(ScriptedSink::new(SinkAnswer::Ack))),
         config(2, 0, 3),
     )
-    .backend(Arc::new(Handle(backend.clone())), 8)
+    .backend(Arc::new(Handle(backend.clone())), 4)
     .store(store.clone());
     let rt = Arc::new(rt.build().unwrap());
     let mut p = policy();

@@ -2155,6 +2155,8 @@ pub(crate) async fn drive(
         .join(",");
     for (t, target) in step.targets.iter().enumerate() {
         let mut tries: u32 = 0;
+        // Set when the attempt this request meant to join ended first.
+        let mut must_lead = false;
         loop {
             // No dispatch at or after the deadline, or after cancellation.
             if cx.cancel.is_raised() {
@@ -2163,21 +2165,30 @@ pub(crate) async fn drive(
             if cx.now() >= cx.deadline() {
                 return b.stop("deadline", Unresolved::DeadlineExceeded);
             }
-            let permits = target.registered.permits.clone();
-            let mut acquire = Box::pin(permits.acquire_owned());
-            let mut timer = cx.rt.clock.sleep_until(cx.deadline());
-            let permit = match race(&mut acquire, cx.cancel, &mut timer).await {
-                Raced::Done(Ok(p)) => p,
-                Raced::Done(Err(_)) => {
-                    return b.stop(
-                        "backend closed",
-                        failure_reason(FailureClass::Permanent, "backend closed"),
-                    );
+            // A joiner holds no backend permit (spec 044, 3.2.1 item 4), so
+            // a request that can join waits for none.
+            let joins = !must_lead
+                && shared_registry(cx, t, &b).is_some_and(|(registry, key)| {
+                    registry.joinable(&key, cx.deadline(), max_waiters(cx))
+                });
+            let permit = if joins {
+                None
+            } else {
+                let permits = target.registered.permits.clone();
+                let mut acquire = Box::pin(permits.acquire_owned());
+                let mut timer = cx.rt.clock.sleep_until(cx.deadline());
+                match race(&mut acquire, cx.cancel, &mut timer).await {
+                    Raced::Done(Ok(p)) => Some(p),
+                    Raced::Done(Err(_)) => {
+                        return b.stop(
+                            "backend closed",
+                            failure_reason(FailureClass::Permanent, "backend closed"),
+                        );
+                    }
+                    Raced::Cancelled => return b.cancelled(),
+                    Raced::Expired => return b.stop("deadline", Unresolved::DeadlineExceeded),
                 }
-                Raced::Cancelled => return b.cancelled(),
-                Raced::Expired => return b.stop("deadline", Unresolved::DeadlineExceeded),
             };
-            drop(acquire);
             if let Some(item) = cx.item_clock {
                 item.start(cx.now());
             }
@@ -2406,6 +2417,11 @@ pub(crate) async fn drive(
                             Waited::Left(SharedLeave::Deadline) => {
                                 return b.stop("deadline", Unresolved::DeadlineExceeded);
                             }
+                            Waited::Missed => {
+                                must_lead = true;
+                                tries -= 1;
+                                continue;
+                            }
                             Waited::Refused => {
                                 return b.stop(
                                     "shared_full",
@@ -2548,6 +2564,9 @@ enum Waited {
     Ended(SharedEnd, bool),
     /// The waiter left while another remained (3.2.3 item 1).
     Left(rustev_contract::optimization::SharedLeave),
+    /// It came without a permit to join an attempt that no longer admits it;
+    /// it dispatched nothing and settled its reservation at zero.
+    Missed,
     /// No shared call could admit it, under `admission: refuse`.
     Refused,
 }
@@ -2555,12 +2574,22 @@ enum Waited {
 struct Sharing<'r, 'h> {
     registry: SharedCalls,
     key: SharedKey,
-    permit: tokio::sync::OwnedSemaphorePermit,
+    /// None for a request that only joins.
+    permit: Option<tokio::sync::OwnedSemaphorePermit>,
     held: Held<'h>,
     target: &'r Target,
     req: &'r SemanticRequest,
     attempt_id: &'r str,
     timeout: AttemptTimeout,
+}
+
+/// The policy's `max_waiters_per_call`; 0 without shared calls.
+fn max_waiters(cx: &DecisionCtx<'_, '_>) -> usize {
+    cx.optimization()
+        .and_then(|p| p.shared_calls.as_ref())
+        .map_or(0, |p| {
+            usize::try_from(p.max_waiters_per_call).unwrap_or(usize::MAX)
+        })
 }
 
 /// The shared-call registry and key for target 0's attempt, when the plan
@@ -2609,10 +2638,7 @@ async fn share(cx: &DecisionCtx<'_, '_>, sharing: Sharing<'_, '_>, b: &mut Build
         attempt_id,
         timeout,
     } = sharing;
-    let policy = cx.optimization().and_then(|p| p.shared_calls.as_ref());
-    let max_waiters = policy.map_or(0, |p| {
-        usize::try_from(p.max_waiters_per_call).unwrap_or(usize::MAX)
-    });
+    let max_waiters = max_waiters(cx);
     let now = cx.now();
     let dispatched_ms = now.saturating_sub(cx.submitted);
     let deadline = cx.deadline();
@@ -2622,7 +2648,8 @@ async fn share(cx: &DecisionCtx<'_, '_>, sharing: Sharing<'_, '_>, b: &mut Build
     };
     // The permit moves into the attempt only if this request leads; a
     // request that cannot share keeps it for its own attempt.
-    let permit = std::sync::Arc::new(Mutex::new(Some(permit)));
+    let only_joins = permit.is_none();
+    let permit = std::sync::Arc::new(Mutex::new(permit));
     let lead = {
         let permit = permit.clone();
         let backend = target.registered.backend.clone();
@@ -2688,7 +2715,18 @@ async fn share(cx: &DecisionCtx<'_, '_>, sharing: Sharing<'_, '_>, b: &mut Build
             })
         }
     };
-    let (waiter, role) = match registry.enter(&key, deadline, max_waiters, attempt_id, lead) {
+    let entered = if only_joins {
+        match registry.join(&key, deadline, max_waiters) {
+            Some(w) => Entered::Joined(w),
+            None => {
+                held.settle(Charge::Observed { units: 0 });
+                return Waited::Missed;
+            }
+        }
+    } else {
+        registry.enter(&key, deadline, max_waiters, attempt_id, lead)
+    };
+    let (waiter, role) = match entered {
         Entered::Led(w) => (w, SharedRole::Led),
         Entered::Joined(w) => {
             drop(permit.lock().unwrap_or_else(|e| e.into_inner()).take());

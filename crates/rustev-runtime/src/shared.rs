@@ -78,6 +78,26 @@ impl<K: Ord + Clone + Send + Sync + 'static, T: Clone + Send + 'static> Registry
         lock(&self.inner.slots).len()
     }
 
+    /// Whether a request with this deadline could join the attempt in flight
+    /// for `key` now.
+    pub(crate) fn joinable(&self, key: &K, deadline: u64, max_waiters: usize) -> bool {
+        let slots = lock(&self.inner.slots);
+        slots
+            .get(key)
+            .is_some_and(|s| s.admits(&lock(&s.state), deadline, max_waiters) == Some(Ok(())))
+    }
+
+    /// Join the attempt in flight for `key` when eligible, and never lead.
+    pub(crate) fn join(&self, key: &K, deadline: u64, max_waiters: usize) -> Option<Waiter<K, T>> {
+        let slots = lock(&self.inner.slots);
+        let slot = slots.get(key)?;
+        let mut st = lock(&slot.state);
+        slot.admits(&st, deadline, max_waiters)?.ok()?;
+        let id = st.join();
+        drop(st);
+        Some(Waiter::new(slot.clone(), id))
+    }
+
     /// Join the attempt in flight for `key` when eligible, or lead a new one
     /// built by `lead` from the slot's own cancellation signal. `deadline` is
     /// this request's deadline; a new slot dispatches with it. A bound of 0
@@ -93,16 +113,14 @@ impl<K: Ord + Clone + Send + Sync + 'static, T: Clone + Send + 'static> Registry
         let mut slots = lock(&self.inner.slots);
         if let Some(slot) = slots.get(key) {
             let mut st = lock(&slot.state);
-            if st.result.is_none() && st.attempt.is_some() {
-                if slot.deadline < deadline {
-                    return Entered::Ineligible(Ineligible::Deadline);
+            match slot.admits(&st, deadline, max_waiters) {
+                Some(Ok(())) => {
+                    let id = st.join();
+                    drop(st);
+                    return Entered::Joined(Waiter::new(slot.clone(), id));
                 }
-                if st.waiters.len() >= max_waiters {
-                    return Entered::Ineligible(Ineligible::Waiters);
-                }
-                let id = st.join();
-                drop(st);
-                return Entered::Joined(Waiter::new(slot.clone(), id));
+                Some(Err(why)) => return Entered::Ineligible(why),
+                None => {}
             }
             // A completed or abandoned slot is being removed; nothing may
             // join it (3.2.1 item 2). Its successor replaces it below.
@@ -186,6 +204,27 @@ impl<T> State<T> {
         self.owner = next;
         self.handoffs.push((id, next));
         Some(next)
+    }
+}
+
+impl<K, T> Slot<K, T> {
+    /// Whether the attempt in flight admits a request with this deadline
+    /// (3.2.1 items 3 and 5); None once it completed or was abandoned.
+    fn admits(
+        &self,
+        st: &State<T>,
+        deadline: u64,
+        max_waiters: usize,
+    ) -> Option<Result<(), Ineligible>> {
+        if st.result.is_some() || st.attempt.is_none() {
+            None
+        } else if self.deadline < deadline {
+            Some(Err(Ineligible::Deadline))
+        } else if st.waiters.len() >= max_waiters {
+            Some(Err(Ineligible::Waiters))
+        } else {
+            Some(Ok(()))
+        }
     }
 }
 

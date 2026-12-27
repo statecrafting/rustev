@@ -55,10 +55,15 @@ struct Shared {
 }
 
 fn shared(max_waiters: u32, on: OnCancel) -> Shared {
+    shared_with(max_waiters, on, 8)
+}
+
+/// The same with `permits` attempts of the backend at once.
+fn shared_with(max_waiters: u32, on: OnCancel, permits: usize) -> Shared {
     let head = gate_all(linear_head())
         .with_on_cancel(on)
         .with_cost(CostModel::Bounded, CostBound::Bounded { max_units: 5 });
-    let rig = rig(config(4, 0, 3), &[(head.clone(), 8)]);
+    let rig = rig(config(4, 0, 3), &[(head.clone(), permits)]);
     let plan = Arc::new(
         rig.rt
             .prepare(support_compiled(Some(&policy(
@@ -441,6 +446,76 @@ async fn a_joiner_needing_more_time_runs_independently() {
                 .iter()
                 .any(|d| d.starts_with("shared_ineligible"))
         );
+    }
+}
+
+/// 3.2.1 item 4: the attempt holds the backend permit and a joiner none, so
+/// a request joins while every permit is in use, and leaves none taken.
+#[tokio::test(flavor = "current_thread")]
+async fn a_request_joins_while_every_backend_permit_is_in_use() {
+    let s = shared_with(4, OnCancel::Ignore, 3);
+    let c = CancelSignal::new();
+    let d1 = start(&s.rig, &s.plan, "d1", &c);
+    until(|| s.head.gated().len() == 3).await;
+    let d2 = start(&s.rig, &s.plan, "d2", &c);
+    settle().await;
+    release_all(&s.head);
+    judged(&decided(done(d1).await));
+    settle().await;
+    assert_eq!(s.head.gated().len(), 0, "d2 has no attempt of its own");
+    let d2 = decided(done(d2).await);
+    judged(&d2);
+    for r in &d2.record.requests {
+        assert_eq!(part(r).role, SharedRole::Joined);
+        assert!(r.attempts.is_empty());
+    }
+    assert_eq!(s.head.dispatched().len(), 3);
+    assert_eq!(d2.record.cost.observed, 0);
+    // The three permits are free again: a later decision leads three.
+    let d3 = start(&s.rig, &s.plan, "d3", &c);
+    until(|| s.head.gated().len() == 3).await;
+    release_all(&s.head);
+    judged(&decided(done(d3).await));
+}
+
+/// The neighbour: a request that cannot join waits for a permit as an
+/// independent one does, then makes its own attempt, or ends at its own
+/// deadline undispatched.
+#[tokio::test(flavor = "current_thread")]
+async fn a_request_that_cannot_join_waits_for_a_backend_permit() {
+    for expires in [false, true] {
+        let s = shared_with(4, OnCancel::Ignore, 3);
+        let c = CancelSignal::new();
+        let mut early = request("d1");
+        early.deadline_ms = Some(100);
+        let d1 = start_req(&s.rig, &s.plan, early, &c);
+        until(|| s.head.gated().len() == 3).await;
+        let mut later = request("d2");
+        later.deadline_ms = Some(200);
+        // Another tenant's request joins nothing, whatever its deadline.
+        let mut other = request("d3");
+        other.deadline_ms = Some(50);
+        other.principal_handle = b"another-tenant".to_vec();
+        let waiting = start_req(&s.rig, &s.plan, if expires { other } else { later }, &c);
+        settle().await;
+        assert_eq!(s.head.gated().len(), 3, "no permit is free");
+        if expires {
+            s.rig.clock.advance(50);
+            let d = decided(done(waiting).await);
+            assert!(d.record.requests.iter().all(|r| r.attempts.is_empty()));
+            release_all(&s.head);
+            judged(&decided(done(d1).await));
+            assert_eq!(s.head.dispatched().len(), 3);
+        } else {
+            release_all(&s.head);
+            judged(&decided(done(d1).await));
+            until(|| s.head.gated().len() == 3).await;
+            release_all(&s.head);
+            let d2 = decided(done(waiting).await);
+            judged(&d2);
+            assert!(d2.record.requests.iter().all(|r| r.attempts.len() == 1));
+            assert_eq!(s.head.dispatched().len(), 6);
+        }
     }
 }
 
