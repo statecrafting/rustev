@@ -734,6 +734,13 @@ stays liability. A result that was ready before the signal wins (spec 003,
 stopped waiting, its final charge is offered (spec 009, 3.4.4). Test:
 `integrations/rustev-jev/tests/charge_and_end.rs`.
 
+**2026-12-26, test only (no claim of this spec changes).** Tests now hold that
+the request's state is the projection's `instance` and `values`, so two
+instances are two requests (3.3.3, 3.5); the endpoint and path of each
+transport, and that the direct one needs an endpoint from the host (3.2); that
+the estimate includes the option descriptions (3.6.4); and that a direct answer
+naming no model has an `unknown` served identity (3.6.2).
+
 ## Verification
 
 Run by `make verify` (012 is in `VERIFIED_SPECS`).

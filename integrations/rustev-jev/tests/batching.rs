@@ -290,3 +290,27 @@ async fn no_batching_across_states_or_decisions() {
     assert_eq!(g.hits(), 4);
     assert_loopback_only();
 }
+
+/// 3.5: attempts for two instances are two states, so two requests, each
+/// carrying its own instance.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_instances_with_equal_values_are_two_requests() {
+    let g = auto_gateway(Some("0")).await;
+    let (b, _) = adapter(&g.url(), batching_binding(2, 300));
+    let of = |candidate: &str| {
+        let mut p: Json = serde_json::from_slice(&boolean_projection()).unwrap();
+        p["instance"] = json!({"candidate": candidate});
+        rustev_contract::canonical::canonical_value_bytes(&p).unwrap()
+    };
+    let h1 = spawn_call(&b, "d/s/c-1/1", of("c-1"), &CancelSignal::new(), "d");
+    let h2 = spawn_call(&b, "d/s/c-2/1", of("c-2"), &CancelSignal::new(), "d");
+    assert!(h1.await.unwrap().result.is_ok() && h2.await.unwrap().result.is_ok());
+    let mut sent: Vec<_> = g
+        .seen()
+        .iter()
+        .map(|s| s.json()["state"]["instance"]["candidate"].to_string())
+        .collect();
+    sent.sort();
+    assert_eq!(sent, ["\"c-1\"", "\"c-2\""]);
+    assert_loopback_only();
+}
