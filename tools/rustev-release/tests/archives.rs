@@ -363,6 +363,7 @@ fn unsafe_entries_are_refused_before_extraction() {
 
 /// One ustar entry holding one byte, for names no `tar` writes by itself.
 fn ustar(name: &str) -> Vec<u8> {
+    assert!(name.len() <= 100, "the name field holds 100 bytes");
     let mut h = vec![0u8; 512];
     for (at, field) in [
         (0, name),
