@@ -143,6 +143,29 @@ fn missing_stale_conflicting_and_invalid_facts_refuse_construction() {
         |b| b.facts.price_source.reference.clear(),
         |b| b.facts.input_usd_per_million = Decimal::from_i64(-1),
         |b| b.accepted_versions = vec!["".into()],
+        |b| b.accepted_versions = vec!["jev-other".into(); 2],
+        |b| {
+            b.gateway_pinning = Some(GatewayPinning {
+                observation: fact(),
+                owner_authorization: "SYNTHETIC".into(),
+                request_version_field: "model".into(),
+                response_version_field: "model".into(),
+                exact_version_honored: true,
+                unavailable_version_refused: true,
+                typesafe_only_observed: true,
+            })
+        },
+        |b| b.facts.endpoint = "https://synthetic.invalid".into(),
+        |b| b.mapping.clear(),
+        |b| b.facts.isolation_key = "shared".into(),
+        |b| b.facts.units_per_usd = 1,
+        |b| b.facts.output_usd_per_million = Decimal::from_i64(-1),
+        |b| b.facts.zero_retention_options = Some(BTreeMap::new()),
+        |b| b.facts.zero_retention_options = Some(BTreeMap::from([(" ".into(), "true".into())])),
+        |b| {
+            b.facts.zero_retention_options =
+                Some(BTreeMap::from([("zero_retention".into(), " ".into())]))
+        },
     ];
     for change in changes {
         let mut b = base.clone();
@@ -234,9 +257,10 @@ async fn pinned_mismatched_missing_malformed_and_tolerated_versions() {
         assert_eq!(count.load(Ordering::SeqCst), 1);
         assert_eq!(g.hits(), 1);
         let records = sink.records();
-        if succeeds {
-            assert_eq!(records[0].served.identity.as_deref(), version.as_str());
-        }
+        // Acceptance 4: the served identity is recorded on a refusal too.
+        assert_eq!(records[0].served.identity.as_deref(), version.as_str());
+        // 3.2.1: the call goes to the path the binding names.
+        assert_eq!(g.seen()[0].path, "/v1/evaluate");
         assert_eq!(records[0].privacy_requested["zero_retention"], "true");
         assert_eq!(g.seen()[0].json()["privacy"]["zero_retention"], "true");
         assert!(!serde_json::to_string(&records).unwrap().contains(KEY));
@@ -272,9 +296,15 @@ async fn http_failures_and_no_cost_are_local_fixtures() {
         assert_eq!(code(&r), expected, "{fixture_name}");
         assert_eq!(g.hits(), 1);
     }
-    for (usage, expected) in [
-        (false, Charge::Unknown),
-        (true, Charge::Estimated { units: 105000 }),
+    // 3.7.4.3: the prices are the binding's own: twice the default for
+    // 2500 input tokens, and one dollar per million for 20 output tokens.
+    let mut priced = binding();
+    priced.facts.input_usd_per_million = Decimal::from_units(84_000_000);
+    priced.facts.output_usd_per_million = Decimal::from_i64(1);
+    for (usage, b, expected, estimate) in [
+        (false, binding(), Charge::Unknown, 1),
+        (true, binding(), Charge::Estimated { units: 105000 }, 1),
+        (true, priced, Charge::Estimated { units: 230000 }, 2),
     ] {
         let mut response =
             fixture("synthetic-direct-pinned-version-200.json")["response_body"].clone();
@@ -284,7 +314,13 @@ async fn http_failures_and_no_cost_are_local_fixtures() {
         }
         let g = gateway(move |_| ok_json(&response)).await;
         let j = Journal::new();
-        let (backend, _) = mechanics(binding(), &g.url(), &j, Arc::new(AtomicUsize::new(0)));
+        let (backend, _) = mechanics(b, &g.url(), &j, Arc::new(AtomicUsize::new(0)));
+        let (base, _) = mechanics(binding(), &g.url(), &j, Arc::new(AtomicUsize::new(0)));
+        let projection = boolean_projection();
+        assert_eq!(
+            backend.estimate(&projection),
+            estimate * base.estimate(&projection)
+        );
         let r = call(
             &backend,
             "cost/1",
@@ -347,8 +383,21 @@ fn billing_differences_are_signed_and_do_not_rewrite_the_journal() {
         170,
     )
     .unwrap();
-    assert_eq!(r.billed_minus_observed, 70);
-    assert_eq!(r.billed_minus_committed, 10);
+    assert_eq!(
+        r,
+        Reconciliation {
+            period: "2026-10".into(),
+            credential_reference: "credential-ref".into(),
+            provider_record: "invoice/1".into(),
+            observed: 100,
+            estimated: 20,
+            liability: 30,
+            outstanding: 10,
+            billed: 170,
+            billed_minus_observed: 70,
+            billed_minus_committed: 10,
+        }
+    );
     let r = Reconciliation::compare(
         &s,
         "credential-ref",
@@ -363,6 +412,11 @@ fn billing_differences_are_signed_and_do_not_rewrite_the_journal() {
     assert_eq!(s, before);
     assert!(Reconciliation::compare(&s, "a", "b", "2026-10", "invoice", 170).is_err());
     assert!(Reconciliation::compare(&s, "a", "a", "2026-11", "invoice", 170).is_err());
+    assert!(Reconciliation::compare(&s, "", "", "2026-10", "invoice", 170).is_err());
+    assert!(Reconciliation::compare(&s, "a", "a", "2026-10", " ", 170).is_err());
+    let mut testing = s.clone();
+    testing.budget = BudgetKind::Testing;
+    assert!(Reconciliation::compare(&testing, "a", "a", "2026-10", "invoice", 170).is_err());
 }
 
 #[test]
@@ -540,11 +594,30 @@ fn provider_billing_is_required_to_settle_production_liability() {
     assert_eq!(journal.summary().liability, 100);
     line.period = "1970-01".into();
     assert!(journal.reconcile_billing("other-account", &line).is_err());
+    let mut blank = line.clone();
+    blank.credential_reference.clear();
+    assert!(journal.reconcile_billing("", &blank).is_err());
+    let mut blank = line.clone();
+    blank.provider_record = " ".into();
+    assert!(journal.reconcile_billing("host-account", &blank).is_err());
+    assert_eq!(journal.summary().liability, 100);
     journal.reconcile_billing("host-account", &line).unwrap();
     assert_eq!(journal.summary().liability, 0);
     assert_eq!(journal.summary().observed, 45);
+    // One settlement per reservation.
+    line.observed_units = 60;
+    assert!(journal.reconcile_billing("host-account", &line).is_err());
+    assert_eq!(journal.summary().observed, 45);
     drop(journal);
     std::fs::remove_file(path).unwrap();
+    // A testing journal is never settled from a billing line.
+    let j = Journal::new();
+    let reservation = j.journal.reserve("testing", 100).unwrap();
+    j.journal.settle(reservation, Charge::Unknown);
+    line.period = BudgetKind::Testing.period(0);
+    line.reservation = reservation.seq;
+    assert!(j.journal.reconcile_billing("host-account", &line).is_err());
+    assert_eq!(j.journal.summary().liability, 100);
 }
 
 #[test]
@@ -678,6 +751,46 @@ async fn reuse_off_is_explicit_and_each_exchange_opens_a_connection() {
     assert_eq!(g.connections.load(Ordering::SeqCst), 2);
 }
 
+/// 3.7.1: the mechanics constructor takes only a loopback address, a testing
+/// journal and the synthetic mapping. Construction opens no connection.
+#[test]
+fn mechanics_is_loopback_testing_and_synthetic_only() {
+    let local = "http://127.0.0.1:1";
+    let mut direct = binding();
+    direct.mapping = rustev_jev::binding::DIRECT_MAPPING_VERSION.into();
+    let (testing, production) = (Journal::new(), production_journal());
+    let count = Arc::new(AtomicUsize::new(0));
+    for (what, b, endpoint, journal, built) in [
+        ("accepted", binding(), local, &testing, true),
+        ("a name", binding(), "https://api.invalid", &testing, false),
+        (
+            "an address",
+            binding(),
+            "https://192.0.2.1",
+            &testing,
+            false,
+        ),
+        ("production journal", binding(), local, &production, false),
+        ("direct mapping", direct, local, &testing, false),
+    ] {
+        let c = count.clone();
+        let backend = JevBackend::new_mechanics(
+            "mechanics",
+            b,
+            endpoint,
+            Arc::new(move || {
+                c.fetch_add(1, Ordering::SeqCst);
+                Ok(Secret::new(KEY))
+            }),
+            Arc::new(KeepExchanges::default()),
+            journal.journal.clone(),
+            TODAY,
+        );
+        assert_eq!(backend.is_ok(), built, "{what}");
+    }
+    assert_eq!(count.load(Ordering::SeqCst), 0, "no credential lookup");
+}
+
 /// A stage 3 binding (3.7.4): the direct mapping, at `endpoint`.
 fn qualification_binding(endpoint: &str) -> ProductionBinding {
     let mut b = binding();
@@ -804,6 +917,25 @@ async fn a_qualification_record_names_the_production_binding_and_stage_3() {
     assert_eq!(rec.protocol, rustev_jev::binding::DIRECT_MAPPING_VERSION);
     assert_eq!(rec.privacy_requested["qualification"], "stage 3");
     assert_eq!(rec.privacy_requested["zero_retention"], "true");
+    // Stage 3 keeps its request and response bytes.
+    assert!(!sink.retained().is_empty());
+    // 3.8.5: a binding that cannot ask for zero retention records that.
+    let mut without = b.clone();
+    without.facts.zero_retention_options = None;
+    let (backend, sink) = qualification(without, j.journal.clone(), count.clone()).unwrap();
+    let r = call(
+        &backend,
+        "qualification/2",
+        &boolean_projection(),
+        5_000,
+        &CancelSignal::new(),
+    )
+    .await;
+    assert!(r.result.is_err());
+    assert_eq!(
+        sink.until_records(1).await[0].privacy_requested["zero_retention"],
+        "unsupported by provider"
+    );
     // Still never a production construction.
     assert!(b.production_eligible(None, TODAY, 5_000).is_err());
     assert_loopback_only();
