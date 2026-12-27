@@ -209,14 +209,15 @@ impl<T> State<T> {
 
 impl<K, T> Slot<K, T> {
     /// Whether the attempt in flight admits a request with this deadline
-    /// (3.2.1 items 3 and 5); None once it completed or was abandoned.
+    /// (3.2.1 items 3 and 5); None once it completed or was abandoned. A
+    /// waiter polling the attempt holds it, and it is in flight all the same.
     fn admits(
         &self,
         st: &State<T>,
         deadline: u64,
         max_waiters: usize,
     ) -> Option<Result<(), Ineligible>> {
-        if st.result.is_some() || st.attempt.is_none() {
+        if st.result.is_some() || (st.attempt.is_none() && !st.polling) {
             None
         } else if self.deadline < deadline {
             Some(Err(Ineligible::Deadline))
@@ -607,6 +608,53 @@ mod tests {
         assert_eq!(remote.polls(), 0);
         assert!(lock(&a.slot.state).waiters[&b.id()].is_some());
         lock(&a.slot.state).polling = false;
+    }
+
+    /// Spec 044, 3.2.1 items 1 and 2: an attempt is in flight while a waiter
+    /// polls it, so a request that comes then joins under the same rules as
+    /// between two polls, and receives what that poll ends in: its output or
+    /// a contained panic.
+    #[test]
+    fn a_request_joins_while_a_waiter_polls_the_attempt() {
+        for panics in [false, true] {
+            let reg = Arc::new(Registry::<&'static str, u32>::new(4));
+            let other = Arc::new(Remote::default());
+            let entered = Arc::new(Mutex::new(vec![]));
+            let mut a = led(reg.enter(&"k", 100, 2, "a", {
+                let (reg, other, entered) = (reg.clone(), other.clone(), entered.clone());
+                move |_| {
+                    Box::pin(std::future::poll_fn(move |_| {
+                        assert!(reg.joinable(&"k", 100, 2));
+                        for (deadline, max) in [(101, 2), (100, 2), (100, 2)] {
+                            lock(&entered).push(reg.enter(&"k", deadline, max, "b", lead(&other)));
+                        }
+                        assert!(!panics, "SYNTHETIC attempt panic");
+                        Poll::Ready(7)
+                    }))
+                }
+            }));
+            let (_, w) = counter();
+            let mut cx = Context::from_waker(&w);
+            let Poll::Ready(first) = a.poll_attempt(&mut cx) else {
+                panic!("the attempt ended")
+            };
+            let mut entered = std::mem::take(&mut *lock(&entered)).into_iter();
+            assert!(matches!(
+                entered.next(),
+                Some(Entered::Ineligible(Ineligible::Deadline))
+            ));
+            let mut b = joined(entered.next().unwrap());
+            assert!(matches!(
+                entered.next(),
+                Some(Entered::Ineligible(Ineligible::Waiters))
+            ));
+            assert_eq!(b.poll_attempt(&mut cx), Poll::Ready(first.clone()));
+            assert_eq!(first.is_err(), panics);
+            assert!(a.is_owner() && !b.is_owner());
+            assert_eq!((other.polls(), reg.len()), (0, 0));
+            // The attempt ended: the next request leads.
+            drop(led(reg.enter(&"k", 100, 2, "c", lead(&other))));
+        }
     }
 
     #[test]

@@ -2275,6 +2275,15 @@ permit as before. When that attempt ends before the request joins it, the
 request takes a permit and goes on by itself. Tests:
 `crates/rustev-runtime/tests/shared_calls.rs` and `tests/persistent.rs`.
 
+**2026-12-27, code follows the text of 3.2.1 items 1 and 2 (no claim of this
+spec changes).** An attempt is in flight also while a waiter polls it, so a
+request that comes then joins it under the same rules. When that poll ends in a
+contained panic, the request that joined receives the same failure. A test also
+holds the case where the attempt ends before a request that meant to join
+enters the registry. Tests: the unit tests of
+`crates/rustev-runtime/src/shared.rs` and
+`crates/rustev-runtime/tests/shared_calls.rs`.
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child
