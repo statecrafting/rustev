@@ -361,6 +361,13 @@ that units are comparable, so for a cohort that used several backends
 `unknown_liability_units` is `unknown` (spec 004, 3.5.7). Test: in
 `crates/rustev-eval/src/optimization.rs`.
 
+**2026-12-26, test only (no claim of this spec changes).** Tests now hold that
+a member the budget refuses is not in the batch (3.5); that each batch bound
+limits the batch and no request is lost; that a step with a timeout or a
+fallback keeps it and is sent alone; that a member answered twice has an invalid
+output alone; and that members expired before the send are never dispatched
+(3.3).
+
 ## Questions settled by R-34
 
 The owner accepted each recommendation below when approving this spec.
