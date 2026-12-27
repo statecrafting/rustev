@@ -86,6 +86,44 @@ test('full runs reserve before dispatch and retain journal identity and spend', 
   assert.equal(second.journal.id, r.journal.id); assert.ok(second.journal.spendBefore > 0);
   assert.doesNotMatch(Buffer.from(second.out).toString(), /new_journal/);
 });
+test('the result shows when the journal was created and what was spent before', async t => {
+  const f = await fixture(t);
+  const first = await f.e.liveRun(f.a); expect(first, 'evaluated_live', 0);
+  const header = JSON.parse(readFileSync(f.a.journal, 'utf8').split('\n')[0]);
+  assert.equal(first.journal.createdAtMs, NOW);
+  assert.equal(header.created_at_ms, NOW);
+  const spent = f.calls.length;
+  assert.equal(json(f.path('out/live-run.json')).journal_after.observed, spent);
+  const later = NOW + 1000;
+  const second = await f.e.liveRun({ ...f.a, runId: 'second', out: f.path('out2'), nowMs: later });
+  expect(second, 'evaluated_live', 0);
+  assert.equal(second.journal.createdAtMs, NOW);
+  assert.equal(second.journal.spendBefore, spent);
+});
+test('a candidate that declares an acquisition source is refused before any output', async t => {
+  const f = await fixture(t);
+  const source = JSON.parse(readFileSync(join(pkg, '../../tools/rustev-conformance/fixtures/acquire/catalog.source.json')));
+  const { definition } = JSON.parse(fx('support.plan.json'));
+  definition.schema = 'rustev.definition/2';
+  definition.limits.acquisition = { max_calls: 8, max_items: 20, max_bytes: 16384 };
+  definition.steps.push({ id: 'lookup', body: { acquire: {
+    source: 'catalog', operation: 'search', request: { q: { lit: { text: 'SYNTHETIC' } } }, when: 'always',
+    limits: { max_pages: 1, max_items: 4, max_attempts: 1, retry_on: [], delay: 'none', deadline_share: '0.5', as_of_skew_ms: 100 },
+    stop: 'none', on_failure: 'unresolved' } } });
+  const compiler = await rustev.Engine.create({ clock: 'manual', runtime: { maxInFlight: 1, maxQueued: 0, maxParallelRequests: 1, sinkTimeoutMs: 1000 }, sink: { queueCapacity: 1, acceptsRun3: true, deliver: async () => 'ack' },
+    acquisitionSources: [{ descriptor: source, maxConcurrency: 1, queueCapacity: 1, acquire: async () => assert.fail('no page is read') }],
+    backends: [{ descriptor: JSON.parse(fx('synthetic-linear-head.descriptor.json')), costModel: 'bounded', costBound: { bounded: { max_units: 5 } }, maxConcurrency: 1, queueCapacity: 1, infer: async c => answer(c) }] });
+  t.after(() => compiler.shutdown());
+  const compiled = await compiler.compile({ definition, sources: [source],
+    descriptors: ['synthetic-linear-head', 'synthetic-label-only', 'synthetic-linear-head-replica', 'synthetic-other-head'].map(n => fx(`${n}.descriptor.json`)),
+    calibrations: [fx('topic.calibration.json')] });
+  f.write('candidates/a/plan.json', Buffer.from(compiled.raw));
+  f.write('candidates/a/sources/catalog.json', source);
+  const r = await f.e.liveRun(f.a); expect(r, 'invalid_input', 4);
+  assert.match(Buffer.from(r.out).toString(), /acquisition sources.*"input":"live-config"/);
+  assert.equal(f.calls.length, 0);
+  assert.ok(!existsSync(f.a.out)); assert.ok(!existsSync(f.a.journal));
+});
 test('estimated probe-only and failed probe send no dataset case', async t => {
   const f = await fixture(t, { model: 'estimated' });
   expect(await f.e.liveRun({ ...f.a, probeOnly: true }), 'probed', 0);
