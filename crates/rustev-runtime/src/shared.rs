@@ -636,7 +636,7 @@ mod tests {
             let (_, w) = counter();
             let mut cx = Context::from_waker(&w);
             let Poll::Ready(first) = a.poll_attempt(&mut cx) else {
-                panic!("the attempt ended")
+                panic!("the attempt is still pending")
             };
             let mut entered = std::mem::take(&mut *lock(&entered)).into_iter();
             assert!(matches!(
