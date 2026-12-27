@@ -30,6 +30,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::JournalGate;
 use crate::documents::{BindingIdentity, CostUnit, LiveConfig, LiveError, Probe, ProbeProvenance};
+use crate::gate::{JOURNAL_IO, journal_unwritable};
 
 /// The probe snapshot, read and identified anew (spec 043, 3.7.2). Loading
 /// it opens no journal, so every refusal here precedes any spend.
@@ -210,6 +211,7 @@ pub fn reached(compiled: &Compiled) -> BTreeSet<BindingIdentity> {
             PlanStepDetail::Semantic(b) => Some((&b.backend_id, &b.artifact)),
             PlanStepDetail::Generate(b) => Some((&b.backend_id, &b.artifact)),
             PlanStepDetail::Extract(b) => Some((&b.backend_id, &b.artifact)),
+            PlanStepDetail::Rank(b) => Some((&b.backend_id, &b.artifact)),
             _ => None,
         })
         .map(|(b, a)| identity(b, a))
@@ -404,6 +406,9 @@ pub(crate) async fn probe_recorded(
             let mut observed = observe(&p.identity, &decision_id, result);
             observed.call.case_digest = case_digest;
             if let Some(code) = &observed.spend_refusal {
+                if code == JOURNAL_IO {
+                    return Err(journal_unwritable());
+                }
                 report.spend_refusal = Some(code.clone());
                 stopped = Some(ProbeStatus::SpendCapped);
             }

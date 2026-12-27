@@ -1194,6 +1194,17 @@ refused as before. Tests: `crates/rustev-live/tests/journal.rs`
 `crates/rustev-live/tests/run.rs`
 (`checkpoint_under_superseded_header_resumes_after_migration`).
 
+**2026-12-27, code follows the text of 3.3.4, 3.7, 3.8.1 and 3.14 (no claim of
+this spec changes).** A `rank` step's binding is reached and probed (3.7). A
+journal that cannot be written ends the run `io_error`, exit 3 (3.14), and the
+run stays resumable. A live decision never takes the id of a source decision
+(`identity-mismatch`), also at a rerun (3.3.4). Work items above the runtime's
+own admission room stay pending and wait for it. Tests also hold the case
+deadline of a plan with several bindings, the last rerun number and the maximum
+exposure of an authorization rule. Tests: `crates/rustev-live/tests/run.rs`,
+`crates/rustev-live/crash/tests/crash.rs` and
+`crates/rustev-cli/tests/eval_live.rs`.
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child

@@ -3,6 +3,7 @@
 use rustev_contract::run::{Charge, CostBound};
 use rustev_runtime::{SpendAttempt, SpendGate, SpendRefusal, SpendTicket, SpendUnit};
 
+use crate::documents::LiveError;
 use crate::journal::{BudgetKind, Reservation, SpendJournal, SpendRefusal as JournalRefusal};
 
 /// Clones of the journal share the lock used to check both caps and reserve.
@@ -13,6 +14,18 @@ pub struct JournalGate {
     journal: SpendJournal,
     run_id: String,
     run_cap_units: u64,
+}
+
+/// The refusal of a reservation the journal could not write.
+pub(crate) const JOURNAL_IO: &str = "journal-io";
+
+/// Spec 043, 3.14: a journal that cannot be written durably is `io_error`.
+pub(crate) fn journal_unwritable() -> LiveError {
+    LiveError {
+        status: "io_error",
+        subject: "journal",
+        detail: "a reservation could not be written durably; its attempt was not sent".into(),
+    }
 }
 
 struct Ticket {
@@ -85,7 +98,7 @@ impl JournalGate {
                 SpendRefusal::new(match e {
                     JournalRefusal::RunCap => "run-cap-exceeded",
                     JournalRefusal::OverCap { .. } => "spend-cap-exceeded",
-                    JournalRefusal::Journal(_) => "journal-io",
+                    JournalRefusal::Journal(_) => JOURNAL_IO,
                 })
             })?;
         Ok(Box::new(Ticket {

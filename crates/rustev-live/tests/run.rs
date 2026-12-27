@@ -5,10 +5,10 @@ mod common;
 use common::*;
 use rustev_contract::ids::DatasetId;
 use rustev_contract::live::{AuthorizationReference, AuthorizationRequest, attempt_prefix};
-use rustev_contract::run::Charge;
+use rustev_contract::run::{Charge, RunRecord};
 use rustev_contract::scope::{Handle as Subject, Scope};
 use rustev_contract::{Document, Identified};
-use rustev_core::seams::{AdapterFailure, CancelSignal};
+use rustev_core::seams::{AdapterFailure, BoxFuture, CancelSignal, EvidenceSink};
 use rustev_live::documents::{
     CasePurpose, CaseSettlement, CaseSource, CaseSpend, CostUnit, EvaluationTime, ItemState,
     LiveCaseDocument, LiveCheckpoint, LiveConfig, Mode,
@@ -16,7 +16,7 @@ use rustev_live::documents::{
 use rustev_live::journal::{BudgetKind, SetClock, SpendJournal, TESTING_CAP_UNITS};
 use rustev_live::probe::ProbeSnapshot;
 use rustev_live::*;
-use rustev_runtime::{DispatchAnswer, LiveAuthorizer};
+use rustev_runtime::{DispatchAnswer, LiveAuthorizer, ManualClock, Runtime};
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -350,6 +350,201 @@ async fn binding_capacity_and_spacing_use_manual_time() {
     assert_eq!(out.unwrap().status, RunStatus::EvaluatedLive);
 }
 
+/// Candidate `a` runs on the replica; `b` retries its topic once on the head,
+/// then falls back to the replica. Both bindings admit two attempts.
+fn two_binding_spec() -> RunSpec {
+    use rustev_contract::execution::{CostPolicy, Delay, FailureClass as F};
+    let mut s = spec();
+    s.cases.truncate(1);
+    let replica = linear_head_replica();
+    let policy = execution(
+        CostPolicy::Unlimited,
+        vec![step_exec(
+            "topic",
+            2,
+            &[F::Transient],
+            Delay::None,
+            &[&replica.backend_id],
+            &[F::Permanent],
+        )],
+    );
+    s.candidates = BTreeMap::from([
+        ("b".into(), support_compiled(Some(&policy))),
+        (
+            "a".into(),
+            rustev_core::compile(&support_routing(), &[replica.clone(), label_only()], &cal())
+                .unwrap(),
+        ),
+    ]);
+    let head = &mut s.config.bindings[0];
+    head.max_in_flight = 2;
+    let mut second = head.clone();
+    second.identity.backend_id = replica.backend_id;
+    second.identity.artifact = replica.artifact;
+    s.config.bindings.push(second);
+    s
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_case_has_the_shortest_deadline_of_its_bindings() {
+    let dir = Dir::new();
+    let mut s = two_binding_spec();
+    s.config.bindings[0].case_deadline_ms = 900;
+    s.config.bindings[1].case_deadline_ms = 700;
+    let (head, replica) = (answering(linear_head()), answering(linear_head_replica()));
+    let r = rig(config(8, 0, 3), &[(head.clone(), 8), (replica.clone(), 8)]);
+    let out = prepare(s, dir.options())
+        .unwrap()
+        .execute(
+            &r.rt,
+            dir.journal(),
+            &Host(None),
+            &r.clock,
+            &CancelSignal::new(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(out.status, RunStatus::EvaluatedLive);
+    let of = |b: &Scripted, probe: bool| -> std::collections::BTreeSet<u64> {
+        b.remaining()
+            .into_iter()
+            .filter(|(id, _)| dataset(id) != probe)
+            .map(|(_, ms)| ms)
+            .collect()
+    };
+    // A probe call has its own binding's deadline.
+    assert_eq!(of(&head, true), [900].into());
+    assert_eq!(of(&replica, true), [700].into());
+    // `b` reaches both bindings.
+    assert_eq!(of(&head, false), [700].into());
+    assert_eq!(of(&replica, false), [700].into());
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn items_beyond_the_runtime_room_wait_for_it() {
+    let dir = Dir::new();
+    let mut s = spec();
+    s.config.bindings[0].max_in_flight = 3;
+    let mut third = spec().cases.remove(0);
+    third.case_id = "z".into();
+    s.cases.push(third);
+    let head = Scripted::new(linear_head(), |c| {
+        if dataset(&c.attempt_id) {
+            Answer::Gate
+        } else {
+            ok(c.task(), 1)
+        }
+    });
+    // One decision at a time, though the binding allows three.
+    let r = rig(config(1, 0, 3), &[(head.clone(), 8)]);
+    let p = prepare(s, dir.options()).unwrap();
+    let (h, cancel) = (Host(None), CancelSignal::new());
+    let driver = async {
+        for n in 1..=3 {
+            until(|| head.gated().len() == 3).await;
+            settle().await;
+            assert_eq!(head.dispatched().len(), 3 + 3 * n);
+            release_all(&head);
+            settle().await;
+        }
+    };
+    let (out, ()) = tokio::join!(
+        p.execute(&r.rt, dir.journal(), &h, &r.clock, &cancel),
+        driver
+    );
+    let out = out.unwrap();
+    assert!(
+        out.items
+            .iter()
+            .all(|(_, s)| matches!(s, ItemState::Completed { .. })),
+        "{:?}",
+        out.items
+    );
+}
+
+/// The scripted sink, selecting `rustev.run/3` as a `rank` plan needs.
+struct V3(SinkHandle);
+impl EvidenceSink for V3 {
+    fn deliver<'a>(&'a self, record: &'a RunRecord) -> BoxFuture<'a, Result<String, String>> {
+        self.0.deliver(record)
+    }
+    fn accepts(&self, schema: &str) -> bool {
+        schema == rustev_contract::schema::RUN_V3
+    }
+    fn run_schema(&self) -> &'static str {
+        rustev_contract::schema::RUN_V3
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_ranking_plan_reaches_its_binding_and_runs() {
+    let dir = Dir::new();
+    let (d, b) = rank::fixture();
+    let compiled = rustev_core::compile(&d, std::slice::from_ref(&b), &[]).unwrap();
+    let mut s = spec();
+    assert_eq!(
+        rustev_live::probe::reached(&compiled),
+        [s.config.bindings[0].identity.clone()].into()
+    );
+    let mut probe = rank::snapshot();
+    probe.entries[0].value = json!([{"id":"p"},{"id":"q"}]);
+    s.config.probe.digest = probe.id().unwrap();
+    s.probe_snapshot =
+        ProbeSnapshot::from_bytes(&s.config.probe, &probe.canonical().unwrap(), &[]).unwrap();
+    s.candidates = BTreeMap::from([("a".into(), compiled)]);
+    let case = rank::snapshot();
+    for c in &mut s.cases {
+        let CaseInput::Available {
+            snapshot_bytes,
+            snapshot_id,
+            ..
+        } = &mut c.input
+        else {
+            unreachable!()
+        };
+        *snapshot_bytes = case.canonical().unwrap();
+        *snapshot_id = case.id().unwrap();
+    }
+    let head = Scripted::new(b, |c| {
+        let order = if dataset(&c.attempt_id) {
+            vec!["b".to_string(), "a".into(), "c".into()]
+        } else {
+            vec!["q".into(), "p".into()]
+        };
+        Answer::Output(
+            rustev_contract::output::RawOutput::Ranking {
+                ids: order,
+                scores: rustev_contract::output::RankingScores::None,
+            },
+            Charge::Observed { units: 1 },
+        )
+    });
+    let clock = ManualClock::new();
+    let sink = V3(SinkHandle(ScriptedSink::new(SinkAnswer::Ack)));
+    let rt = Runtime::builder(Arc::new(clock.clone()), Arc::new(sink), config(8, 0, 1))
+        .backend(Arc::new(Handle(head.clone())), 8)
+        .build()
+        .unwrap();
+    let out = prepare(s, dir.options())
+        .unwrap()
+        .execute(
+            &rt,
+            dir.journal(),
+            &Host(None),
+            &clock,
+            &CancelSignal::new(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(out.status, RunStatus::EvaluatedLive, "{:?}", out.probe);
+    assert!(
+        out.items
+            .iter()
+            .all(|(_, s)| matches!(s, ItemState::Completed { .. }))
+    );
+    assert_eq!(head.dispatched().len(), 3);
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn spend_refusal_stops_admission_and_keeps_unsent_items_pending() {
     let dir = Dir::new();
@@ -664,6 +859,97 @@ async fn first_rerun_uses_new_identity_and_retains_liability() {
             .iter()
             .any(|id| id.contains("%2Frerun-1/"))
     );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn the_ninety_ninth_rerun_runs_and_the_next_is_refused() {
+    for last in [98, 99] {
+        let dir = Dir::new();
+        drop(prepare(spec(), dir.options()).unwrap());
+        let mut cp = dir.checkpoint();
+        cp.items[0]
+            .states
+            .extend((1..=last).map(|k| ItemState::Rerun { k }));
+        cp.write_atomic(dir.0.join("out/checkpoint.json")).unwrap();
+        let j = dir.journal();
+        crash(&j, &format!("live/run/a/1/x/rerun-{last}"));
+        let head = answering(linear_head());
+        let r = rig(config(8, 0, 1), &[(head.clone(), 8)]);
+        let mut opts = dir.options();
+        opts.resume = true;
+        opts.rerun_interrupted = true;
+        let out = prepare(spec(), opts)
+            .unwrap()
+            .execute(&r.rt, j, &Host(None), &r.clock, &CancelSignal::new())
+            .await
+            .unwrap();
+        assert_eq!(out.status, RunStatus::EvaluatedLive);
+        let reran = head
+            .dispatched()
+            .iter()
+            .any(|id| id.contains("%2Frerun-99/"));
+        if last == 98 {
+            assert!(matches!(out.items[0].1, ItemState::Completed { .. }));
+            assert!(reran);
+        } else {
+            assert!(
+                matches!(&out.items[0].1, ItemState::Refused { code } if code == "rerun-limit")
+            );
+            assert!(!reran && !head.dispatched().iter().any(|id| id.contains("%2Fx")));
+        }
+        assert!(matches!(out.items[1].1, ItemState::Completed { .. }));
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_live_decision_never_takes_a_source_decision_id() {
+    let from = |id: &str| {
+        let mut s = spec();
+        let CaseInput::Available { source, .. } = &mut s.cases[1].input else {
+            unreachable!()
+        };
+        *source = run::CaseOrigin::ReplayBundle {
+            bundle_digest: rustev_contract::ids::ContentDigest::parse(&format!(
+                "sha256:{}",
+                "a".repeat(64)
+            ))
+            .unwrap(),
+            decision_id: id.into(),
+        };
+        s
+    };
+    // Another case's live decision counts as well.
+    for id in ["live/run/a/1/x", "live/run/a/1/y"] {
+        let dir = Dir::new();
+        let e = prepare(from(id), dir.options()).err().unwrap();
+        assert_eq!(
+            (e.status, e.subject),
+            ("invalid_input", "identity-mismatch")
+        );
+        assert!(!dir.0.join("out").exists() && !dir.0.join("journal").exists());
+    }
+    // A rerun's decision is new when the run is resumed.
+    let dir = Dir::new();
+    let s = || from("live/run/a/1/x/rerun-1");
+    drop(prepare(s(), dir.options()).unwrap());
+    let j = dir.journal();
+    crash(&j, "live/run/a/1/x");
+    let head = answering(linear_head());
+    let r = rig(config(8, 0, 1), &[(head.clone(), 8)]);
+    let mut opts = dir.options();
+    opts.resume = true;
+    opts.rerun_interrupted = true;
+    let e = prepare(s(), opts)
+        .unwrap()
+        .execute(&r.rt, j, &Host(None), &r.clock, &CancelSignal::new())
+        .await
+        .unwrap_err();
+    assert_eq!(
+        (e.status, e.subject),
+        ("invalid_input", "identity-mismatch")
+    );
+    assert!(head.dispatched().is_empty());
+    assert_eq!(dir.checkpoint().items[0].states, vec![ItemState::Pending]);
 }
 
 #[tokio::test(flavor = "current_thread")]

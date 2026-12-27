@@ -17,12 +17,13 @@ use rustev_core::Compiled;
 use rustev_core::seams::CancelSignal;
 use rustev_runtime::{
     Clock, Completion, LiveAuthorizer, LiveRefusal, LiveRequest, LiveResult, LiveSources,
-    LiveSpend, Runtime, SourceOutcome,
+    LiveSpend, Rejection, Runtime, SourceOutcome,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::JournalGate;
 use crate::documents::*;
+use crate::gate::{JOURNAL_IO, journal_unwritable};
 use crate::journal::{
     BudgetKind, JournalError, JournalIdentity, JournalOpening, RunSpend, SpendClock, SpendJournal,
     SpendSummary,
@@ -252,11 +253,15 @@ pub fn prepare(mut spec: RunSpec, opts: RunOptions) -> Result<PreparedRun, LiveE
         .map(|(n, c)| (n.clone(), probe::reached(c).into_iter().collect()))
         .collect();
     spec.config.check(spec.mode, &reached)?;
+    let sources = source_decisions(&spec);
     let mut items = Vec::new();
     for repeat in 1..=spec.config.repeats {
         for candidate in spec.candidates.keys() {
             for case in &spec.cases {
-                decision_id(&spec.run_id, candidate, repeat, &case.case_id, None)?;
+                new_decision(
+                    &decision_id(&spec.run_id, candidate, repeat, &case.case_id, None)?,
+                    &sources,
+                )?;
                 items.push(CheckpointItem {
                     candidate: candidate.clone(),
                     repeat,
@@ -464,6 +469,29 @@ fn current_id(run: &str, item: &CheckpointItem) -> String {
     )
     .expect("validated checkpoint item")
 }
+/// The decision ids of the bundles the run reads.
+fn source_decisions(spec: &RunSpec) -> BTreeSet<String> {
+    spec.cases
+        .iter()
+        .filter_map(|c| match &c.input {
+            CaseInput::Available {
+                source: CaseOrigin::ReplayBundle { decision_id, .. },
+                ..
+            } => Some(decision_id.clone()),
+            _ => None,
+        })
+        .collect()
+}
+/// Spec 043, 3.3.4: a live decision never has a source decision's id.
+fn new_decision(id: &str, sources: &BTreeSet<String>) -> Result<(), LiveError> {
+    if sources.contains(id) {
+        return Err(LiveError::invalid(
+            "identity-mismatch",
+            "source and live decision ids coincide",
+        ));
+    }
+    Ok(())
+}
 fn pending(item: &CheckpointItem) -> bool {
     matches!(
         item.states.last(),
@@ -528,6 +556,7 @@ impl PreparedRun {
         )
         .map_err(|e| LiveError::invalid("journal-budget", e.code))?;
         let before = journal.summary();
+        let sources = source_decisions(&self.spec);
         for item in &mut self.checkpoint.items {
             if pending(item) {
                 let ids = journal.reservations_for(&current_id(&self.spec.run_id, item));
@@ -547,6 +576,9 @@ impl PreparedRun {
                 } else {
                     ItemState::Rerun { k }
                 });
+                if k <= 99 {
+                    new_decision(&current_id(&self.spec.run_id, item), &sources)?;
+                }
             }
         }
         self.save()?;
@@ -784,6 +816,10 @@ impl PreparedRun {
             .collect();
         let mut held: BTreeMap<BindingIdentity, u64> = BTreeMap::new();
         let mut last: BTreeMap<BindingIdentity, u64> = BTreeMap::new();
+        // Items admitted and not yet settled; the checkpoint still says pending.
+        let mut admitted: BTreeSet<usize> = BTreeSet::new();
+        // The runtime's own room, known once it refuses an item for want of it.
+        let mut room = usize::MAX;
         let mut work: Vec<Work<'_>> = Vec::new();
         let mut next = 0;
         let mut status = RunStatus::EvaluatedLive;
@@ -800,7 +836,7 @@ impl PreparedRun {
             if status == RunStatus::EvaluatedLive && error.is_none() {
                 while next < self.checkpoint.items.len() {
                     let item = &self.checkpoint.items[next];
-                    if !pending(item) {
+                    if !pending(item) || admitted.contains(&next) {
                         next += 1;
                         continue;
                     }
@@ -831,9 +867,10 @@ impl PreparedRun {
                         .iter()
                         .filter(|b| bindings.contains(&b.identity))
                         .collect();
-                    if rules
-                        .iter()
-                        .any(|b| held.get(&b.identity).copied().unwrap_or(0) >= b.max_in_flight)
+                    if work.len() >= room
+                        || rules
+                            .iter()
+                            .any(|b| held.get(&b.identity).copied().unwrap_or(0) >= b.max_in_flight)
                     {
                         break;
                     }
@@ -940,6 +977,7 @@ impl PreparedRun {
                             .await;
                         (index, result)
                     }));
+                    admitted.insert(index);
                     next += 1;
                     // Poll admitted work before admitting another item, so an immediate
                     // spend refusal stops admission at its first observable result.
@@ -985,13 +1023,17 @@ impl PreparedRun {
                     // Continue only if the next item can acquire all its bindings.
                     let item = &self.checkpoint.items[next];
                     if !pending(item)
-                        || self
-                            .spec
-                            .config
-                            .bindings
-                            .iter()
-                            .filter(|b| reach[&item.candidate].contains(&b.identity))
-                            .all(|b| held.get(&b.identity).copied().unwrap_or(0) < b.max_in_flight)
+                        || admitted.contains(&next)
+                        || work.len() < room
+                            && self
+                                .spec
+                                .config
+                                .bindings
+                                .iter()
+                                .filter(|b| reach[&item.candidate].contains(&b.identity))
+                                .all(|b| {
+                                    held.get(&b.identity).copied().unwrap_or(0) < b.max_in_flight
+                                })
                     {
                         return Poll::Ready(None);
                     }
@@ -1003,16 +1045,31 @@ impl PreparedRun {
                 continue;
             };
             drop(work.remove(slot));
+            admitted.remove(&index);
             let item = &mut self.checkpoint.items[index];
             for b in &reach[&item.candidate] {
                 *held.get_mut(b).expect("held binding") -= 1;
             }
             let state = match result {
+                // The host's runtime has less room than the bindings allow:
+                // the item stays pending and waits for one in flight to end.
+                Err(LiveRefusal::Rejected(Rejection::Overloaded)) if !work.is_empty() => {
+                    room = work.len();
+                    next = next.min(index);
+                    continue;
+                }
                 Err(e) => ItemState::Refused {
                     code: probe::refusal_code(&e).into(),
                 },
                 Ok((mut r, sources)) => {
                     if let Some(s) = &r.spend_refusal {
+                        if s.code == JOURNAL_IO {
+                            // As when a checkpoint cannot be written: the item
+                            // keeps its state, and what it reserved decides on
+                            // resume whether it is interrupted (3.10.4).
+                            error.get_or_insert_with(journal_unwritable);
+                            continue;
+                        }
                         // Source evidence (a refused source reservation, or a
                         // missing or ambiguous capture) is kept beside the refusal.
                         if !sources.refusals.is_empty() || sources.incomparable.is_some() {

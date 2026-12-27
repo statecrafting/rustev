@@ -535,3 +535,76 @@ fn resume_discards_only_owned_temps_and_partial_staging() {
     assert!(!out.join(".repeat-staging").exists());
     assert_eq!(std::fs::read(out.join("unrelated.tmp")).unwrap(), b"keep");
 }
+
+/// Spec 043, 3.14: a journal that cannot be written durably is `io_error`,
+/// and the item keeps the state its reservations give it on resume (3.10.4).
+#[test]
+fn an_unwritable_journal_stops_the_run_and_leaves_it_resumable() {
+    use rustev_live::fault_injection::Scope;
+    let executor = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    // The probe reserves three times, then x and y three times each.
+    for written in [0, 3, 4, 6] {
+        let dir = Dir::new();
+        let head = answering(linear_head());
+        let r = rig(config(8, 0, 1), &[(head.clone(), 8)]);
+        let p = prepare(spec(), dir.options()).unwrap();
+        let scope = Scope::unwritable("journal:reserve:before-write", written);
+        let error = executor
+            .block_on(p.execute(
+                &r.rt,
+                dir.journal(),
+                &Host(None),
+                &r.clock,
+                &CancelSignal::new(),
+            ))
+            .unwrap_err();
+        drop(scope);
+        assert_eq!((error.status, error.subject), ("io_error", "journal"));
+        assert_eq!(
+            head.dispatched().len(),
+            written,
+            "nothing unreserved is sent"
+        );
+        let states: Vec<_> = dir
+            .checkpoint()
+            .items
+            .into_iter()
+            .map(|i| i.states)
+            .collect();
+        let completed = usize::from(written == 6);
+        assert!(
+            states[completed..]
+                .iter()
+                .all(|s| *s == [ItemState::Pending]),
+            "{states:?}"
+        );
+        // Writable again: what reserved nothing is sent.
+        let mut opts = dir.options();
+        opts.resume = true;
+        let resumed = answering(linear_head());
+        let r = rig(config(8, 0, 1), &[(resumed.clone(), 8)]);
+        let out = executor
+            .block_on(prepare(spec(), opts).unwrap().execute(
+                &r.rt,
+                dir.journal(),
+                &Host(None),
+                &r.clock,
+                &CancelSignal::new(),
+            ))
+            .unwrap();
+        assert_eq!(out.status, RunStatus::EvaluatedLive);
+        assert_eq!(
+            matches!(out.items[0].1, ItemState::Interrupted { .. }),
+            written == 4,
+            "{:?}",
+            out.items
+        );
+        assert!(
+            out.items[usize::from(written == 4)..]
+                .iter()
+                .all(|(_, s)| matches!(s, ItemState::Completed { .. }))
+        );
+    }
+}
