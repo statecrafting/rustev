@@ -47,7 +47,7 @@
       }
     ],
     "sectionDigests": {
-      "014-task-adapter-rules-bound-into-evaluation-identity-amends-004": "520e3da8a5cb6023769464db562937e0b84481cc373795d8c5d43874e0cdd1b6",
+      "014-task-adapter-rules-bound-into-evaluation-identity-amends-004": "1957a1bb9e3c204c92099a92ae204089cba69ed50f1e5172e4d54b0e5a674e14",
       "1-purpose": "e849f5107f7f2fe569982121230bd9894a01cb1777ce6436d766dd1b41e5ab4a",
       "2-territory": "404145f31d5a4dd3df9b6afe5c9406def40a349e4c8b37505cf8f16c620ea5cc",
       "3-1-the-adapter-s-rules-identity": "9d6249b127edab95f6328a24e1bb7eebef3711d94771e15d2e80d769c9b9ab97",
@@ -58,7 +58,7 @@
       "4-out-of-scope": "adeb871d1161193e726383b69ed531dd3083dc653719cae4e921880be3299e0e",
       "5-observable-negative-cases": "6289857c3f2720a7a7afa5315c43f5c8e436ef858b41d1983a14e0ca429c96db",
       "acceptance": "5005e55cb508277045181be39410483f00cb143d5744c807b780f4de16a44177",
-      "implementation-record": "0663b1ce9bf64f132c553798f70a4ac42b5285b0e69c0ac70bcd42377ba6e866",
+      "implementation-record": "b757e5b40b81ba2a77258804d976715be08f8622b7866a18eef7ad5ce1b94d1b",
       "open-questions": "ea317ec108e32d48f4e82b984061878477b74ff580d9565dfffae8fe725ba1a8",
       "verification": "d7a8173b98a1b60e080499bb54a790a31920ccac6998697fcb1c156007f62bfd"
     },
@@ -83,6 +83,6 @@
     "summary": "An amendment of approved spec 004 (R-16). The evaluator configuration names its task adapter only by name and version, so the configuration identity a report carries does not change when the adapter's correctness rules change under the same version, and a gate can compare two reports that judged correctness differently. Spec 006 closes this for the CLI alone, by writing the adapter document beside each report and comparing bytes. This amendment binds a digest of the adapter's rules into a new evaluator configuration version, so the report identity itself covers correctness, and makes a gate unknown whenever either side's rules are unbound. Approved (A-10, 2026-09-25) and implemented.\n",
     "title": "Task adapter rules bound into evaluation identity (amends 004)"
   },
-  "shardHash": "e10ed5758dce915519cbdc8910a0534d947eda0c697c6d3372c647907ece2d33",
+  "shardHash": "f2e75cda24995a2bb9545a61cd05683bd3432d5ab06be8535429edd00fbb4405",
   "specVersion": "1.11.0"
 }

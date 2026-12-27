@@ -1765,6 +1765,11 @@ async fn gates_need_bound_equal_adapter_rules() {
         evaluate_gate(g, &base, &oc),
         GateResult::Unknown { reason } if reason.contains("candidate's task adapter rules are unbound")
     ));
+    // Only the baseline unbound: that side is named (3.3).
+    assert!(matches!(
+        evaluate_gate(g, &ob, &cand),
+        GateResult::Unknown { reason } if reason.contains("baseline's task adapter rules are unbound")
+    ));
 
     // A rule change alone changes the identity, and the gate names it.
     let mut changed = s.config.clone();
@@ -1823,6 +1828,87 @@ async fn gates_need_bound_equal_adapter_rules() {
     let mut bad = s.config.clone();
     bad.adapter.rules = None;
     assert!(bad.check().is_err());
+}
+
+/// Support's rules and correctness under another name or version.
+struct Renamed(&'static str, &'static str);
+
+impl TaskAdapter for Renamed {
+    fn adapter(&self) -> AdapterRef {
+        AdapterRef {
+            name: self.0.into(),
+            version: self.1.into(),
+        }
+    }
+    fn rules(&self) -> AdapterRules {
+        Support.rules()
+    }
+    fn check_label(&self, label: &str) -> Result<(), String> {
+        Support.check_label(label)
+    }
+    fn correct(&self, action: &str, params: &BTreeMap<String, OutValue>, label: &str) -> bool {
+        Support.correct(action, params, label)
+    }
+}
+
+/// Spec 014, 3.2.2: a configuration naming another adapter or version than
+/// the supplied one is refused even when the rules are equal. Version 1 has
+/// no rules, so the name and version are all it can check.
+#[tokio::test(flavor = "current_thread")]
+async fn another_adapter_name_or_version_is_refused_in_either_configuration() {
+    let s = support_run().await;
+    let mut v1 = s.config.clone();
+    v1.schema = rustev_eval::config::EVALUATOR_CONFIG.into();
+    v1.adapter.rules = None;
+    for config in [&s.config, &v1] {
+        assert!(eval_with(&s, config, &Renamed("support-routing", "1"), None).is_ok());
+        for (name, version) in [("support-routing", "2"), ("support-routing-b", "1")] {
+            assert!(
+                matches!(
+                    eval_with(&s, config, &Renamed(name, version), None),
+                    Err(rustev_eval::report::EvalError::Adapter)
+                ),
+                "{} with {name} {version}",
+                config.schema
+            );
+        }
+    }
+}
+
+/// Spec 014, 3.2.3 and 3.3: stored version 1 configurations are unbound for
+/// a gate, even when they carry bound, equal rules and everything else about
+/// the reports agrees.
+#[tokio::test(flavor = "current_thread")]
+async fn rules_inside_a_version_1_configuration_never_satisfy_a_gate() {
+    let s = support_run().await;
+    let (sharp, cals) = candidate_with("0.5", &s.probe);
+    let g = s.config.gates.iter().find(|g| g.name == "error").unwrap();
+    let base = eval_with(&s, &s.config, &Support, None).unwrap();
+    let candidate = rustev_eval::report::Candidate {
+        plan: &sharp,
+        calibrations: &cals,
+    };
+    let cand = eval_with(&s, &s.config, &Support, Some(candidate)).unwrap();
+    assert_eq!(evaluate_gate(g, &base, &cand), GateResult::Pass);
+    let as_v1 = |e: &Evaluated| {
+        let mut e = e.clone();
+        e.config.schema = rustev_eval::config::EVALUATOR_CONFIG.into();
+        e.report.evaluator_config = e.config.id().unwrap();
+        e.detail.config = e.report.evaluator_config.clone();
+        e.detail.report = e.report.record_digest().unwrap();
+        e
+    };
+    let (base, cand) = (as_v1(&base), as_v1(&cand));
+    assert!(matches!(
+        base.config.adapter.rules,
+        Some(AdapterRules::Bound(_))
+    ));
+    assert_eq!(
+        evaluate_gate(g, &base, &cand),
+        GateResult::Unknown {
+            reason: "the baseline's task adapter rules are unbound".into()
+        }
+    );
 }
 
 fn with_cases(
