@@ -451,3 +451,33 @@ fn zero_band_and_overflow_are_not_tolerance() {
     i.r.cohorts[0].metrics[0].pooled = FigureDoc::Value(f64::MAX);
     assert!(matches!(row(&i.build()).delta, FigureDoc::Unknown(_)));
 }
+
+/// 3.10: the two sides list the same metrics and the same cases, each once
+/// and in one order.
+#[test]
+fn refuses_unequal_metric_lists_and_case_lists() {
+    let refusal = |mut i: Inputs| {
+        i.bind();
+        diff(&i.b, &i.r, &i.config, &[&i.bcases[0]], &[&i.rcases[0]]).unwrap_err()
+    };
+    let mut i = Inputs::new(2);
+    i.r.cohorts[0].metrics[0].name = "acceptance_coverage".into();
+    assert_eq!(refusal(i), "metric lists differ");
+    let mut i = Inputs::new(2);
+    i.b.cohorts[0].metrics.clear();
+    assert_eq!(refusal(i), "metric lists differ");
+    let mut i = Inputs::new(2);
+    i.rcases[0].cases.swap(0, 1);
+    assert_eq!(refusal(i), "mixed-runs: case order differs between sides");
+    let mut i = Inputs::new(2);
+    for cases in [&mut i.bcases[0], &mut i.rcases[0]] {
+        cases.cases[1].case = "case-0".into();
+    }
+    assert_eq!(refusal(i), "duplicate case id");
+    let mut i = Inputs::new(2);
+    i.rcases[0].top_k = None;
+    assert_eq!(
+        refusal(i),
+        "mixed-runs: case order or top-k declaration differs"
+    );
+}

@@ -1085,6 +1085,13 @@ Engineering choices made by the implementing agent, not by the owner:
   units are declared comparable), not spec 004's rule that only refuses
   adding units across backends.
 
+**2026-12-26, test only (no claim of this spec changes).** Tests now hold what
+the runs of a set share (3.1.3); that an unknown charge makes the observed cost
+unknown (3.2.5); a slice's minimum (3.6.2); split roles and what enters the
+ledger (3.7); the counts a baseline records (3.8.2); that a set of another
+configuration is never reproducible (3.9.2); the lists a diff compares (3.10);
+and what a candidate row needs (3.11.1).
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child
