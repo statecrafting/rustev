@@ -712,7 +712,9 @@ sockets, and host-supplied client credentials.
    `failure{code, detail}`. Fields the caller may not read are absent, and
    absent stays missing. A field not requested, a duplicate entry not
    representable as spec 002 conflict, or an unknown field is
-   `malformed_response`.
+   `malformed_response`. Where an entry's `source` repeats the client's
+   credential or the principal reference, the stand-in of spec 009 3.9.1
+   and spec 020 3.6 takes its place, under their rule for an output.
 3. **Acquire** (`rustev.remote-context-acquire/1`). The client is an
    ordinary installed `AcquisitionSource` of spec 036 (3.12) whose
    descriptor is the one describe returned. Request: version, `SourceId`,
@@ -806,7 +808,9 @@ binding: `POST /rustev/remote-sink/1/<op>`, transport rules as 3.10.
 3. **Receipts and failures.** `accepted` yields receipt
    `remote-sink:<durability>:<digest>`, and `duplicate`
    `remote-sink:duplicate:<digest>`; each proves only what its state names
-   (spec 003 3.9.6, spec 010 3.6.2). `conflict` and `rejected` are errors
+   (spec 003 3.9.6, spec 010 3.6.2). A durability state that repeats the
+   client's credential stands in the receipt as `<redacted>`. `conflict` and
+   `rejected` are errors
    that did reach the sink; `transport_unsent` is an error that did not; a
    timeout or an interruption after request bytes is an error with
    `may_have_received: true`; `malformed_response` (an unparsable answer, or
@@ -1803,6 +1807,12 @@ Text only; the code did so.
 **2026-12-27, code (no requirement of this spec changes).** The refusal of a
 local embedding configuration that does not parse names the place and the kind
 of the error (spec 002, 3.2.6).
+
+**2026-12-27, amended in place.** 3.10.2 and 3.11.3: the source an accepted
+snapshot names and the durability state a receipt names hold no credential, and
+the source no principal reference. The text and the code land together, so this
+spec stays `complete`. Tests: `tests/context_client.rs` in
+`integrations/rustev-remote-http` and the unit tests of `src/sinks.rs`.
 
 ## Decisions at approval
 
