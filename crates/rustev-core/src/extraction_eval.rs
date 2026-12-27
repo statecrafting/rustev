@@ -50,6 +50,27 @@ impl Evaluation<'_> {
         }
     }
 
+    /// The masses a policy threshold on `<step>/<field>` reads, by option.
+    pub(super) fn extracted_masses(
+        &self,
+        field: &str,
+    ) -> Option<Result<Vec<(String, f64)>, Unresolved>> {
+        let distribution = self
+            .extraction
+            .distributions
+            .get(&format!("step:{field}"))?;
+        let FieldDistribution::Masses(masses) = distribution else {
+            return Some(Err(Unresolved::missing([field.to_string()])));
+        };
+        let options =
+            crate::extraction_compile::distribution_options(&self.compiled.plan.definition)
+                .remove(field)?;
+        Some(Ok(options
+            .into_iter()
+            .zip(masses.iter().copied())
+            .collect()))
+    }
+
     fn extraction_vocabularies(&self, id: &str) -> BTreeMap<String, Vec<String>> {
         self.extract_binding(id)
             .vocabularies

@@ -616,6 +616,53 @@ fn extraction_gate_covers_acquisition_fields_guards_and_stop_counts() {
     }
 }
 
+/// Spec 038, 3.9.1: a corroboration is read as its claim.
+#[test]
+fn acquisition_fields_guards_and_stop_counts_read_a_corroboration_as_its_claim() {
+    for widen in [false, true] {
+        for consumer in 0..3 {
+            let wire = |claim: &str| {
+                let mut d = serde_json::to_value(base(widen)).unwrap();
+                let input = |name: &str, provenance: &str| json!({"name":name,"type":"integer","provenance":[provenance],"freshness":"not_required"});
+                d["inputs"] = json!([
+                    input("model", "model-derived"),
+                    input("supplied", "user-supplied"),
+                    input("known", "system-of-record")
+                ]);
+                let step = json!({"ref":"step:checked"});
+                let guard = json!({"cmp":{"left":step,"op":"ge","right":{"lit":{"integer":1}}}});
+                let body = &mut d["steps"][0]["body"][if widen { "widen" } else { "acquire" }];
+                match (consumer, widen) {
+                    (0, true) => body["base_request"]["optional"] = step,
+                    (0, false) => body["request"]["optional"] = step,
+                    (1, true) => body["tiers"][0]["when"] = guard,
+                    (1, false) => body["when"] = guard,
+                    (_, true) => body["stop"] = json!({"unique_at_least":step}),
+                    (_, false) => body["stop"] = json!({"items_at_least":{"count":step}}),
+                }
+                d["steps"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!({"id":"checked","body":{
+                    "corroborate":{"claim":claim,"upgrade_to":"estimated","mode":"all",
+                    "on_contradiction":"abstain","by":[{"predicate":{"cmp":{
+                    "left":{"ref":"input:known"},"op":"ge","right":{"lit":{"integer":0}}}},
+                    "on_false":"contradicts"}]}}}));
+                serde_json::from_value::<Definition>(d).unwrap()
+            };
+            let e = run(&wire("input:model")).unwrap_err();
+            assert_eq!(
+                e.category,
+                Category::UnacceptedModelValue,
+                "{widen}/{consumer}: {e}"
+            );
+            assert_eq!(e.subject, "step:lookup");
+            assert_eq!(e.detail, "model value input:model requires acceptance");
+            run(&wire("input:supplied")).unwrap_or_else(|e| panic!("{widen}/{consumer}: {e}"));
+        }
+    }
+}
+
 #[test]
 fn accepted_model_input_can_feed_request_guard_and_stop() {
     let mut d = base(false);

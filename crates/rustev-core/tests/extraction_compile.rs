@@ -1735,3 +1735,467 @@ fn a_mass_condition_without_an_eligible_distribution_is_a_kind_mismatch() {
         }
     }
 }
+
+/// Spec 038, 3.4.7 and 3.9.1: a fan-out reads values, so an extracted list
+/// needs an accept step before a semantic step fans out over it.
+#[test]
+fn a_semantic_fan_out_reads_an_extracted_list_through_acceptance() {
+    let fan_out = |over: &str| {
+        let mut d = acceptance_fixture();
+        acceptance(&mut d).field = "step:request_filters/features".into();
+        acceptance(&mut d).validate = rustev_contract::extraction::Validation::None;
+        d.limits.max_semantic_requests = 64;
+        d.limits.max_projection_bytes = 1_000_000;
+        let mut s = common::semantic(
+            rustev_contract::definition::Operation::Classify,
+            "synthetic/1",
+            "choose",
+            &["a", "b"],
+            rustev_contract::definition::RequiredKind::Label,
+            &[],
+        );
+        s.for_each =
+            serde_json::from_value(json!([{"over":over,"bind":"c","items":"none"}])).unwrap();
+        d.steps.push(rustev_contract::definition::StepDecl {
+            id: "each".into(),
+            body: StepBody::Semantic(s),
+        });
+        compile_with_extraction_documents(
+            &d,
+            &[descriptor(), common::label_only()],
+            &[],
+            &[],
+            None,
+            &[prompt()],
+            &[],
+        )
+    };
+    let r = fan_out("step:request_filters/features").unwrap_err();
+    assert_eq!(r.category, C::UnacceptedModelValue, "{r}");
+    assert_eq!(r.subject, "step:each");
+    let accepted = acceptance_fixture().steps[1].id.clone();
+    fan_out(&format!("step:{accepted}")).unwrap();
+}
+
+/// Spec 038, 3.4.7 and 3.6.4: a policy reads an extracted field's
+/// distribution through a mass condition only.
+#[test]
+fn a_top_label_condition_over_an_extracted_field_needs_acceptance() {
+    let (mut d, b) = distribution_fixture();
+    mass_condition(&mut d, "true");
+    compiled(&d, &prompt(), &b, &[]).unwrap();
+    for when in [
+        json!({"top_label":{"step":"request_filters/insufficient","label":"true"}}),
+        json!({"not":{"any":[{"top_label":{"step":"request_filters/insufficient","label":"true"}}]}}),
+    ] {
+        d.policy.rules[0].when = serde_json::from_value(when).unwrap();
+        let r = compiled(&d, &prompt(), &b, &[]).unwrap_err();
+        assert_eq!(r.category, C::UnacceptedModelValue, "{r}");
+        assert!(r.detail.contains("request_filters/insufficient"), "{r}");
+    }
+}
+
+/// Spec 038, 3.4.7: a corroboration step's value is its claim, so an
+/// extracted claim is accepted first.
+#[test]
+fn a_corroboration_claims_an_extracted_value_through_acceptance() {
+    let claiming = |claim: &str| {
+        let mut d = acceptance_fixture();
+        let mut known = d.inputs[0].clone();
+        known.name = "known".into();
+        d.inputs.push(known);
+        acceptance(&mut d).field = "step:request_filters/area_name".into();
+        acceptance(&mut d).validate = rustev_contract::extraction::Validation::None;
+        d.steps.push(
+            serde_json::from_value(json!({"id":"checked","body":{"corroborate":{
+                "claim":claim,"upgrade_to":"estimated","mode":"all","on_contradiction":"abstain",
+                "by":[{"predicate":{"cmp":{"left":{"ref":"input:known"},"op":"ne",
+                    "right":{"lit":{"text":"none"}}}},"on_false":"contradicts"}]}}}))
+            .unwrap(),
+        );
+        compiled(&d, &prompt(), &descriptor(), &[])
+    };
+    for claim in [
+        "step:request_filters/area_name",
+        "step:request_filters/window/start",
+        "step:request_filters/features",
+        "step:request_filters",
+    ] {
+        let r = claiming(claim).unwrap_err();
+        assert_eq!(r.category, C::UnacceptedModelValue, "{claim}: {r}");
+        assert_eq!(r.subject, "step:checked");
+        assert!(r.detail.contains(claim), "{r}");
+    }
+    claiming("step:window_ok").unwrap();
+    claiming("input:message").unwrap();
+}
+
+/// Spec 038, 3.4.7: candidates are values a model step reads, so an extracted
+/// list is accepted before either rank form orders it.
+#[test]
+fn rank_candidates_name_an_extracted_list_through_acceptance() {
+    use rustev_contract::{
+        definition::{Candidates, Operation, RequiredKind},
+        descriptor::OutputKind,
+    };
+    let text_list = || rustev_contract::extraction::ExtractionField {
+        name: "names".into(),
+        ty: T::List {
+            item: Box::new(T::Text { max_bytes: 32 }),
+            max_items: 3,
+        },
+    };
+    for field in ["features", "names"] {
+        let raw = format!("step:request_filters/{field}");
+        for semantic in [false, true] {
+            let ranked = |candidates: &str| {
+                let (mut d, mut b) = ranking_fixture();
+                d.limits.max_projection_bytes = 1_000_000;
+                b.input_limit.max_bytes = 1_000_000;
+                b.operations
+                    .push(common::support(Operation::Rank, OutputKind::Scores, 64));
+                extract(&mut d).output.fields.push(text_list());
+                let mut accepting = acceptance_fixture().steps.remove(1);
+                let StepBody::AcceptModelDerived(a) = &mut accepting.body else {
+                    panic!()
+                };
+                a.field = raw.clone();
+                a.validate = rustev_contract::extraction::Validation::None;
+                d.steps.insert(1, accepting);
+                if semantic {
+                    let mut s = common::semantic(
+                        Operation::Rank,
+                        "fit",
+                        "Which fits?",
+                        &[],
+                        RequiredKind::Scores,
+                        &[],
+                    );
+                    s.candidates = Candidates::From(candidates.into());
+                    d.steps[3].body = StepBody::Semantic(s);
+                } else {
+                    let StepBody::Rank(r) = &mut d.steps[3].body else {
+                        panic!()
+                    };
+                    r.candidates = candidates.into();
+                }
+                compiled(&d, &prompt(), &b, &[])
+            };
+            let r = ranked(&raw).unwrap_err();
+            assert_eq!(r.category, C::UnacceptedModelValue, "{raw} {semantic}: {r}");
+            assert_eq!(r.subject, "step:ranked");
+            assert!(r.detail.contains(&raw), "{r}");
+            ranked("step:window_ok").unwrap();
+            ranked("step:pool").unwrap();
+        }
+    }
+}
+
+/// `checked` corroborates `claim` against `known`; `r` proposes `read`.
+fn corroborating(claim: &str, read: &str, extra: serde_json::Value) -> serde_json::Value {
+    let mut d = acceptance_fixture();
+    acceptance(&mut d).field = "input:hint".into();
+    acceptance(&mut d).validate = rustev_contract::extraction::Validation::None;
+    let mut d = serde_json::to_value(d).unwrap();
+    let text = |name: &str, provenance: &str| {
+        json!({"name":name,"type":{"text":{"max_bytes":32}},"provenance":[provenance],
+            "freshness":"not_required"})
+    };
+    let inputs = d["inputs"].as_array_mut().unwrap();
+    inputs.push(text("hint", "model-derived"));
+    inputs.push(text("known", "system-of-record"));
+    let steps = d["steps"].as_array_mut().unwrap();
+    steps.push(corroboration("checked", claim));
+    steps.extend(extra.as_array().unwrap().clone());
+    d["policy"]["on_unresolved"] = steps
+        .iter()
+        .map(|s| format!("step:{}", s["id"].as_str().unwrap()))
+        .chain(["input:hint".into(), "input:known".into()])
+        .map(|t| json!({"target":t,"reasons":"any","action":{"escalate":{"reason":"unresolved"}}}))
+        .collect();
+    d["policy"]["rules"] = json!([{"id":"r","when":"always","then":{"propose":{"action":"a",
+        "params":[{"name":"v","value":{"ref":read}}]}}}]);
+    d
+}
+fn corroboration(id: &str, claim: &str) -> serde_json::Value {
+    json!({"id":id,"body":{"corroborate":{"claim":claim,"upgrade_to":"estimated","mode":"all",
+        "on_contradiction":"abstain","by":[{"predicate":{"cmp":{"left":{"ref":"input:known"},
+            "op":"ne","right":{"lit":{"text":"none"}}}},"on_false":"contradicts"}]}}})
+}
+fn covering_check(d: &mut serde_json::Value, subject: &str) {
+    d["actionability"] = json!({
+        "caller_controlled":[],"remediations":[],"questions":[],"constraint_groups":[],
+        "checks":[{"id":"guard","subject":subject,
+            "test":{"cmp":{"left":{"ref":"input:known"},"op":"ne","right":{"lit":{"text":"none"}}}},
+            "on_fail":{"by_provenance":{"model-derived":"abstain"},"default":"none"}}]});
+}
+fn compile_wire(
+    d: serde_json::Value,
+    b: &rustev_contract::descriptor::BackendDescriptor,
+) -> Result<(), Refusal> {
+    compiled(&serde_json::from_value(d).unwrap(), &prompt(), b, &[]).map(|_| ())
+}
+
+/// Spec 038, 3.9.1: an exact consumer that reads a corroboration's result
+/// reads its claim, through any number of corroborations.
+#[test]
+fn a_corroboration_is_read_as_its_claim() {
+    let b = descriptor();
+    let ne =
+        |read: &str| json!({"cmp":{"left":{"ref":read},"op":"ne","right":{"lit":{"text":"x"}}}});
+    // Each consumer of `read`, with the subject its refusal names.
+    let consumers = |claim: &str, read: &str, extra: serde_json::Value| {
+        let base = |read: &str| corroborating(claim, read, extra.clone());
+        let on = |when: serde_json::Value| {
+            let mut d = base("input:known");
+            let rules = d["policy"]["rules"].as_array_mut().unwrap();
+            let mut first = rules[0].clone();
+            first["id"] = json!("first");
+            first["when"] = when;
+            rules.insert(0, first);
+            d
+        };
+        let mut exact = base("input:known");
+        exact["steps"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id":"same","body":{"exact":{
+            "op":"compare","version":1,"args":{"predicate": ne(read)}}}}));
+        exact["policy"]["on_unresolved"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"target":"step:same",
+            "reasons":"any","action":{"escalate":{"reason":"unresolved"}}}));
+        [
+            ("policy:r/v", base(read)),
+            ("policy:first", on(json!({"exact": ne(read)}))),
+            ("policy:first", on(json!({"any": [{"exact": ne(read)}]}))),
+            ("step:same", exact),
+        ]
+    };
+    let twice = json!([corroboration("again", "step:checked")]);
+    for (read, extra) in [("step:checked", json!([])), ("step:again", twice)] {
+        for (subject, d) in consumers("input:hint", read, extra.clone()) {
+            let r = compile_wire(d.clone(), &b).unwrap_err();
+            assert_eq!(r.category, C::UnacceptedModelValue, "{read} {subject}: {r}");
+            assert_eq!(r.subject, subject, "{r}");
+            assert_eq!(r.detail, "model value input:hint requires acceptance");
+            // A check of the input that covers its class accepts it.
+            let mut covered = d;
+            covering_check(&mut covered, "hint");
+            compile_wire(covered, &b).unwrap();
+        }
+        for claim in ["step:window_ok", "input:message"] {
+            for (subject, d) in consumers(claim, read, extra.clone()) {
+                compile_wire(d, &b).unwrap_or_else(|r| panic!("{claim} {read} {subject}: {r}"));
+            }
+        }
+    }
+    // A presence-only read is no reader (3.9.1).
+    let mut presence = corroborating("input:hint", "input:known", json!([]));
+    presence["steps"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"there","body":{"exact":{
+        "op":"field_presence","version":1,"args":{"inputs":["input:hint"]}}}}));
+    compile_wire(presence, &b).unwrap();
+}
+
+/// Spec 038, 3.9.1: a model step's projection may read an input that accepts
+/// `model-derived`, and so a corroboration of one.
+#[test]
+fn a_model_step_reads_a_corroborated_model_input() {
+    for read in ["input:hint", "step:checked"] {
+        let (d, b) = ranking_fixture();
+        let mut d = serde_json::to_value(d).unwrap();
+        d["inputs"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"name":"hint","type":{"text":{"max_bytes":8}},
+                "provenance":["model-derived"],"freshness":"not_required"}));
+        let mut c = corroboration("checked", "input:hint");
+        c["body"]["corroborate"]["by"][0]["predicate"]["cmp"]["left"]["ref"] =
+            json!("input:message");
+        let steps = d["steps"].as_array_mut().unwrap();
+        steps[2]["body"]["rank"]["project"] = json!([read]);
+        steps.push(c);
+        compile_wire(d, &b).unwrap_or_else(|r| panic!("{read}: {r}"));
+    }
+}
+
+/// Spec 038, 3.9.1: a ranking holds its candidates' ids, so a
+/// selection from it reads a corroborated list as its claim.
+#[test]
+fn a_ranking_of_a_corroborated_list_is_read_as_its_claim() {
+    let ranked = |claim: &str| {
+        let (d, b) = ranking_fixture();
+        let mut d = serde_json::to_value(d).unwrap();
+        for (name, class) in [("hints", "model-derived"), ("listed", "system-of-record")] {
+            d["inputs"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"name":name,"provenance":[class],
+                "type":{"list":{"item":{"text":{"max_bytes":8}},"max_items":5}},
+                "freshness":"not_required"}));
+        }
+        let steps = d["steps"].as_array_mut().unwrap();
+        let mut accepting = serde_json::to_value(acceptance_fixture().steps.remove(1)).unwrap();
+        accepting["body"]["accept_model_derived"]["field"] = json!("input:hints");
+        accepting["body"]["accept_model_derived"]["validate"] = json!("none");
+        steps.insert(1, accepting);
+        let mut c = corroboration("checked", claim);
+        c["body"]["corroborate"]["by"][0]["predicate"] = json!({"cmp":{"left":{"len":{"ref":"input:items"}},"op":"ge","right":{"lit":{"integer":0}}}});
+        steps.insert(2, c);
+        steps[4]["body"]["rank"]["candidates"] = json!("step:checked");
+        compile_wire(d, &b)
+    };
+    let r = ranked("input:hints").unwrap_err();
+    assert_eq!(r.category, C::UnacceptedModelValue, "{r}");
+    assert_eq!(r.subject, "step:chosen", "{r}");
+    assert_eq!(r.detail, "model value input:hints requires acceptance");
+    for claim in ["step:window_ok", "input:listed"] {
+        ranked(claim).unwrap_or_else(|r| panic!("{claim}: {r}"));
+    }
+}
+
+/// Spec 038, 3.9.3: an accepted value never feeds a selection-policy control,
+/// through a corroboration either.
+#[test]
+fn a_corroborated_accepted_value_cannot_control_selection_weights() {
+    let weighted = |class: &str, weights: &str| {
+        let mut d: serde_json::Value =
+            serde_json::from_str(include_str!("golden/lodging.definition.json")).unwrap();
+        d["schema"] = json!("rustev.definition/2");
+        for i in d["inputs"].as_array_mut().unwrap() {
+            if i["name"] == "traveler.claims" {
+                i["provenance"] = json!([class]);
+            }
+        }
+        let wire = d
+            .to_string()
+            .replace("input:traveler.claims", "step:checked");
+        let mut d: serde_json::Value = serde_json::from_str(&wire).unwrap();
+        for s in d["steps"].as_array_mut().unwrap() {
+            if s["id"] == "ranking" {
+                s["body"]["exact"]["args"]["components"][0]["source"]["proposition_mean"]["weights"]
+                    ["list"] = json!(weights);
+            }
+        }
+        let accepted = json!({"id":"accepted","body":{"accept_model_derived":{
+            "field":"input:traveler.claims","validate":"none","min_mass":"none","on_fail":"unresolved"}}});
+        let model = class == "model-derived";
+        let mut c = corroboration(
+            "checked",
+            if model {
+                "step:accepted"
+            } else {
+                "input:traveler.claims"
+            },
+        );
+        c["body"]["corroborate"]["by"][0]["predicate"] = json!({"cmp":{
+            "left":{"ref":"input:trip.party_size"},"op":"ge","right":{"lit":{"integer":1}}}});
+        let steps = d["steps"].as_array_mut().unwrap();
+        if model {
+            steps.push(accepted);
+        }
+        steps.push(c);
+        rustev_core::compile(
+            &serde_json::from_value(d).unwrap(),
+            &common::descriptors(),
+            &[],
+        )
+    };
+    let r = weighted("model-derived", "step:checked").unwrap_err();
+    assert_eq!(r.category, C::UnacceptedModelValue, "{r}");
+    assert_eq!(r.subject, "step:ranking");
+    assert_eq!(
+        r.detail,
+        "policy_control: model value step:accepted requires acceptance"
+    );
+    weighted("attributed-claim", "step:checked").unwrap();
+}
+
+/// Spec 038, 3.9.1 and 3.9.2: a template parameter bound to a corroboration
+/// is bound to its claim.
+#[test]
+fn a_template_parameter_reads_a_corroboration_as_its_claim() {
+    let mut p = prompt();
+    p.params = serde_json::from_value(json!([{"name":"n","type":"integer"}])).unwrap();
+    p.instructions = "Extract {{param.n}} filters.".into();
+    let bound = |claim: &str| {
+        let mut d = fixture();
+        let template = &mut extract(&mut d).template;
+        template.digest = p.id().unwrap();
+        template.params.insert(
+            "n".into(),
+            serde_json::from_value(json!("step:checked")).unwrap(),
+        );
+        let mut d = serde_json::to_value(d).unwrap();
+        for (name, provenance) in [
+            ("hint", "model-derived"),
+            ("supplied", "user-supplied"),
+            ("known", "system-of-record"),
+        ] {
+            d["inputs"].as_array_mut().unwrap().push(
+                json!({"name":name,"type":"integer","provenance":[provenance],
+                    "freshness":"not_required"}),
+            );
+        }
+        let mut step = corroboration("checked", claim);
+        step["body"]["corroborate"]["by"][0]["predicate"]["cmp"]["right"] =
+            json!({"lit":{"integer":0}});
+        d["steps"].as_array_mut().unwrap().push(step);
+        d["steps"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id":"hint_ok","body":{
+            "accept_model_derived":{"field":"input:hint","validate":"none","min_mass":"none",
+            "on_fail":"unresolved"}}}));
+        serde_json::from_value::<Definition>(d).unwrap()
+    };
+    for claim in ["input:hint", "step:hint_ok"] {
+        let e = compiled(&bound(claim), &p, &descriptor(), &[]).unwrap_err();
+        assert_eq!(e.category, C::UnacceptedModelValue, "{e}");
+        assert_eq!(e.subject, "step:request_filters");
+        assert_eq!(
+            e.detail,
+            format!("policy_control: model value {claim} requires acceptance")
+        );
+    }
+    // A parameter names an input or an exact step (037, 3.3.3).
+    let e = compiled(&bound("input:supplied"), &p, &descriptor(), &[]).unwrap_err();
+    assert_eq!(e.category, C::Template, "{e}");
+    assert_eq!(e.detail, "template parameter is not exact-derived");
+}
+
+/// Spec 038, 3.9.1: a constraint check that names a corroboration is read as
+/// naming its claim. No check reads a step (033), whatever its claim is.
+#[test]
+fn a_constraint_check_reads_a_corroboration_as_its_claim() {
+    let b = descriptor();
+    for (claim, category, detail) in [
+        (
+            "input:hint",
+            C::UnacceptedModelValue,
+            "model value input:hint requires acceptance",
+        ),
+        (
+            "input:message",
+            C::KindMismatch,
+            "a check reads inputs, now and literals only",
+        ),
+    ] {
+        let mut d = corroborating(claim, "input:known", json!([]));
+        d["actionability"] = json!({
+            "caller_controlled":[],"remediations":[],"questions":[],
+            "constraint_groups":[{"name":"protected","checks":["guard"]}],
+            "checks":[{"id":"guard","subject":"known",
+                "test":{"cmp":{"left":{"ref":"step:checked"},"op":"ne",
+                    "right":{"lit":{"text":"none"}}}},
+                "on_fail":{"by_provenance":{},"default":"abstain"}}]});
+        let r = compile_wire(d, &b).unwrap_err();
+        assert_eq!(r.category, category, "{claim}: {r}");
+        assert_eq!(r.subject, "check:guard", "{r}");
+        assert!(r.detail.starts_with(detail), "{r}");
+    }
+}

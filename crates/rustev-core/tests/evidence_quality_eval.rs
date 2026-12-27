@@ -1523,8 +1523,14 @@ fn a_corroboration_step_has_its_claims_derivation_in_plan_and_evidence() {
         let mut v = base();
         v["inputs"][2]["provenance"] = accepted.clone();
         push_step(&mut v, corroborate("authoritative", "conflict"));
-        // A step computed from the corroborated value is mixed.
+        // A step computed from the corroborated value is mixed. It reads the
+        // claim, which a check accepts (spec 038, 3.9.2).
         push_step(&mut v, is_centre());
+        v["actionability"] = json!({"caller_controlled": [], "remediations": [],
+            "questions": [], "constraint_groups": [], "checks": [{"id": "district",
+                "subject": "district", "on_fail": {"by_provenance": {}, "default": "abstain"},
+                "test": {"cmp": {"left": {"len": {"ref": "input:centre_subareas"}}, "op": "ge",
+                    "right": {"lit": {"integer": 0}}}}}]});
         let mut srcs = sources();
         srcs[2].facts.as_mut().unwrap()[0].provenance = attested;
         let c = compile_with_sources(&def(&v), &[], &[], &srcs, None).unwrap();

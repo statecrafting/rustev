@@ -1034,16 +1034,21 @@ pub(crate) fn op_reads(args: &OpArgs) -> Vec<Read> {
 pub(crate) fn cond_reads(c: &Cond, out: &mut Vec<Read>) {
     match c {
         Cond::Always => {}
+        // A path names an extracted field, whose own ceiling applies (spec
+        // 070, 3.8.3).
         Cond::TopLabel { step, .. }
         | Cond::MassAtLeast { step, .. }
         | Cond::TopMassBelow { step, .. }
-        | Cond::ExpectationAtLeast { step, .. } => out.push(Read {
-            base: format!("step:{step}"),
-            path: vec![],
-            mode: Mode::Whole,
-            require: None,
-            gate: true,
-        }),
+        | Cond::ExpectationAtLeast { step, .. } => {
+            let (id, path) = split_step(step);
+            out.push(Read {
+                base: format!("step:{id}"),
+                path,
+                mode: Mode::Whole,
+                require: None,
+                gate: true,
+            })
+        }
         Cond::Exact(p) => predicate_reads(p, None, true, out),
         // Reads its reference like any atomic condition (spec 033, 3.4.7).
         Cond::ProvenanceWithin { reference, .. } => out.push(Read {

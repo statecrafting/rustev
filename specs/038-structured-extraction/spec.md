@@ -1262,6 +1262,23 @@ refused as `kind_mismatch` (3.6.4). Tests:
 `crates/rustev-core/tests/extraction_compile.rs` and
 `crates/rustev-core/tests/extraction_evaluate.rs`.
 
+**2026-12-27, code (wording of 3.4.7, 3.6.4, 3.6.6 and 3.9.1, and of spec 032,
+3.7.1, to follow by amendment).** An extracted value is a corroboration's claim,
+a rank's `candidates`, a semantic fan-out or a `top_label` only through an
+accept step (category 27). A policy's mass condition reads the masses of the
+field it names and takes that field's grade; an absent distribution names its
+extraction as the model-derived source and is addressed to the host. Tests:
+`crates/rustev-core/tests/extraction_compile.rs`, `extraction_evaluate.rs` and
+`extraction_rules_2_grade.rs`.
+
+**2026-12-27, code (wording of 3.9.1 to follow by amendment).** A reader of a
+corroboration step reads its claim, through any number of corroborations, so an
+exact consumer of it is refused with category 27 while the claim is a model
+value without acceptance; the refusal names the claim. A ranking of a
+corroborated list is read the same way. A model step's projection may still read
+a corroborated input. An accepted claim compiles, except in a selection-policy
+control (3.9.3). Test: `crates/rustev-core/tests/extraction_compile.rs`.
+
 ## Decisions at approval
 
 Each is decided within this spec under the work order, inside the binding

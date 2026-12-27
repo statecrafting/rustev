@@ -619,27 +619,33 @@ pub(crate) fn model_gate(def: &Definition) -> Result<(), Refusal> {
     if def.schema != rustev_contract::schema::DEFINITION_V2 {
         return Ok(());
     }
-    fn model(def: &Definition, r: &str, inputs: bool, control: bool) -> bool {
-        if let Some(path) = r.strip_prefix("step:") {
-            let id = path.split('/').next().unwrap();
-            def.steps.iter().any(|s| {
-                s.id == id
-                    && (matches!(s.body, StepBody::Extract(_))
-                        || control && matches!(s.body, StepBody::AcceptModelDerived(_)))
-            })
-        } else {
-            let accepted = accepted_reference(def, r);
-            inputs
-                && (control || !accepted)
+    // The model value a reference reads, if it needs acceptance there. A
+    // corroboration is read as its claim (032, 3.7.5), and a ranking holds its
+    // candidates' ids; steps form no cycle, so the chain ends.
+    fn model<'a>(def: &'a Definition, r: &'a str, inputs: bool, control: bool) -> Option<&'a str> {
+        let Some(path) = r.strip_prefix("step:") else {
+            let needed = inputs
+                && (control || !accepted_reference(def, r))
                 && input_decl(def, r)
-                    .is_some_and(|i| i.provenance.contains(&ProvenanceClass::ModelDerived))
+                    .is_some_and(|i| i.provenance.contains(&ProvenanceClass::ModelDerived));
+            return needed.then_some(r);
+        };
+        let id = path.split('/').next()?;
+        match &def.steps.iter().find(|s| s.id == id)?.body {
+            StepBody::Extract(_) => Some(r),
+            StepBody::AcceptModelDerived(_) => control.then_some(r),
+            StepBody::Corroborate(c) => model(def, &c.claim, inputs, control),
+            // The order is the model's own: only what it orders needs
+            // acceptance.
+            StepBody::Rank(k) => model(def, &k.candidates, inputs, false),
+            _ => None,
         }
     }
     // Walk serialized, typed consumer subtrees only. Literal payloads and
     // presence predicates are terminal, even when their text looks like a ref.
     fn walk(def: &Definition, v: &J, inputs: bool, control: bool) -> Option<(String, bool)> {
         match v {
-            J::String(r) if model(def, r, inputs, control) => Some((r.clone(), control)),
+            J::String(r) => model(def, r, inputs, control).map(|m| (m.to_string(), control)),
             J::Array(a) => a.iter().find_map(|v| walk(def, v, inputs, control)),
             J::Object(m) => m
                 .iter()
@@ -743,14 +749,30 @@ pub(crate) fn model_gate(def: &Definition) -> Result<(), Refusal> {
                     )?;
                 }
             }
-            StepBody::Semantic(s) => check(
-                subject,
-                serde_json::to_value(&s.project).unwrap(),
-                false,
-                false,
-            )?,
-            StepBody::Corroborate(_) => {}
+            StepBody::Semantic(s) => {
+                check(
+                    subject.clone(),
+                    serde_json::to_value(&s.project).unwrap(),
+                    false,
+                    false,
+                )?;
+                // 3.4.7: a fan-out and the candidates read the listed values.
+                for f in &s.for_each {
+                    check(subject.clone(), J::String(f.over.clone()), false, false)?;
+                }
+                if let rustev_contract::definition::Candidates::From(from) = &s.candidates {
+                    check(subject, J::String(from.clone()), false, false)?;
+                }
+            }
+            // The step's value is its claim (032, 3.7.5).
+            StepBody::Corroborate(c) => check(subject, J::String(c.claim.clone()), false, false)?,
             StepBody::Rank(r) => {
+                check(
+                    subject.clone(),
+                    J::String(r.candidates.clone()),
+                    false,
+                    false,
+                )?;
                 check(
                     subject.clone(),
                     serde_json::to_value(&r.project).unwrap(),
@@ -767,6 +789,20 @@ pub(crate) fn model_gate(def: &Definition) -> Result<(), Refusal> {
                     check(subject, J::String(from.clone()), true, false)?;
                 }
             }
+        }
+    }
+    // 3.4.7: of the conditions naming a step, only a mass condition reads an
+    // extracted field without acceptance.
+    for (subject, c) in crate::quality::policy_conds(def) {
+        if let Some(step) = top_labels(c).into_iter().find(|step| {
+            step.contains('/') && model(def, &format!("step:{step}"), true, false).is_some()
+        }) {
+            return Err(Refusal {
+                category: Category::UnacceptedModelValue,
+                subject,
+                detail: format!("model value step:{step} requires acceptance"),
+                shortfalls: vec![],
+            });
         }
     }
     for r in &def.policy.rules {
@@ -912,6 +948,28 @@ pub(crate) fn fields_without_distribution(def: &Definition) -> Vec<String> {
                 .map(|f| format!("{}/{}", s.id, f.name))
         })
         .collect()
+}
+
+/// The steps a condition's `top_label` parts name.
+fn top_labels(c: &rustev_contract::definition::Cond) -> Vec<&str> {
+    use rustev_contract::definition::Cond;
+    match c {
+        Cond::TopLabel { step, .. } => vec![step],
+        Cond::All(cs) | Cond::Any(cs) => cs.iter().flat_map(top_labels).collect(),
+        Cond::Not(c) => top_labels(c),
+        _ => vec![],
+    }
+}
+
+/// The steps a condition's mass thresholds name.
+pub(crate) fn mass_steps(c: &rustev_contract::definition::Cond) -> Vec<&str> {
+    use rustev_contract::definition::Cond;
+    match c {
+        Cond::MassAtLeast { step, .. } | Cond::TopMassBelow { step, .. } => vec![step],
+        Cond::All(cs) | Cond::Any(cs) => cs.iter().flat_map(mass_steps).collect(),
+        Cond::Not(c) => mass_steps(c),
+        _ => vec![],
+    }
 }
 
 pub(crate) fn needs_logprobs(def: &Definition, id: &str) -> bool {
