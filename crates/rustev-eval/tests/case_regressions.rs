@@ -321,3 +321,59 @@ fn evaluated_three_run_unresolved_cases_and_definite_failure_verdicts() {
         }
     }
 }
+
+/// Spec 074, 3.2: over Rustev-evaluated sets, a case is excluded when spec
+/// 065 counts it as an upstream failure on the side that lacks its measure.
+#[test]
+fn an_upstream_failure_of_either_evaluated_side_is_excluded() {
+    let gate = |exclude: bool| {
+        let mut v = gate_value();
+        v["min_comparable_coverage"] = json!("0");
+        v["min_labeled_coverage"] = json!("0");
+        v["integrity"] = json!({"max_upstream_failures":1});
+        if exclude {
+            v["require"][0]["case_regressions"]["unresolved"] =
+                json!("exclude_failed_within_integrity");
+        }
+        parse(&v)
+    };
+    for (candidate, side) in [(false, "baseline"), (true, "candidate")] {
+        for (outcome, upstream) in [
+            ("abstention:backend_unavailable", true),
+            ("abstention:invalid_backend_output", true),
+            ("abstention:deadline_exceeded", true),
+            ("abstention:uncertain", false),
+        ] {
+            let mut f = Fixture::new();
+            let cases = if candidate { &mut f.cc } else { &mut f.bc };
+            cases.cases[1].measures.remove("mean_log_loss");
+            f.second_outcome(candidate, false);
+            let (e, cases) = if candidate {
+                (&mut f.c, &mut f.cc)
+            } else {
+                (&mut f.b, &mut f.bc)
+            };
+            e.detail.cases[1].outcome = outcome.into();
+            cases.cases[1].outcome = outcome.into();
+            Fixture::bind(e, cases);
+            let read = |exclude: bool| {
+                let s = f.select(&gate(exclude));
+                let clauses = &s.candidates[0].clauses;
+                let r = clauses.iter().find(|r| r.clause == "require[0]").unwrap();
+                (r.cases.clone().unwrap().unwrap(), s.exit_code())
+            };
+            let (cases, exit) = read(false);
+            assert_eq!((cases.unresolved.total, exit), (1, 12), "{side} {outcome}");
+            assert!(cases.excluded.is_none());
+            let (cases, exit) = read(true);
+            let excluded = cases.excluded.unwrap();
+            assert_eq!(excluded.total, u64::from(upstream), "{side} {outcome}");
+            assert_eq!(cases.unresolved.total, u64::from(!upstream));
+            assert_eq!(exit, if upstream { 0 } else { 12 });
+            if upstream {
+                let x = &excluded.list[0];
+                assert_eq!((x.case.as_str(), x.side.as_str()), ("b", side));
+            }
+        }
+    }
+}
