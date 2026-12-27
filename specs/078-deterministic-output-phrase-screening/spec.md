@@ -610,6 +610,12 @@ refused (3.1). Tests:
 `screening_compile::a_fallback_screener_meets_the_checks_of_the_bound_one` and
 `screen_tests::a_typed_program_of_another_schema_is_refused`.
 
+**2026-12-27, test only (no claim of this spec changes).** Rules no test
+held are now tested. Rule ids, field names, backend ids and policy versions
+are checked at every byte and at their lengths, and a refusal names the
+rule, pattern and atom (3.2). Only the whole screen projection is answered,
+and a text of exactly `max_text_bytes` is screened (3.3.1).
+
 ## Decisions at ratification
 
 The owner ratified this spec on 2026-12-16 (A-97), accepting each

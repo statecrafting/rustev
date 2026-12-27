@@ -543,6 +543,89 @@ fn validation_limits_at_and_past_their_bounds() {
 }
 
 #[test]
+fn names_are_checked_at_every_byte_and_refusals_say_where() {
+    let text = |t: &str| pat("none", "none", json!([{ "text": t }]));
+    let with_id = |id: &str| program("exact", json!([rule(id, json!("all"), vec![text("x")])]));
+    let with_field = |name: &str| {
+        let only = json!({ "only": ["ok", name] });
+        program("exact", json!([rule("a", only, vec![text("x")])]))
+    };
+    let with = |member: &str, value: &str| {
+        let mut p = with_id("a");
+        p[member] = json!(value);
+        p
+    };
+    // Rule ids: the first byte is a letter or digit, any other also `._-`.
+    for (id, ok) in [
+        ("0a", true),
+        ("a._-0", true),
+        (".a", false),
+        ("_a", false),
+        ("-a", false),
+        ("", false),
+        ("aB", false),
+        ("a b", false),
+        ("a\u{e9}", false),
+    ] {
+        assert_eq!(build(with_id(id)).is_ok(), ok, "rule id {id:?}");
+    }
+    // Field names: a letter, then letters, digits and `_`.
+    for (name, ok) in [
+        ("f".repeat(64), true),
+        ("f".repeat(65), false),
+        ("a_9".into(), true),
+        ("_a".into(), false),
+        ("aB".into(), false),
+        ("a-b".into(), false),
+        ("a.b".into(), false),
+        (String::new(), false),
+    ] {
+        assert_eq!(build(with_field(&name)).is_ok(), ok, "field {name:?}");
+    }
+    for (id, ok) in [
+        ("b".repeat(64), true),
+        ("b".repeat(65), false),
+        (String::new(), false),
+        (".a-0_".into(), true),
+    ] {
+        assert_eq!(
+            build(with("backend_id", &id)).is_ok(),
+            ok,
+            "backend id {id:?}"
+        );
+    }
+    // The policy version is visible ASCII, `!` to `~`.
+    for (version, ok) in [
+        ("!~", true),
+        ("V.1", true),
+        ("v\u{7f}", false),
+        ("v\u{1f}", false),
+        ("v\u{e9}", false),
+    ] {
+        assert_eq!(
+            build(with("policy_version", version)).is_ok(),
+            ok,
+            "policy version {version:?}"
+        );
+    }
+    // A refusal names the rule, pattern and atom, each by its index.
+    let rules = json!([
+        rule("a", json!("all"), vec![text("x")]),
+        rule(
+            "b",
+            json!("all"),
+            vec![pat(
+                "none",
+                "none",
+                json!([{ "text": "x" }, "digits", { "text": "" }])
+            )]
+        ),
+    ]);
+    let e = build(program("exact", rules)).unwrap_err();
+    assert_eq!(e.at, "rules[1].any[0].atoms[2]");
+}
+
+#[test]
 fn documents_parse_strictly() {
     let mut p = program(
         "exact",
