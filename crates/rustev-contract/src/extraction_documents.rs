@@ -420,15 +420,15 @@ fn month_tables(tables: &BTreeMap<String, Vec<Vec<String>>>) -> Result<(), Strin
     }
     for (name, months) in tables {
         if !table_name(name) {
-            return Err(format!("invalid month table name {name:?}"));
+            return Err("invalid month table name".into());
         }
         if months.len() != 12 {
-            return Err(format!("month table {name} must have exactly 12 entries"));
+            return Err("a month table must have exactly 12 entries".into());
         }
         let mut seen = BTreeSet::new();
         for names in months {
             if !(1..=4).contains(&names.len()) {
-                return Err(format!("a month of table {name} must have 1 to 4 names"));
+                return Err("a month of a table must have 1 to 4 names".into());
             }
             for n in names {
                 if !(1..=16).contains(&n.len())
@@ -438,10 +438,10 @@ fn month_tables(tables: &BTreeMap<String, Vec<Vec<String>>>) -> Result<(), Strin
                             || matches!(b, b' ' | b',' | b'.' | b'/' | b'-')
                     })
                 {
-                    return Err(format!("invalid month name {n:?} in table {name}"));
+                    return Err("invalid month name".into());
                 }
                 if !seen.insert(n.to_ascii_lowercase()) {
-                    return Err(format!("month name {n:?} repeats in table {name}"));
+                    return Err("a month name repeats in its table".into());
                 }
             }
         }

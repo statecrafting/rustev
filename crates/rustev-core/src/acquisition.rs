@@ -85,8 +85,13 @@ pub(crate) fn refs(body: &StepBody) -> Vec<String> {
 pub(crate) fn structure(id: &str, body: &StepBody) -> Result<(), Refusal> {
     let Some(l) = limits(body) else { return Ok(()) };
     // The public typed constructors must obey the same bounds as wire input.
-    serde_json::from_value::<AcquisitionLimits>(serde_json::to_value(l).unwrap())
-        .map_err(|e| err(C::InvalidAcquisition, id, e.to_string()))?;
+    serde_json::from_value::<AcquisitionLimits>(serde_json::to_value(l).unwrap()).map_err(|e| {
+        err(
+            C::InvalidAcquisition,
+            id,
+            rustev_contract::bounded::refusal_text(&e),
+        )
+    })?;
     for e in expressions(body) {
         expr::expr_structure(e).map_err(|e| err(C::InvalidAcquisition, id, e))?;
     }
@@ -117,7 +122,13 @@ pub(crate) fn structure(id: &str, body: &StepBody) -> Result<(), Refusal> {
         serde_json::from_value::<rustev_contract::acquisition_step::Widen>(
             serde_json::to_value(w).unwrap(),
         )
-        .map_err(|e| err(C::InvalidAcquisition, id, e.to_string()))?;
+        .map_err(|e| {
+            err(
+                C::InvalidAcquisition,
+                id,
+                rustev_contract::bounded::refusal_text(&e),
+            )
+        })?;
         let mut names = BTreeSet::new();
         for g in &w.protected {
             if !w.groups.contains_key(g) {

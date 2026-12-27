@@ -148,7 +148,10 @@ pub fn select_template(
                 v["version"].as_str().unwrap_or("?")
             );
             let binding: ProfileDefinition = serde_json::from_value(v["definition"].clone())
-                .map_err(|e| refusal(3, C::InvalidProfile, subject.clone(), e))?;
+                .map_err(|e| {
+                    let text = rustev_contract::bounded::refusal_text(&e);
+                    refusal(3, C::InvalidProfile, subject.clone(), text)
+                })?;
             Ok::<_, InstantiationRefusal>((binding, subject))
         })
         .transpose()?;

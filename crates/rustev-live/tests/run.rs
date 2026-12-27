@@ -2767,3 +2767,201 @@ async fn reusing_an_open_journal_reports_earlier_for_the_next_run() {
     assert_eq!(next.journal.id, first.journal.id);
     assert_eq!(next.journal_before, first.journal_after);
 }
+
+/// A candidate whose plan has one generation step, and its backend's
+/// descriptor under support routing's identity.
+fn generation_candidate() -> (
+    rustev_core::Compiled,
+    rustev_contract::descriptor::BackendDescriptor,
+) {
+    use rustev_contract::definition::Operation;
+    use rustev_contract::descriptor::{OutputKind, TextStructure};
+    use rustev_contract::generation::PromptTemplate;
+    let mut d = common::support_routing();
+    d.schema = "rustev.definition/2".into();
+    d.policy = serde_json::from_value(json!({"on_unresolved":[],"rules":[{"id":"default",
+        "when":"always","then":{"propose":{"action":"recommend","params":[]}}}],"adjustments":[]}))
+    .unwrap();
+    let template: PromptTemplate = serde_json::from_value(json!({
+        "schema":"rustev.prompt-template/1","id":"item-text","version":"1.0.0",
+        "instructions":"Describe the item.","params":[]}))
+    .unwrap();
+    let mut step: serde_json::Value = serde_json::from_str(include_str!(
+        "../../rustev-contract/tests/fixtures/generate-step.json"
+    ))
+    .unwrap();
+    let body = &mut step["body"]["generate"];
+    body["for_each"] = json!("none");
+    body["template"]["params"] = json!({});
+    body["template"]["digest"] = json!(template.id().unwrap());
+    body["projection"] = json!([]);
+    body["carry"] = json!([]);
+    body["backstop"]["fields"] =
+        json!({"headline":{"text":"An option"},"why":{"text":"A useful choice."}});
+    d.steps = vec![serde_json::from_value(step).unwrap()];
+    let mut b = linear_head();
+    b.operations = vec![support(
+        Operation::Generate,
+        OutputKind::TextRecord {
+            structure: TextStructure::JsonSchema,
+            max_output_bytes: 4096,
+            languages: vec!["en-GB".into()],
+            streaming: false,
+        },
+        32,
+    )];
+    let compiled = rustev_core::compile_with_templates(
+        &d,
+        std::slice::from_ref(&b),
+        &[],
+        &[],
+        None,
+        &[template],
+    )
+    .unwrap();
+    (compiled, b)
+}
+
+/// The same for one extraction step, spec 041's acceptance plan.
+fn extraction_candidate() -> rustev_core::Compiled {
+    use rustev_contract::definition::Operation;
+    use rustev_contract::descriptor::{OutputKind, TextStructure};
+    let plan: rustev_contract::plan::Plan = serde_json::from_str(include_str!(
+        "../../rustev-core/tests/golden/acceptance.plan.json"
+    ))
+    .unwrap();
+    let rustev_contract::plan::PlanStepDetail::Extract(e) = &plan.steps[0].detail else {
+        panic!()
+    };
+    let mut b = linear_head();
+    b.operations = vec![support(
+        Operation::Extract,
+        OutputKind::TypedRecord {
+            structure: TextStructure::JsonSchema,
+            max_output_bytes: 65536,
+            max_options: 32,
+            option_logprobs: true,
+        },
+        32,
+    )];
+    rustev_core::compile::compile_with_extraction_documents(
+        &plan.definition,
+        &[b],
+        &[],
+        &[],
+        None,
+        std::slice::from_ref(&e.template),
+        &[serde_json::from_value(json!({"schema":"rustev.extract-rules/1",
+            "name":"filters-fallback","version":"1","sources":[{"name":"text","ref":"input:message"}],
+            "fields":[{"field":"party_size","rules":[{"name":"party","when":"always",
+            "then":{"integer_after":{"source":"text","terms":["party"],"max_digits":2}}}]}]}))
+        .unwrap()],
+    )
+    .unwrap()
+}
+
+/// Spec 026, 3.3: a candidate with a generation or extraction step is refused
+/// before the run directory, the journal or the runtime is touched, alone or
+/// beside a candidate that can run; a semantic candidate is prepared.
+#[test]
+fn a_candidate_with_a_generation_or_extraction_step_is_refused_before_the_journal() {
+    for (step, candidate) in [
+        ("item_text", generation_candidate().0),
+        ("request_filters", extraction_candidate()),
+    ] {
+        for beside in [false, true] {
+            let dir = Dir::new();
+            let mut s = spec();
+            if !beside {
+                s.candidates.clear();
+            }
+            s.candidates.insert("b".into(), candidate.clone());
+            let refusal = prepare(s, dir.options()).err().expect("refused");
+            assert_eq!(
+                (refusal.status, refusal.subject),
+                ("invalid_input", "live-config")
+            );
+            assert!(refusal.detail.contains("b: "), "{refusal}");
+            assert!(refusal.detail.contains(step), "{refusal}");
+            assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 0);
+        }
+    }
+    let dir = Dir::new();
+    prepare(spec(), dir.options()).unwrap();
+}
+
+/// The public probe refuses the same candidates before a call, a question
+/// or a reservation.
+#[tokio::test(flavor = "current_thread")]
+async fn a_probe_of_a_generation_candidate_is_refused_before_any_call() {
+    let dir = Dir::new();
+    let s = spec();
+    let (compiled, descriptor) = generation_candidate();
+    let head = Scripted::new(descriptor, |_| panic!("nothing is sent"));
+    let r = rig(config(8, 0, 1), &[(head.clone(), 8)]);
+    let journal = dir.journal();
+    let before = std::fs::read(dir.0.join("journal")).unwrap();
+    let gate = rustev_live::JournalGate::new(journal, "run", 1_000).unwrap();
+    let refusal = rustev_live::probe::probe(
+        rustev_live::probe::ProbeInputs {
+            runtime: &r.rt,
+            config: &s.config,
+            candidates: &BTreeMap::from([("a".to_string(), compiled)]),
+            snapshot: &s.probe_snapshot,
+            acquisition_pages: &[],
+            evaluation_time: ts(NOW),
+            principal_handle: s.principal_handle.clone(),
+            subject: s.subject.clone(),
+            scope: s.scope.clone(),
+            clock: &r.clock,
+        },
+        &Untouched,
+        &gate,
+        &CancelSignal::new(),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(refusal.subject, "live-config");
+    assert!(refusal.detail.contains("item_text"), "{refusal}");
+    assert!(head.dispatched().is_empty());
+    assert_eq!(std::fs::read(dir.0.join("journal")).unwrap(), before);
+}
+
+/// A candidate that screens its inputs is refused where a generation step
+/// is: before the run directory, the journal or the runtime is touched.
+#[test]
+fn a_candidate_with_input_screening_is_refused_before_the_journal() {
+    use rustev_contract::definition::{Definition, Operation};
+    use rustev_contract::descriptor::{Isolation, OutputKind, ScreenProfile, ScreenScope};
+    let mut screener = label_only();
+    screener.backend_id = "screen".into();
+    let mut operation = support(Operation::Proposition, OutputKind::Screen, 2);
+    operation.isolation = Some(Isolation::PerItem);
+    operation.screen = Some(ScreenProfile {
+        policy_version: "synthetic/1".into(),
+        categories: vec!["injection".into()],
+        max_text_bytes: 48,
+        text_unit_bytes: 16,
+        scope: ScreenScope::Value,
+    });
+    screener.operations = vec![operation];
+    let definition = Definition::parse(include_bytes!(
+        "../../rustev-core/tests/golden/screening.definition.json"
+    ))
+    .unwrap();
+    let candidate = rustev_core::compile(&definition, &[screener], &[]).unwrap();
+    let step = candidate.plan.screening.as_ref().unwrap().steps[0]
+        .step
+        .clone();
+    let dir = Dir::new();
+    let mut s = spec();
+    s.candidates.insert("b".into(), candidate);
+    let refusal = prepare(s, dir.options()).err().expect("refused");
+    assert_eq!(
+        (refusal.status, refusal.subject),
+        ("invalid_input", "live-config")
+    );
+    assert!(refusal.detail.contains("b: "), "{refusal}");
+    assert!(refusal.detail.contains(&step), "{refusal}");
+    assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 0);
+}

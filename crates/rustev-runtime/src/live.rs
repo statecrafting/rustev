@@ -151,7 +151,8 @@ pub struct LiveRequest {
 /// or spent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LiveRefusal {
-    /// A declared source has no unique posture in the gated request.
+    /// The plan acquires, and the request has no spend gate or no unique
+    /// posture for a declared source.
     SpendAcquisitionUnsupported,
     /// The decision id is the historical decision's.
     HistoricalDecisionId,
@@ -180,9 +181,9 @@ pub enum LiveRefusal {
 impl fmt::Display for LiveRefusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            LiveRefusal::SpendAcquisitionUnsupported => {
-                f.write_str("gated live acquisition dispatch is not implemented")
-            }
+            LiveRefusal::SpendAcquisitionUnsupported => f.write_str(
+                "live acquisitions need a spend gate and exactly one posture for each source",
+            ),
             LiveRefusal::HistoricalDecisionId => {
                 f.write_str("a live re-execution needs a new decision id, not the historical one")
             }
@@ -332,8 +333,9 @@ impl LiveCtx<'_> {
         bound: CostBound,
         reserved: u64,
     ) -> Result<Option<crate::spend::HeldSpend<'_>>, ()> {
+        // An ungated plan with acquisitions was refused before admission.
         let Some(spend) = self.spend else {
-            return Ok(None);
+            return Err(());
         };
         let refuse = |code: &str| {
             self.acquisition_refusals
@@ -614,6 +616,31 @@ fn worst_case_attempts(plan: &PreparedPlan) -> u64 {
     }
 }
 
+/// A step whose requests no live entry point puts to the host: generation and
+/// extraction, which run outside the path that authorizes an attempt.
+fn unauthorized_step(plan: &PreparedPlan) -> Option<&str> {
+    plan.compiled()
+        .plan
+        .steps
+        .iter()
+        .find(|s| {
+            matches!(
+                s.detail,
+                PlanStepDetail::Generate(_) | PlanStepDetail::Extract(_)
+            )
+        })
+        .map(|s| s.id.as_str())
+}
+
+/// Whether the plan calls any acquisition source.
+fn acquires(plan: &PreparedPlan) -> bool {
+    plan.compiled()
+        .plan
+        .acquisitions
+        .as_ref()
+        .is_some_and(|a| !a.is_empty())
+}
+
 impl Runtime {
     /// Re-execute a decision shape live (spec 026): a new decision, under
     /// fresh bounds, with the host authorizing every external attempt
@@ -623,8 +650,10 @@ impl Runtime {
     ///
     /// Refused before admission, with nothing presented or spent: a reused
     /// historical decision id, a snapshot whose computed identity is not the
-    /// stated one, an invalid capture configuration, a plan whose proposals
-    /// exceed the document bound, and every admission refusal of `decide`.
+    /// stated one, an invalid capture configuration, a plan with a generation
+    /// or extraction step or input screening, a plan with an acquisition (use
+    /// `reexecute_live_with_sources`), a plan whose proposals exceed the
+    /// document bound, and every admission refusal of `decide`.
     ///
     /// ```no_run
     /// # async fn f(rt: &rustev_runtime::Runtime, plan: &rustev_runtime::PreparedPlan,
@@ -683,13 +712,7 @@ impl Runtime {
         cancel: &CancelSignal,
         spend: crate::LiveSpend<'_>,
     ) -> Result<LiveResult, LiveRefusal> {
-        if plan
-            .compiled()
-            .plan
-            .acquisitions
-            .as_ref()
-            .is_some_and(|a| !a.is_empty())
-        {
+        if acquires(plan) {
             return Err(LiveRefusal::SpendAcquisitionUnsupported);
         }
         self.reexecute_live_with_sources(
@@ -727,6 +750,25 @@ impl Runtime {
         spend: Option<crate::LiveSpend<'_>>,
         sources: crate::LiveSources<'_>,
     ) -> Result<(LiveResult, SourceOutcome), LiveRefusal> {
+        if let Some(step) = unauthorized_step(plan) {
+            return Err(LiveRefusal::Rejected(crate::Rejection::InvalidRequest(
+                format!("a live re-execution cannot run the generation or extraction step {step}"),
+            )));
+        }
+        // Input screening lowers to steps the definition does not name, so
+        // there is no operation to put to the host for them.
+        if let Some(screening) = &plan.compiled().plan.screening {
+            return Err(LiveRefusal::Rejected(crate::Rejection::InvalidRequest(
+                format!(
+                    "a live re-execution cannot run the input screening step {}",
+                    screening.steps[0].step
+                ),
+            )));
+        }
+        // Only the gated path puts a source call to the host (spec 043).
+        if spend.is_none() && acquires(plan) {
+            return Err(LiveRefusal::SpendAcquisitionUnsupported);
+        }
         if spend.is_some_and(|_| {
             plan.compiled()
                 .plan

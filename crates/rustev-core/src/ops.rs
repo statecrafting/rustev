@@ -360,7 +360,7 @@ pub enum OpArgs {
 }
 
 fn de<T: DeserializeOwned>(args: &Json) -> Result<T, String> {
-    serde_json::from_value(args.clone()).map_err(|e| e.to_string())
+    serde_json::from_value(args.clone()).map_err(|e| rustev_contract::bounded::refusal_text(&e))
 }
 
 impl OpArgs {

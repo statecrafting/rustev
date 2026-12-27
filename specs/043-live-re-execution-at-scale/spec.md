@@ -1241,6 +1241,10 @@ it is resumed, and its reports are written again. Test:
 probe's configuration check refuses a binding with no entry (3.7.1), not the
 spend step.
 
+**2026-12-27, code (wording of 3.3.6 to follow by amendment).** A candidate with
+a step a live run cannot send is `live-config` (spec 026, 3.1). Test:
+`crates/rustev-live/tests/run.rs`.
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child

@@ -180,7 +180,7 @@
       }
     ],
     "sectionDigests": {
-      "043-live-re-execution-at-dataset-scale-with-spend-caps-amends-026-and-006": "9096037d1c92f398e35acea66baae8f14683b793e6d596f7ba64b50aace3c26e",
+      "043-live-re-execution-at-dataset-scale-with-spend-caps-amends-026-and-006": "9e82164254aed8606c1e8b735776d3d9977efa5a608e09883434aa3c2ade5702",
       "1-purpose": "f8308a238da2306c3966a393ec83f0643cabd38dca9ffdcca0e7fbf8750f4570",
       "2-1-binding-principles-of-76": "87111785b33e7f2733f46980c7b5fb5f9b1073903e042fb3f0c9d9ed82b3e3a4",
       "2-territory": "2d833e656d1ba92a697924abfa111b8aa693ec20ab5fa044b62595d40c8f9ab5",
@@ -204,7 +204,7 @@
       "5-observable-negative-cases": "b808af3a50876134aa30bee4108e7dd2f0523b9954ee25d0d49a83690e708db8",
       "acceptance": "29cbf4f778dd168bdf55a94f5e6f0ce7616035fbb17105190316e6597adecdce",
       "decisions-at-approval": "ab3ba36f53aab67218a9ff4e19b1b2c60ebf85f7bab2704f63cc7889f81008da",
-      "implementation-record": "872565074ea25a5a48c69d6b1d03ca24f79095c8e4a406c93fbaa17588745ae1",
+      "implementation-record": "1bbe48d3ae56ab67553655136648b1612801f113f4a01817ed1d26c09f076c90",
       "verification": "6a092c47f4554a60be684e622b60e9bf85ce12434835f02ee383fb7e4702c519"
     },
     "sectionHeadings": [
@@ -240,6 +240,6 @@
     "summary": "An amendment of approved spec 026 (live re-execution) and of spec 006 (CLI), for #76 child E3 (#74). A new crate `rustev-live` runs a dataset, or the inputs (never the outputs) of retained replay bundles, through one or more candidate plans live, through spec 026's `reexecute_live`, under an explicit `--live` opt-in, a per-run spend cap and the persistent spend journal of spec 012, generalized to any backend with a cost model and moved into `rustev-live`. A runtime spend gate durably reserves every attempt's full worst-case exposure before any byte is sent and refuses an attempt that would pass the run cap or the journal's cap (R-29: USD 10 in total for all testing across providers since A-75 raised it from USD 5). Acquisitions are declared live or captured per source; a probe checks reachability and served identity of every candidate binding before any dataset case is sent; scheduling is bounded per binding; runs resume from a checkpoint without re-sending a completed case or counting a charge twice. Every result is new evidence marked `live_reexecution` with a link to its source case or record, and per-run outputs are spec 029 repeat outputs with source `live`, so E1 and E2 consume them unchanged. Approved (A-40); approval authorizes no live run, provider call or spend by itself, raises no cap, and makes no quality claim.\n",
     "title": "Live re-execution at dataset scale with spend caps (amends 026 and 006)"
   },
-  "shardHash": "9a684d6bee8175cc89bc0e604c201ead871015d2c4cc584ba39ad7ba56974edc",
+  "shardHash": "bec3806c0183c227c81e242f2bcaf7db47fb2aaae6216c5a1f2a8a13d6c44eef",
   "specVersion": "1.11.0"
 }

@@ -141,7 +141,7 @@ impl crate::Document for Plan {
             && serde_json::from_slice::<PlanMemberPresence>(bytes)
                 .map_err(|e| {
                     DocumentError::Parse(ParseError::Schema {
-                        message: e.to_string(),
+                        message: crate::bounded::refusal_text(&e),
                     })
                 })?
                 .instantiation

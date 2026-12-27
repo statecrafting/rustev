@@ -25,8 +25,8 @@ pub fn check_declarations(t: &Template) -> Result<Vec<ParameterDecl>, Instantiat
         }
         for v in a {
             let name = v["name"].as_str().unwrap_or("?");
-            let d: ParameterDecl =
-                serde_json::from_value(v.clone()).map_err(|e| invalid(name, e.to_string()))?;
+            let d: ParameterDecl = serde_json::from_value(v.clone())
+                .map_err(|e| invalid(name, rustev_contract::bounded::refusal_text(&e)))?;
             if !is_parameter_name(&d.name)
                 || declarations.iter().any(|p| p.name == d.name)
                 || !type_valid(&d.ty)
@@ -64,7 +64,12 @@ pub fn check_declarations(t: &Template) -> Result<Vec<ParameterDecl>, Instantiat
         .get("variants")
         .map(|v| serde_json::from_value(v.clone()))
         .transpose()
-        .map_err(|e| invalid("?", format!("variants: {e}")))?
+        .map_err(|e| {
+            invalid(
+                "?",
+                format!("variants: {}", rustev_contract::bounded::refusal_text(&e)),
+            )
+        })?
         .unwrap_or_default();
     if variants.len() > MAX_VARIANTS
         || variants

@@ -1254,6 +1254,10 @@ its sequence number; in a version 1 bundle that equals its index. With
 comparison result and leaves out the tie rule. Tests:
 `crates/rustev-eval/tests/explain_order.rs` and `tests/generation_replay.rs`.
 
+**2026-12-27, code (wording of 3.17 to follow by amendment).** A `parse` refusal
+says what spec 002, 3.2.6, lets a parser say. Test: `tests/explain.rs` in
+`rustev-surface`.
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child

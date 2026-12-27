@@ -177,6 +177,7 @@ pub fn prepare(mut spec: RunSpec, opts: RunOptions) -> Result<PreparedRun, LiveE
             "final_test cases are not sent live",
         ));
     }
+    probe::check_steps(&spec.candidates)?;
     probe::check_acquisitions(&spec.config, &spec.candidates)?;
     for (i, page) in spec.acquisition_pages.iter().enumerate() {
         let key = format!("live-acquisition-capture/{i}");

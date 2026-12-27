@@ -229,8 +229,8 @@ fn substitute_prune(
     };
     // Deserialize without parse bounds first: dangling references are stage 6,
     // while expansion bounds are stage 7.
-    let definition: Definition =
-        serde_json::from_value(doc.clone()).map_err(|e| bad_doc(e.to_string()))?;
+    let definition: Definition = serde_json::from_value(doc.clone())
+        .map_err(|e| bad_doc(rustev_contract::bounded::refusal_text(&e)))?;
     let mut surviving = items.iter().filter(|i| !removed.contains(&i.pointer));
     for item in sites::items(&doc) {
         let original = surviving.next().expect("surviving template item");

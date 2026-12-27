@@ -204,7 +204,7 @@ impl Header {
     fn parse(bytes: &[u8], kind: BudgetKind) -> Result<Self, JournalError> {
         let header: Self = serde_json::from_slice(bytes).map_err(|e| JournalError::Corrupt {
             line: 1,
-            detail: format!("header: {e}"),
+            detail: format!("header: {}", rustev_contract::bounded::refusal_text(&e)),
         })?;
         if !bytes.ends_with(b"\n")
             || header.journal_id.is_some() != header.created_at_ms.is_some()
@@ -693,7 +693,8 @@ impl SpendJournal {
                 line: i + 1,
                 detail,
             };
-            let e: Entry = serde_json::from_str(l).map_err(|e| corrupt(e.to_string()))?;
+            let e: Entry = serde_json::from_str(l)
+                .map_err(|e| corrupt(rustev_contract::bounded::refusal_text(&e)))?;
             match e {
                 Entry::Reserve {
                     seq,

@@ -227,6 +227,39 @@ pub fn reached(compiled: &Compiled) -> BTreeSet<BindingIdentity> {
     out
 }
 
+/// Refuse a candidate with a generation or extraction step or with input
+/// screening: a live run puts
+/// each external attempt to the host, and has no way to do so for these steps
+/// (spec 026, 3.3). The runtime refuses them too; this is before any journal.
+pub(crate) fn check_steps(candidates: &BTreeMap<String, Compiled>) -> Result<(), LiveError> {
+    for (name, compiled) in candidates {
+        if let Some(step) = compiled.plan.steps.iter().find(|s| {
+            matches!(
+                s.detail,
+                PlanStepDetail::Generate(_) | PlanStepDetail::Extract(_)
+            )
+        }) {
+            return Err(LiveError::invalid(
+                "live-config",
+                format!(
+                    "{name}: a live run cannot send the generation or extraction step {}",
+                    step.id
+                ),
+            ));
+        }
+        if let Some(screening) = &compiled.plan.screening {
+            return Err(LiveError::invalid(
+                "live-config",
+                format!(
+                    "{name}: a live run cannot send the input screening step {}",
+                    screening.steps[0].step
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn identity(backend_id: &str, artifact: &ArtifactId) -> BindingIdentity {
     BindingIdentity {
         backend_id: backend_id.to_string(),
@@ -275,6 +308,7 @@ pub(crate) async fn probe_recorded(
         snapshot,
         ..
     } = inputs;
+    check_steps(candidates)?;
     let reach: BTreeMap<&String, BTreeSet<BindingIdentity>> =
         candidates.iter().map(|(n, c)| (n, reached(c))).collect();
     let configured: BTreeSet<_> = config.bindings.iter().map(|b| &b.identity).collect();

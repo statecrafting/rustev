@@ -5,7 +5,7 @@
 //! entries, listeners 64. Queues and concurrency without a specified range
 //! use 0 or 1 through 65536; timeouts use 1 through 600000 milliseconds.
 //! These values describe data, never permission or transport behavior.
-use crate::bounded::{ParseError, ParseLimits, parse_bounded};
+use crate::bounded::{ParseError, ParseLimits, parse_bounded, refusal_text};
 use crate::canonical::{CanonicalError, tagged_digest};
 use crate::ids::{ContentDigest, DescriptorId, ExecutionPolicyId, PlanId};
 use crate::plan_bundle::{PlanBundle, PlanBundleSignature, RegistrationId, Signer, SigningMode};
@@ -159,7 +159,7 @@ impl<T> PartialEq for Embedded<T> {
 impl<T: Document> Embedded<T> {
     pub fn parse(bytes: &[u8]) -> Result<Self, DocumentError> {
         T::parse(bytes)?;
-        let raw = serde_json::from_slice(bytes).map_err(|e| invalid(e.to_string()))?;
+        let raw = serde_json::from_slice(bytes).map_err(|e| invalid(refusal_text(&e)))?;
         Ok(Self {
             raw,
             marker: PhantomData,

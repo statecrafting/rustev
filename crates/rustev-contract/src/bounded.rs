@@ -103,9 +103,8 @@ impl fmt::Display for BoundError {
             FractionalNumber { offset } => {
                 write!(f, "fractional number not allowed at byte {offset}")
             }
-            DuplicateKey { key, offset } => {
-                write!(f, "duplicate key {key:?} at byte {offset}")
-            }
+            // The key is the document's own text, so only its place is told.
+            DuplicateKey { offset, .. } => write!(f, "duplicate key at byte {offset}"),
             Syntax { offset, expected } => {
                 write!(f, "expected {expected} at byte {offset}")
             }
@@ -169,8 +168,49 @@ pub fn parse_bounded<T: serde::de::DeserializeOwned>(
 ) -> Result<T, ParseError> {
     scan(bytes, limits)?;
     serde_json::from_slice(bytes).map_err(|e| ParseError::Schema {
-        message: e.to_string(),
+        message: refusal_text(&e),
     })
+}
+
+/// `e` as a refusal states it: the kind of error, what was expected and the
+/// place, and nothing the document holds. A field or variant name the
+/// document wrote is left out, and so is a value of the wrong type; a name
+/// the schema itself defines (a missing field, the expected ones) is kept.
+///
+/// The messages this crate's own types raise name no document text, so any
+/// other message passes unchanged.
+pub fn refusal_text(e: &serde_json::Error) -> String {
+    let whole = e.to_string();
+    let place = format!(" at line {} column {}", e.line(), e.column());
+    let (text, place) = match whole.strip_suffix(&place) {
+        Some(text) => (text, place.as_str()),
+        None => (whole.as_str(), ""),
+    };
+    let kinds = [
+        ("unknown variant `", "unknown variant"),
+        ("unknown field `", "unknown field"),
+        ("invalid type: ", "invalid type"),
+        ("invalid value: ", "invalid value"),
+    ];
+    let Some((prefix, kind)) = kinds.into_iter().find(|(p, _)| text.starts_with(p)) else {
+        return whole;
+    };
+    // The document's text comes first and may hold any words, so the
+    // expectation is what follows the last separator.
+    let none = [", there are no variants", ", there are no fields"];
+    let expected = none
+        .into_iter()
+        .find(|s| text.ends_with(s))
+        .or_else(|| text.rfind(", expected ").map(|i| &text[i..]))
+        .unwrap_or("");
+    // The kind of a value (`string`, `integer`) comes before its quoted text.
+    let of = text[prefix.len()..].split([',', '"', '`']).next();
+    let of = match kind {
+        "invalid type" | "invalid value" => of.map(str::trim).filter(|s| !s.is_empty()),
+        _ => None,
+    };
+    let of = of.map(|s| format!(": {s}")).unwrap_or_default();
+    format!("{kind}{of}{expected}{place}")
 }
 
 /// Validate `bytes` as exactly one JSON value within `limits`.
@@ -980,7 +1020,9 @@ mod tests {
             }
         );
         let e = parse_bounded::<Doc>(br#"{"name":"x","n":3,"extra":1}"#, &WIDE).unwrap_err();
-        assert!(matches!(e, ParseError::Schema { ref message } if message.contains("extra")));
+        // The refusal names the kind of error, never the document's own key.
+        assert!(matches!(e, ParseError::Schema { ref message }
+            if message.contains("unknown field") && !message.contains("extra")));
         // serde_json alone would silently keep the last duplicate; the scan refuses.
         let e = parse_bounded::<Doc>(br#"{"name":"x","n":3,"n":4}"#, &WIDE).unwrap_err();
         assert!(matches!(

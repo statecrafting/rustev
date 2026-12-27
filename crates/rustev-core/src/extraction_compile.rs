@@ -38,7 +38,8 @@ pub(crate) fn structure(def: &Definition) -> Result<(), Refusal> {
             return Err(bad(&step.id, "more than eight extract steps"));
         }
         let serialized = serde_json::to_value(e).map_err(|err| bad(&step.id, err))?;
-        serde_json::from_value::<Extract>(serialized).map_err(|err| bad(&step.id, err))?;
+        serde_json::from_value::<Extract>(serialized)
+            .map_err(|err| bad(&step.id, rustev_contract::bounded::refusal_text(&err)))?;
         for r in &e.projection {
             if let Some(path) = r.strip_prefix("input:") {
                 if !def

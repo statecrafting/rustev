@@ -115,3 +115,55 @@ fn bundle_resolution_uses_the_supplied_callback_and_scope_precedes_it() {
         .unwrap();
     assert_eq!(error.code.as_str(), "scope-mismatch");
 }
+
+#[test]
+fn a_refused_document_repeats_none_of_its_text() {
+    const MARK: &str = "SYNTHETIC-MARK";
+    let args = serde_json::json!({
+        "evidence": { "record": "r", "plan": "p" },
+        "query": "models",
+        "options": { "redaction": "x" },
+    });
+    let bundle = serde_json::json!({
+        "evidence": { "bundle": "b" },
+        "query": "models",
+        "options": {
+            "nowMs": 0,
+            "scope": { "mode": "tenant_only", "tenant": "t", "context_revision": "1" },
+        },
+    });
+    let good = |name: &str| std::fs::read(root().join(FIXTURES).join(name)).unwrap();
+    let (record, plan) = (good("support.record.json"), good("support.plan.json"));
+    let broken = [
+        format!(r#"{{"{MARK}":1}}"#),
+        format!(r#"{{"schema":"{MARK}"}}"#),
+        format!(r#"{{"schema":1,"{MARK}":1,"{MARK}":2}}"#),
+        format!(r#""{MARK}""#),
+    ];
+    let mut seen = 0;
+    for bad in &broken {
+        let bad = bad.as_bytes().to_vec();
+        for (args, files) in [
+            (&args, vec![("r", &bad), ("p", &plan)]),
+            (&args, vec![("r", &record), ("p", &bad)]),
+            (&args, vec![("r", &record), ("p", &plan), ("x", &bad)]),
+            (&bundle, vec![("b", &bad)]),
+        ] {
+            let mut files: BTreeMap<String, Vec<u8>> = files
+                .into_iter()
+                .map(|(n, b)| (n.to_string(), b.clone()))
+                .collect();
+            files
+                .entry("x".into())
+                .or_insert_with(|| br#"{"schema":"rustev.redaction/1"}"#.to_vec());
+            let e = rustev_surface::explain::explain(&files, args, None)
+                .err()
+                .unwrap();
+            assert_eq!(e.code.as_str(), "parse", "{}", e.detail);
+            assert!(!e.detail.contains(MARK), "{}: {}", e.subject, e.detail);
+            assert!(!e.detail.is_empty());
+            seen += 1;
+        }
+    }
+    assert_eq!(seen, 16);
+}

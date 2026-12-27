@@ -1227,3 +1227,27 @@ async fn a_retry_is_dispatched_only_after_its_delay() {
     assert_eq!(record.attempts.len(), 2);
     assert_eq!(record.attempts[1].dispatched_ms, 5);
 }
+
+/// Without a spend gate no source call is authorized, so every live entry
+/// point refuses a plan with an acquisition or a widening before admission,
+/// with one error. The plan still decides.
+#[tokio::test]
+async fn an_ungated_live_acquisition_is_refused_before_any_source_call() {
+    for d in [definition(), widening_definition()] {
+        let source = Source::new(source(), vec![]);
+        let sources = [source.clone()];
+        let rt = runtime(&ManualClock::new(), &sources, 1);
+        let plan = prepare(&rt, &d, &sources, None);
+        for refusal in common::live_refusals(&rt, &plan, request("live-1")).await {
+            assert_eq!(
+                refusal,
+                rustev_runtime::LiveRefusal::SpendAcquisitionUnsupported
+            );
+        }
+        assert_eq!(source.calls(), 0);
+        rt.decide(&plan, request("live-1"), &CancelSignal::new())
+            .await
+            .unwrap();
+        assert!(source.calls() > 0);
+    }
+}

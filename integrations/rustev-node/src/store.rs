@@ -120,7 +120,8 @@ fn contract(json: &str) -> Result<StoreContract> {
             serde_json::json!({ "detail": detail }),
         )
     };
-    let c: StoreContract = serde_json::from_str(json).map_err(|e| refused(e.to_string()))?;
+    let c: StoreContract = serde_json::from_str(json)
+        .map_err(|e| refused(rustev_contract::bounded::refusal_text(&e)))?;
     if let Some((name, _)) = c.terms().iter().find(|(_, v)| v.trim().is_empty()) {
         return Err(refused(format!("the {name} term is empty")));
     }

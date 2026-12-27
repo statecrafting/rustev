@@ -40,7 +40,7 @@
     {
       "golden": "crates/rustev-cli/tests/golden/refusal-01.json",
       "normalize": [],
-      "sha256": "0d0c2c3bcc724e59f19d2b5e5cd19497b9a01d17bd3b268738e784ba460399bf",
+      "sha256": "6b83b871fc3fdb94f74a118441b1db46110871338bc6821b267f2b9abc9f389d",
       "stream": "stdout"
     }
   ],

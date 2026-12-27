@@ -874,3 +874,21 @@ async fn a_partial_rules_first_request_runs_through_the_driver() {
         evidence(&d).record_canonical().unwrap()
     );
 }
+
+/// Spec 026, 3.3: an extraction step has no live authorization, so every
+/// live entry point refuses its plan before admission. The plan still
+/// decides.
+#[tokio::test]
+async fn a_live_re_execution_refuses_an_extraction_step_before_admission() {
+    let backend = Scripted::new(descriptor(), |_| answer());
+    let (rt, _) = runtime(std::slice::from_ref(&backend), 1);
+    let plan = rt
+        .prepare(compiled(&definition(), &[descriptor()], None))
+        .unwrap();
+    for refusal in live_refusals(&rt, &plan, req()).await {
+        assert!(refused_step(&refusal, STEP), "{refusal:?}");
+    }
+    assert!(backend.dispatched().is_empty());
+    rt.decide(&plan, req(), &CancelSignal::new()).await.unwrap();
+    assert_eq!(backend.dispatched().len(), 1);
+}

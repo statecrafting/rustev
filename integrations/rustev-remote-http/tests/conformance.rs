@@ -467,7 +467,11 @@ async fn malformed_responses_are_permanent_and_never_supplied() {
     })
     .await;
     let d = failed(&r, RemoteCode::MalformedResponse, AdapterFailure::Permanent);
-    assert!(d.contains("zz_unknown"), "{d}");
+    // The detail names the kind of error, never the answer's own key.
+    assert!(
+        d.contains("unknown field") && !d.contains("zz_unknown"),
+        "{d}"
+    );
     // Larger than the negotiated maximum (4096 bytes).
     let r = malformed(|_| Canned::Reply(200, vec![], vec![b' '; 5_000])).await;
     let d = failed(&r, RemoteCode::MalformedResponse, AdapterFailure::Permanent);

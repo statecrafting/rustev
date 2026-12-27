@@ -221,7 +221,8 @@ fn replay_config(
     now_ms: f64,
     host_cap_ms: Option<f64>,
 ) -> Result<ReplayConfig, String> {
-    let scope: Scope = serde_json::from_str(scope).map_err(|e| format!("scope: {e}"))?;
+    let scope: Scope = serde_json::from_str(scope)
+        .map_err(|e| format!("scope: {}", rustev_contract::bounded::refusal_text(&e)))?;
     let ms = |v: f64, what: &str| {
         if v.fract() == 0.0 && (0.0..=9_007_199_254_740_991.0).contains(&v) {
             Ok(v as u64)

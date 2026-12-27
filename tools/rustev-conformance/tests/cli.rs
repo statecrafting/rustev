@@ -198,5 +198,5 @@ fn the_duplicate_key_case_is_the_parsers_refusal_of_it() {
     );
     let golden = &case.outputs[0];
     let out = String::from_utf8(pinned(&golden.golden, &golden.sha256).unwrap()).unwrap();
-    assert!(out.contains("duplicate key \\\"name\\\""), "{out}");
+    assert!(out.contains("duplicate key at byte 761"), "{out}");
 }
