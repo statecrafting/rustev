@@ -241,6 +241,80 @@ async fn generation_supply_without_recorded_origin_is_incomparable() {
     }
 }
 
+/// Spec 040, 3.2.1: `supply/<n>` is the supply's sequence number, which
+/// acquisition pages share in a version 2 bundle, not its place in the list.
+#[tokio::test]
+async fn an_explanation_cites_a_supply_by_its_sequence_number() {
+    use rustev_contract::explanation::{Claim, Explanation, Query, RefusalCode};
+    use rustev_contract::replay::ReplayBundle;
+    use rustev_eval::explain::{Evidence, ExplainOptions, explain, explain_diff};
+
+    let mut bundles = vec![];
+    for headline in ["One", "Two"] {
+        let h = Harness::new(
+            |_| {},
+            move |_| {
+                let RawOutput::TextRecord(mut fields) = output() else {
+                    unreachable!()
+                };
+                fields.insert("headline".into(), TextValue::Text(headline.into()));
+                Answer::Output(RawOutput::TextRecord(fields), Charge::Observed { units: 1 })
+            },
+        );
+        bundles.push(common::embedded(&h.capture("cited").await.0));
+    }
+    let evidence = |bytes: &[u8], f: &dyn Fn(&Evidence<'_>)| {
+        f(&Evidence::Bundle {
+            bundle: bytes,
+            scope: &common::scope(),
+            now_ms: common::wall(common::WALL + 1),
+            resolver: &rustev_eval::resolve::NoExternal,
+        })
+    };
+    let cites = |e: &Explanation, claim: Claim| -> Vec<String> {
+        e.facts
+            .iter()
+            .filter(|f| f.claim == claim)
+            .flat_map(|f| f.cites.iter().map(|c| c.as_str().to_string()))
+            .filter(|c| c.contains("supply/"))
+            .collect()
+    };
+    let diff = |a: &ReplayBundle, b: &ReplayBundle| {
+        let (a, b) = (a.record_canonical().unwrap(), b.record_canonical().unwrap());
+        let mut out = vec![];
+        let cell = std::cell::RefCell::new(&mut out);
+        evidence(&a, &|a| {
+            evidence(&b, &|b| {
+                let e = explain_diff(a, b, &ExplainOptions::default()).unwrap();
+                cell.borrow_mut().extend(cites(&e, Claim::Difference));
+            })
+        });
+        out
+    };
+    // The same supply is cited as 0, and as 3 once three entries precede it.
+    assert_eq!(
+        diff(&bundles[0], &bundles[1]),
+        ["a.supply/0:", "b.supply/0:"]
+    );
+    for b in &mut bundles {
+        b.supplies[0].sequence = 3;
+        b.check(None).unwrap();
+    }
+    assert_eq!(
+        diff(&bundles[0], &bundles[1]),
+        ["a.supply/3:", "b.supply/3:"]
+    );
+    let Retention::Retained { bytes, .. } = &mut bundles[0].supplies[0].value.retention else {
+        panic!("embedded")
+    };
+    bytes.push(' ');
+    evidence(&bundles[0].record_canonical().unwrap(), &|e| {
+        let e = explain(e, &Query::Models, &ExplainOptions::default()).unwrap_err();
+        assert_eq!(e.code, RefusalCode::EvidenceIntegrity);
+        assert_eq!(e.subject, "supply/3");
+    });
+}
+
 #[tokio::test]
 async fn capture_replay_and_cached_origins_are_byte_identical() {
     let h = Harness::new(|_| {}, |_| answer());

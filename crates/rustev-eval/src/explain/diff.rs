@@ -584,7 +584,7 @@ impl Walk<'_> {
                 ops[i] = read(
                     self.sets[i],
                     side,
-                    &format!("supply/{n}"),
+                    &evidence::supply_role(&supplies[i][n]["sequence"]),
                     "",
                     FieldClass::ThirdParty,
                 );

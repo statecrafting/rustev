@@ -166,14 +166,14 @@ fn served(b: &mut Builder<'_>, attempts: &[String]) -> Result<FactId, ExplainErr
     // A backend entry has one facet. Use its first associated supply in recorded
     // supply order; no requested identity is substituted for a disclosure.
     if let Some(supplies) = b.set.get("bundle", "/supplies").and_then(Value::as_array) {
-        for (i, supply) in supplies.iter().enumerate() {
+        for supply in supplies {
             if !supply["attempt_id"]
                 .as_str()
                 .is_some_and(|id| attempts.iter().any(|a| a == id))
             {
                 continue;
             }
-            let role = format!("supply/{i}");
+            let role = evidence::supply_role(&supply["sequence"]);
             if let Some(u) = b.set.absent.get(&role) {
                 return b.unavailable(Claim::ServedIdentity, u.clone());
             }
@@ -205,9 +205,12 @@ mod tests {
         let digest = format!("sha256:{}", "0".repeat(64));
         let set = evidence::Set {
             docs: [
-                ("bundle".into(), json!({"supplies":[{"attempt_id":"a"}]})),
                 (
-                    "supply/0".into(),
+                    "bundle".into(),
+                    json!({"supplies":[{"attempt_id":"a","sequence":2}]}),
+                ),
+                (
+                    "supply/2".into(),
                     json!({"served":{"identity":"served-model", "disclosure":"reported"}}),
                 ),
             ]
@@ -230,10 +233,10 @@ mod tests {
             bounds: bounds::Bounds::default(),
         };
         served(&mut b, &["a".into()]).unwrap();
-        assert_eq!(b.facts[0].value, set.docs["supply/0"]["served"]);
-        assert_eq!(b.facts[0].cites[0].as_str(), "supply/0:/served");
+        assert_eq!(b.facts[0].value, set.docs["supply/2"]["served"]);
+        assert_eq!(b.facts[0].cites[0].as_str(), "supply/2:/served");
         assert_eq!(
-            b.facts[0].cites[0].resolve(&set.docs["supply/0"]),
+            b.facts[0].cites[0].resolve(&set.docs["supply/2"]),
             Some(&b.facts[0].value)
         );
         let policy = RedactionPolicy {
