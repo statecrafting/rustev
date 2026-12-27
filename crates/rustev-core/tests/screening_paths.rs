@@ -422,12 +422,14 @@ fn backends() -> Vec<BackendDescriptor> {
         ),
     ]
 }
-/// LEAKT marks text, LEAKI an item id. `block_ids` blocks ids and passes text; otherwise the reverse.
+/// LEAKT marks text, LEAKI an item id. Mode 0 blocks text and passes ids, 1 is the reverse,
+/// 2 has no screener, and 3 has lists whose items share one id, so none can be screened.
 fn run(c: &Compiled, mode: u8) -> String {
     let block_ids = mode == 1;
     use ProvenanceClass as P;
     let e = |n: &str, v: Value, p: P| common::entry(n, v, p, common::NOW);
-    let things = json!([{"id":"LEAKI1","title":"LEAKT1"},{"id":"LEAKI2","title":"LEAKT2"}]);
+    let second = if mode == 3 { "LEAKI1" } else { "LEAKI2" };
+    let things = json!([{"id":"LEAKI1","title":"LEAKT1"},{"id":second,"title":"LEAKT2"}]);
     let trusted = json!([{"id":"a","title":"x"},{"id":"b","title":"y"}]);
     let snap = common::snapshot(vec![
         e("req_u", json!({"text":"LEAKT"}), P::UserSupplied),
@@ -537,7 +539,7 @@ fn run(c: &Compiled, mode: u8) -> String {
             Err(e) => return format!("generation: {e:?}"),
         }
     }
-    let mark = ["LEAKT", "LEAKI", "LEAK"][mode as usize];
+    let mark = ["LEAKT", "LEAKI", "LEAK", "LEAK"][mode as usize];
     let any = seen.iter().any(|s| s.contains(mark));
     format!(
         "{}{}",
@@ -590,10 +592,11 @@ fn matrix() {
                 Ok(c) => {
                     let f = |b| run(&c, b);
                     format!(
-                        "compiles | text blocked: {} | id blocked: {} | screener down: {}",
+                        "compiles | text blocked: {} | id blocked: {} | screener down: {} | ids repeated: {}",
                         f(0),
                         f(1),
-                        f(2)
+                        f(2),
+                        f(3)
                     )
                 }
             };
@@ -615,4 +618,91 @@ fn matrix() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Spec 035 3.6.1: the generation and extraction records name the source as
+/// unresolved when its list cannot be screened, and no request is listed.
+#[test]
+fn a_list_that_cannot_be_screened_is_an_unresolved_source() {
+    use rustev_contract::extraction::AbsenceReason;
+    use rustev_contract::extraction_results::ExtractionRequestOutcome;
+    use rustev_contract::generation_result::{GenerationSkipReason, GenerationState};
+    use rustev_contract::judgment::Unresolved;
+    let src = sources()
+        .into_iter()
+        .find(|s| s.name == "input, covered")
+        .unwrap();
+    for sink in ["generate: projection", "extract: projection"] {
+        let (_, _, body) = sinks(&src).into_iter().find(|s| s.0 == sink).unwrap();
+        let mut d = definition(vec![step("model", body)]).unwrap();
+        d.limits.acquisition = None;
+        let c = compile_with_extraction_documents(
+            &d,
+            &backends(),
+            &[],
+            &[],
+            None,
+            &[prompt(false)],
+            &[],
+        )
+        .unwrap();
+        for (second, usable) in [("b", true), ("a", false)] {
+            use ProvenanceClass as P;
+            let e = |n: &str, v: Value, p: P| common::entry(n, v, p, common::NOW);
+            let list = json!([{"id":"a","title":"x"},{"id":second,"title":"y"}]);
+            let snap = common::snapshot(vec![
+                e("req_u", json!({"text":"t"}), P::UserSupplied),
+                e("req_c", json!({"text":"t"}), P::UserSupplied),
+                e("trusted", list.clone(), P::SystemOfRecord),
+                e("trusted_text", json!("t"), P::SystemOfRecord),
+                e("things_u", list.clone(), P::ThirdParty),
+                e("things_c", list, P::ThirdParty),
+                e("tags_u", json!(["t"]), P::ThirdParty),
+                e("map_u", json!({"t":1}), P::ThirdParty),
+                e("map_t", json!({"a":1}), P::SystemOfRecord),
+            ]);
+            let mut ev = Evaluation::start(&c, &snap, common::ts(common::NOW)).unwrap();
+            while let Some(r) = ev
+                .pending()
+                .into_iter()
+                .find(|r| r.step.starts_with("screen:"))
+            {
+                let pass = RawOutput::Screen {
+                    blocked: false,
+                    categories: vec![],
+                    units: ScreenUnits::NotReported,
+                };
+                ev.supply(&r.step, &r.instance, Supplied::Output(pass))
+                    .unwrap();
+            }
+            if sink.starts_with("extract") {
+                assert_eq!(ev.pending().len(), usize::from(usable), "{sink}");
+                if !usable {
+                    let (_, e) = ev.finish("d").unwrap();
+                    assert_eq!(
+                        e.extraction.unwrap()[0].request_outcome,
+                        ExtractionRequestOutcome::Withheld {
+                            reason: AbsenceReason::SourceUnavailable
+                        }
+                    );
+                }
+                continue;
+            }
+            let g = ev.begin_generation("d").unwrap();
+            assert_eq!(g.pending().len(), usize::from(usable), "{sink}");
+            if !usable {
+                let (_, _, text) = g.finish().unwrap();
+                let GenerationState::Skipped {
+                    reason:
+                        GenerationSkipReason::SourceUnresolved(Unresolved::InvalidInput {
+                            fields, ..
+                        }),
+                } = &text.unwrap().steps[0].state
+                else {
+                    panic!("the step has no unresolved source")
+                };
+                assert_eq!(fields, &["things_c".to_string()]);
+            }
+        }
+    }
 }

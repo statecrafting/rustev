@@ -659,6 +659,245 @@ fn repair_respects_remaining_request_budget() {
     );
 }
 
+/// Spec 037 3.9.2 and 3.2: a notice names an undeclared member only when the
+/// name has the form and length of a field name. The others share one marker.
+#[test]
+fn ownership_notices_name_members_by_field_name_or_marker() {
+    let long = "a".repeat(65);
+    let exact = "a".repeat(64);
+    for (names, expected) in [
+        (vec!["price"], vec!["price"]),
+        (vec![exact.as_str()], vec![exact.as_str()]),
+        (vec![long.as_str()], vec!["(undeclared)"]),
+        (vec!["Two words.\n"], vec!["(undeclared)"]),
+        (vec!["", "Price", "price"], vec!["(undeclared)", "price"]),
+    ] {
+        let (d, p, b) = fixture();
+        let c = compile(&d, &p, &b);
+        let raw = RawOutput::TextRecord(
+            names
+                .iter()
+                .map(|n| ((*n).into(), TextValue::Text("x".into())))
+                .collect(),
+        );
+        // The attempt check of a retried request and the final supply.
+        for checked_first in [false, true] {
+            let mut s = stage(&c);
+            if checked_first {
+                assert!(
+                    s.check_attempt_output("item_text", &[], &raw)
+                        .unwrap()
+                        .is_err()
+                );
+                give(&mut s, output("Headline", "Reason"));
+            } else {
+                give(&mut s, Supplied::Output(raw.clone()));
+            }
+            let (_, e, t) = s.finish().unwrap();
+            let notices = t.unwrap().notices;
+            let fields: Vec<_> = notices.iter().map(|n| n.field.as_str()).collect();
+            assert_eq!(fields, expected);
+            assert!(
+                notices
+                    .iter()
+                    .all(|n| n.kind == TextNoticeKind::OwnershipViolation)
+            );
+            assert_eq!(e.generation.unwrap()[0].notices, notices);
+        }
+    }
+}
+
+/// Spec 037 3.10.4: an id names one item, so a list that repeats one gives no
+/// items and no request, also when the repeat is beyond `max_items`.
+#[test]
+fn a_repeated_item_id_is_an_invalid_source() {
+    for (ids, unique) in [
+        (json!(["b", "a", "c"]), true),
+        (json!(["b", "b"]), false),
+        (json!(["a", "b", "a"]), false),
+        (json!(["a", "b", "c", "c"]), false),
+    ] {
+        let (mut d, p, b) = fixture();
+        d.limits.max_semantic_requests = 8;
+        d.inputs.push(serde_json::from_value(json!({"name":"ids","type":{"list":{"item":{"text":{"max_bytes":8}},"max_items":4}},"provenance":["system-of-record"],"freshness":"not_required"})).unwrap());
+        d.policy.on_unresolved.push(serde_json::from_value(json!({"target":"input:ids","reasons":"any","action":{"escalate":{"reason":"missing"}}})).unwrap());
+        d.policy.rules[0].then = serde_json::from_value(json!({"propose":{"action":"recommend","params":[{"name":"selected","value":{"ref":"input:ids"}}]}})).unwrap();
+        change(&mut d, |g| {
+            g["for_each"] = json!({"over":"proposal:selected","bind":"item","items":"none","max_items":{"literal":2}});
+        });
+        let c = compile(&d, &p, &b);
+        let snap = common::snapshot(vec![common::entry(
+            "ids",
+            ids.clone(),
+            ProvenanceClass::SystemOfRecord,
+            0,
+        )]);
+        let mut s = Evaluation::start(&c, &snap, Timestamp::from_ms(0).unwrap())
+            .unwrap()
+            .begin_generation("d")
+            .unwrap();
+        assert_eq!(s.pending().len(), if unique { 2 } else { 0 }, "{ids}");
+        while !s.pending().is_empty() {
+            give(&mut s, output("Headline", "Reason"));
+        }
+        let (j, e, t) = s.finish().unwrap();
+        assert!(matches!(j.outcome, Outcome::Propose { .. }));
+        e.record_canonical().unwrap();
+        let t = t.unwrap();
+        assert_eq!(TextResult::parse(&t.canonical().unwrap()).unwrap(), t);
+        let step = &t.steps[0];
+        if unique {
+            assert_eq!(step.items.len(), 3);
+            continue;
+        }
+        assert!(step.items.is_empty());
+        assert_eq!(
+            step.state,
+            GenerationState::Skipped {
+                reason: GenerationSkipReason::SourceUnresolved(Unresolved::invalid(
+                    ["proposal:selected".into()],
+                    "duplicate id"
+                ))
+            }
+        );
+    }
+}
+
+/// Spec 037 3.1.2 and 3.10.3: a projection over `max_projection_bytes` is not
+/// requested under `truncate_visible`, and takes no request from the budget.
+#[test]
+fn a_projection_over_its_limit_is_budget_exhausted() {
+    // `{"input:note":""}` is 17 bytes.
+    for (bytes, fits) in [(47, true), (48, false), (4096, false)] {
+        let (mut d, p, b) = fixture();
+        d.inputs.push(serde_json::from_value(json!({"name":"note","type":{"text":{"max_bytes":4096}},"provenance":["system-of-record"],"freshness":"not_required"})).unwrap());
+        change(&mut d, |g| g["projection"] = json!(["input:note"]));
+        let mut second = d.steps[0].clone();
+        second.id = "second_text".into();
+        if let StepBody::Generate(g) = &mut second.body {
+            g.projection.clear();
+        }
+        d.steps.push(second);
+        d.limits.max_projection_bytes = 64;
+        d.limits.max_semantic_requests = 1 + u64::from(fits);
+        d.limits.on_excess = ExcessPolicy::TruncateVisible;
+        let c = compile(&d, &p, &b);
+        let snap = common::snapshot(vec![common::entry(
+            "note",
+            json!("n".repeat(bytes)),
+            ProvenanceClass::SystemOfRecord,
+            0,
+        )]);
+        let mut s = Evaluation::start(&c, &snap, Timestamp::from_ms(0).unwrap())
+            .unwrap()
+            .begin_generation("d")
+            .unwrap();
+        assert_eq!(s.pending().len(), 1 + usize::from(fits), "{bytes}");
+        while !s.pending().is_empty() {
+            give(&mut s, output("Headline", "Reason"));
+        }
+        let t = s.finish().unwrap().2.unwrap();
+        let origin = |i: usize| t.steps[i].items[0].generated["headline"].origin.clone();
+        let refused = FieldOrigin::Backstop {
+            reason: TextReason::BudgetExhausted,
+        };
+        assert_eq!(
+            origin(0),
+            if fits {
+                FieldOrigin::Generated
+            } else {
+                refused
+            }
+        );
+        assert_eq!(origin(1), FieldOrigin::Generated);
+    }
+}
+
+/// Spec 037 3.1.2 and 3.11.5: the same limit holds for the output screening
+/// request of a field, whose screener is then unavailable for that field.
+#[test]
+fn an_output_screening_projection_over_its_limit_is_not_requested() {
+    let (mut d, p, mut b) = fixture();
+    output_screening::configure(&mut d, &mut b);
+    d.limits.max_projection_bytes = 400;
+    d.limits.on_excess = ExcessPolicy::TruncateVisible;
+    let c = compile(&d, &p, &b);
+    let mut s = stage(&c);
+    give(&mut s, output("Headline", &"r".repeat(400)));
+    let pending = s.pending();
+    assert_eq!(pending.len(), 1);
+    assert!(pending[0].document.step.ends_with(":headline"));
+    give(
+        &mut s,
+        Supplied::Output(RawOutput::Screen {
+            blocked: false,
+            categories: vec![],
+            units: rustev_contract::output::ScreenUnits::NotReported,
+        }),
+    );
+    let t = s.finish().unwrap().2.unwrap();
+    let fields = &t.steps[0].items[0].generated;
+    assert_eq!(fields["headline"].origin, FieldOrigin::Generated);
+    assert_eq!(
+        fields["why"].origin,
+        FieldOrigin::Backstop {
+            reason: TextReason::ScreenUnavailable
+        }
+    );
+}
+
+/// Spec 037 3.10.4: a skipped step gives its source's own reason, wherever
+/// the step reads that source.
+#[test]
+fn a_skipped_step_keeps_the_reason_of_its_source() {
+    for read in ["carry", "projection", "param", "backstop", "step"] {
+        for (value, at, stale) in [(json!(10), 0, true), (json!("ten"), 1000, false)] {
+            let (mut d, mut p, b) = fixture();
+            d.inputs.push(serde_json::from_value(json!({"name":"price","type":"integer","provenance":["system-of-record"],"freshness":{"max_age_ms":10}})).unwrap());
+            if read == "param" {
+                p.instructions = "{{param.price}}".into();
+                p.params =
+                    serde_json::from_value(json!([{"name":"price","type":"integer"}])).unwrap();
+            }
+            if read == "step" {
+                d.steps.push(serde_json::from_value(json!({"id":"doubled","body":{"exact":{"op":"arith","version":1,"args":{"expr":{"add":{"left":{"ref":"input:price"},"right":{"ref":"input:price"}}}}}}})).unwrap());
+            }
+            change(&mut d, |g| match read {
+                "param" => {
+                    g["template"]["digest"] = json!(p.id().unwrap());
+                    g["template"]["params"] = json!({"price":"input:price"});
+                }
+                "backstop" => {
+                    g["backstop"]["fields"]["headline"] = json!({"text":"At {{input.price}}"})
+                }
+                "step" => g["carry"] = json!(["step:doubled"]),
+                _ => g[read] = json!(["input:price"]),
+            });
+            let c = compile(&d, &p, &b);
+            let source = ProvenanceClass::SystemOfRecord;
+            let snap = common::snapshot(vec![common::entry("price", value, source, at)]);
+            let s = Evaluation::start(&c, &snap, Timestamp::from_ms(1000).unwrap())
+                .unwrap()
+                .begin_generation("d")
+                .unwrap();
+            assert!(s.pending().is_empty());
+            let (_, e, t) = s.finish().unwrap();
+            let rustev_contract::evidence::InputStatus::Unresolved(own) = &e.inputs[0].status
+            else {
+                panic!("{:?}", e.inputs)
+            };
+            assert_eq!(matches!(own, Unresolved::StaleEvidence { .. }), stale);
+            assert_eq!(
+                t.unwrap().steps[0].state,
+                GenerationState::Skipped {
+                    reason: GenerationSkipReason::SourceUnresolved(own.clone())
+                },
+                "{read}"
+            );
+        }
+    }
+}
+
 #[test]
 fn truncating_backstop_records_utf8_boundary_and_notice() {
     let (mut d, p, b) = fixture();

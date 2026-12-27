@@ -225,6 +225,9 @@ pub(crate) struct Info {
     /// argument order.
     pub deps: BTreeMap<String, Vec<String>>,
     pub order: Vec<String>,
+    /// The screened fields each model step's request can hold (spec 035,
+    /// 3.5.2).
+    pub screened_text: BTreeMap<String, Vec<screening::ScreenedText>>,
     /// A plan 3 (spec 032).
     pub v2: bool,
     /// Plan 3: the bound sources and each graded input's grading.
@@ -1512,7 +1515,7 @@ fn compile_generation(
         refs.retain(|r| seen.insert(r.clone()));
         deps.insert(s.id.clone(), refs);
     }
-    screening::dependencies(authored, &screens, &decoded, &mut deps);
+    let screened_text = screening::dependencies(authored, &screens, &decoded, &mut deps);
     let order = topo_order(&ids, &deps)?;
 
     // (e) Types: steps are typed in topological order and reported in
@@ -2305,10 +2308,16 @@ fn compile_generation(
             &deps,
             &trees,
             &details,
+            &screened_text,
             &mut reasons,
         );
     }
     check_policy(def, &input_tys, &step_tys, &reasons, &mut notices, v2)?;
+    // Coverage alone reads this reason: the static table of a compiled plan
+    // does not list it, so plans keep their identity.
+    for r in reasons.values_mut() {
+        r.remove(&ReasonKind::ScreenUnavailable);
+    }
 
     // (h2) Exhaustiveness and caller addressing, and the static table
     // (spec 033, 3.8.2 and 3.8.3).
@@ -2429,6 +2438,7 @@ fn compile_generation(
             step_ids: ids,
             steps: infos,
             deps,
+            screened_text,
             order,
             v2,
             bound,
@@ -2496,9 +2506,21 @@ fn extend_reasons_v2(
     deps: &BTreeMap<String, Vec<String>>,
     trees: &BTreeMap<String, quality::Ceil>,
     details: &BTreeMap<String, PlanStepDetail>,
+    screened_text: &BTreeMap<String, Vec<screening::ScreenedText>>,
     reasons: &mut BTreeMap<String, BTreeSet<ReasonKind>>,
 ) {
     use ReasonKind as K;
+    // A bound step that can hold a field whose entry fails closed (spec 035,
+    // 3.9.2). A fanned-out step resolves per instance, never as a whole.
+    let screen_unavailable = |id: &str| {
+        !matches!(details[id], PlanStepDetail::Unsupported { .. })
+            && !matches!(&infos[id], StepInfo::Semantic { decl, .. } if !decl.for_each.is_empty())
+            && screened_text
+                .get(id)
+                .into_iter()
+                .flatten()
+                .any(|s| !s.fail_open)
+    };
     let graded_gate = |r: &quality::Read| {
         r.require.is_some() || (r.gate && quality::read_ceiling(r, trees).own.graded().is_some())
     };
@@ -2582,7 +2604,10 @@ fn extend_reasons_v2(
             }
             StepInfo::Ranking => {
                 let body = &def.steps.iter().find(|s| &s.id == id).unwrap().body;
-                let updated = ranking::reasons(body, &details[id], infos, reasons);
+                let mut updated = ranking::reasons(body, &details[id], infos, reasons);
+                if screen_unavailable(id) {
+                    updated.insert(K::ScreenUnavailable);
+                }
                 reasons.insert(key, updated);
                 continue;
             }
@@ -2590,6 +2615,9 @@ fn extend_reasons_v2(
             StepInfo::Acquisition(_) | StepInfo::Semantic { .. } => {
                 for d in &deps[id] {
                     add.extend(reasons.get(d).cloned().unwrap_or_default());
+                }
+                if screen_unavailable(id) {
+                    add.insert(K::ScreenUnavailable);
                 }
             }
         }

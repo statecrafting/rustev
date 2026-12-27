@@ -636,7 +636,7 @@ fn reproduce_inner(
     let (mut semantic_index, mut page_index) = (0, 0);
     loop {
         if let ReplayEvaluation::Decision(decision) = &mut ev {
-            fill_missing(decision, &pages[page_index..], &mut missing)?;
+            fill_missing(decision, &pages[page_index..], run, &mut missing)?;
         }
         ev = ev.advance(&bundle.decision_id)?;
         list_new(&ev, &mut listed, &mut seen);

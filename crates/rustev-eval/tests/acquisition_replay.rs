@@ -635,3 +635,152 @@ async fn a_request_that_depends_on_a_removed_page_is_not_captured_either() {
     assert_ne!(missing[1].request, after.request);
     assert!(judgment.record_canonical().is_ok());
 }
+
+/// Blocks the text that holds "block" and answers at once.
+struct Screener(rustev_contract::descriptor::BackendDescriptor);
+impl rustev_core::seams::DecisionBackend for Screener {
+    fn descriptor(&self) -> &rustev_contract::descriptor::BackendDescriptor {
+        &self.0
+    }
+    fn cost_model(&self) -> rustev_contract::run::CostModel {
+        rustev_contract::run::CostModel::Bounded
+    }
+    fn cost_bound(&self, _: &[u8]) -> rustev_contract::run::CostBound {
+        rustev_contract::run::CostBound::Bounded { max_units: 1 }
+    }
+    fn infer<'a>(
+        &'a self,
+        call: rustev_core::seams::AttemptCall<'a>,
+    ) -> BoxFuture<'a, rustev_core::seams::AttemptReport> {
+        let blocked = String::from_utf8_lossy(call.projection).contains("block");
+        Box::pin(async move {
+            rustev_core::seams::AttemptReport {
+                result: Ok(rustev_contract::output::RawOutput::Screen {
+                    blocked,
+                    categories: vec![],
+                    units: rustev_contract::output::ScreenUnits::NotReported,
+                }),
+                charge: Charge::Observed { units: 1 },
+                cancel: CancelAck::NotRequested,
+                remote: rustev_core::seams::RemoteEnd::Finished,
+            }
+        })
+    }
+}
+/// Answers only after its call is cancelled.
+struct HeldSource(SourceDescriptor);
+impl AcquisitionSource for HeldSource {
+    fn descriptor(&self) -> &SourceDescriptor {
+        &self.0
+    }
+    fn cost_bound(&self, _: &AcquisitionRequest) -> rustev_contract::run::CostBound {
+        rustev_contract::run::CostBound::Bounded { max_units: 3 }
+    }
+    fn acquire<'a>(&'a self, call: AcquireCall<'a>) -> BoxFuture<'a, AcquireReport> {
+        Box::pin(async move {
+            std::future::poll_fn(|cx| call.cancel.poll_raised(cx)).await;
+            AcquireReport {
+                result: Err((AcquisitionFailure::Permanent, "stopped".into())),
+                charge: Charge::Observed { units: 1 },
+                cancel: CancelAck::Stopped,
+            }
+        })
+    }
+}
+
+/// Spec 035 3.7.2: a refusal decided while a page was open replays to the
+/// same judgment; the page was never supplied, so none is missing.
+#[tokio::test]
+async fn a_refusal_with_an_open_page_reproduces() {
+    use rustev_contract::definition::Operation;
+    use rustev_contract::descriptor::OutputKind;
+    let mut d = Definition::parse(include_bytes!(
+        "../../rustev-core/tests/golden/screening.definition.json"
+    ))
+    .unwrap();
+    let lookups = definition();
+    d.steps = vec![lookups.steps[4].clone()];
+    d.limits.acquisition = lookups.limits.acquisition;
+    let mut screener = label_only();
+    screener.backend_id = "screen".into();
+    screener.operations = vec![support(Operation::Proposition, OutputKind::Screen, 2)];
+    screener.operations[0].screen = Some(
+        serde_json::from_value(
+            json!({"policy_version":"synthetic/1","categories":["injection"],
+            "max_text_bytes":48,"text_unit_bytes":16}),
+        )
+        .unwrap(),
+    );
+    let descriptors = vec![screener.clone()];
+    let sources = vec![source()];
+    let compiled =
+        compile_with_sources(&d, &descriptors, &[], &sources, Some(&unlimited())).unwrap();
+    let snapshot = snapshot(vec![
+        entry(
+            "request",
+            json!({"text":"block","behaviour_text":"b"}),
+            rustev_contract::definition::ProvenanceClass::UserSupplied,
+            NOW,
+        ),
+        entry(
+            "candidates",
+            json!([{"id":"a","description":"x"}]),
+            rustev_contract::definition::ProvenanceClass::ThirdParty,
+            NOW,
+        ),
+    ]);
+    let rt = Runtime::builder(
+        Arc::new(ManualClock::new()),
+        Arc::new(Sink),
+        RuntimeConfig {
+            max_in_flight: 1,
+            max_queued: 0,
+            max_parallel_requests: 5,
+            sink: SinkPolicy::FailDecision { timeout_ms: 1000 },
+        },
+    )
+    .backend(Arc::new(Screener(screener)), 5)
+    .acquisition_source(Arc::new(HeldSource(source())), 1)
+    .build()
+    .unwrap();
+    let prepared = rt.prepare(compiled.clone()).unwrap();
+    let c = rt
+        .decide_with_capture(
+            &prepared,
+            decision("refused", snapshot.clone()),
+            &CancelSignal::new(),
+            &capture_config(scope()),
+        )
+        .await
+        .unwrap();
+    let decided = c.result.unwrap();
+    let CaptureOutcome::Captured(capture) = c.capture else {
+        panic!("not admitted")
+    };
+    let bundle = assemble_with_sources(
+        &AssemblyInput {
+            capture: Some(&capture),
+            scope: &capture.scope,
+            plan: &compiled.plan,
+            descriptors: &descriptors,
+            calibrations: &[],
+            snapshot: &snapshot,
+            run: &decided.record,
+            evaluation_time: ts(NOW),
+            created_at_ms: wall(WALL),
+        },
+        &RetentionChoice {
+            content: Content::Embedded,
+            ..Default::default()
+        },
+        &sources,
+    )
+    .unwrap();
+    assert_eq!(bundle.supplies.len(), 1);
+    assert_eq!(bundle.supplies[0].step, "screen:caller_text:0");
+    let r = reproduced(replay(&bundle));
+    assert!(matches!(
+        r.judgment().outcome,
+        rustev_contract::judgment::Outcome::Refused { .. }
+    ));
+}

@@ -23,7 +23,7 @@ fn error(category: C, id: &str, detail: impl ToString) -> Refusal {
         shortfalls: vec![],
     }
 }
-fn name(s: &str) -> bool {
+pub(crate) fn name(s: &str) -> bool {
     rustev_contract::parameter::is_parameter_name(s)
 }
 fn last(r: &str) -> &str {
@@ -600,6 +600,16 @@ pub(crate) fn type_check(
         let mut params = BTreeMap::new();
         for param in &p.params {
             let ty = param_type(&param.ty);
+            // Spec 037 3.3.2: item data never enters the instructions.
+            if let TemplateBinding::Reference(r) = &g.template.params[&param.name]
+                && r.starts_with("bind:")
+            {
+                return Err(error(
+                    C::Template,
+                    &s.id,
+                    format!("template parameter {} binds to item data", param.name),
+                ));
+            }
             let (f, source) = match &g.template.params[&param.name] {
                 TemplateBinding::Reference(r) => (
                     reference(r, &roots).map_err(bad)?,

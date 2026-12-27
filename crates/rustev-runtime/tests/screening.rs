@@ -457,6 +457,148 @@ async fn a_shared_batch_refusal_never_supplies_later_members() {
     assert_record(&d);
 }
 
+/// A source that answers only after its call is cancelled.
+struct HeldSource {
+    descriptor: rustev_contract::source::SourceDescriptor,
+    late_page: bool,
+    calls: std::sync::atomic::AtomicUsize,
+}
+impl rustev_core::seams::AcquisitionSource for HeldSource {
+    fn descriptor(&self) -> &rustev_contract::source::SourceDescriptor {
+        &self.descriptor
+    }
+    fn cost_bound(&self, _: &rustev_contract::acquisition::AcquisitionRequest) -> CostBound {
+        CostBound::Bounded { max_units: 3 }
+    }
+    fn acquire<'a>(
+        &'a self,
+        call: rustev_core::seams::AcquireCall<'a>,
+    ) -> rustev_core::seams::BoxFuture<'a, rustev_core::seams::AcquireReport> {
+        use rustev_core::seams::{AcquireReport, AcquisitionFailure, CancelAck};
+        self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Box::pin(async move {
+            std::future::poll_fn(|cx| call.cancel.poll_raised(cx)).await;
+            AcquireReport {
+                result: if self.late_page {
+                    Ok(
+                        serde_json::to_vec(&json!({"schema":"rustev.acquisition-page/1",
+                        "request":call.request_id,"as_of_ms":NOW,"items":[{"id":1}],"next":"none"}))
+                        .unwrap(),
+                    )
+                } else {
+                    Err((AcquisitionFailure::Permanent, "stopped".into()))
+                },
+                charge: Charge::Observed { units: 2 },
+                // A late page comes from work that finished of its own accord.
+                cancel: if self.late_page {
+                    CancelAck::NotRequested
+                } else {
+                    CancelAck::Stopped
+                },
+            }
+        })
+    }
+}
+
+/// 3.7.3: a refusal is returned while a page waits for a slot or is in
+/// flight; the page is recorded and never supplied, and its charge is kept.
+#[tokio::test(flavor = "current_thread")]
+async fn a_refusal_is_returned_while_an_acquisition_page_is_open() {
+    use rustev_contract::acquisition_record::AcquisitionResult;
+    let source: rustev_contract::source::SourceDescriptor = serde_json::from_value(json!({
+        "schema":"rustev.source/1","name":"catalog","version":"1.0.0",
+        "operations":[{"name":"search","cancellation":"acknowledges",
+        "request":[{"name":"q","type":{"text":{"max_bytes":64}},"required":true}],"max_request_bytes":2048,
+        "item":[{"name":"id","type":"integer","provenance":"system-of-record",
+        "max_grade":"cached","reliability":"reliable","freshness":"not_required"}],
+        "max_page_items":4,"max_page_bytes":1024,"paging":"offset",
+        "cost":{"bounded":{"max_units":3}},"idempotent":true,"cache":"not_cacheable"}]}))
+    .unwrap();
+    for (parallel, late_page, caller_cancels) in [
+        (2, false, false),
+        (5, false, false),
+        (5, true, false),
+        (2, false, true),
+        (5, false, true),
+    ] {
+        let mut d = definition(false);
+        d.steps.push(serde_json::from_value(json!({"id":"lookup","body":{"acquire":{
+            "source":"catalog","operation":"search","request":{"q":{"lit":{"text":"tea"}}},"when":"always",
+            "limits":{"max_pages":1,"max_items":4,"max_attempts":1,"retry_on":[],"delay":"none","deadline_share":"0.5","as_of_skew_ms":100},
+            "stop":"none","on_failure":"unresolved"}}})).unwrap());
+        d.limits.acquisition = Some(
+            serde_json::from_value(json!({"max_calls":2,"max_items":8,"max_bytes":8192})).unwrap(),
+        );
+        let held = Arc::new(HeldSource {
+            descriptor: source.clone(),
+            late_page,
+            calls: Default::default(),
+        });
+        let descriptor = descriptor(true);
+        let backend = Scripted::new(descriptor.clone(), |_| Answer::Gate)
+            .with_on_cancel(OnCancel::Stop(Charge::Observed { units: 1 }));
+        let sink = ScriptedSink::new(SinkAnswer::Ack);
+        let clock = rustev_runtime::ManualClock::new();
+        let rt = Arc::new(
+            rustev_runtime::Runtime::builder(
+                Arc::new(clock.clone()),
+                Arc::new(Sink3(sink.clone())),
+                config(1, 0, parallel),
+            )
+            .backend(Arc::new(Handle(backend.clone())), 4)
+            .acquisition_source(held.clone(), 1)
+            .build()
+            .unwrap(),
+        );
+        let rig = Rig { clock, sink, rt };
+        let compiled = rustev_core::compile_with_sources(
+            &d,
+            &[descriptor],
+            &[],
+            std::slice::from_ref(&source),
+            Some(&policy(false, false)),
+        )
+        .unwrap();
+        let plan = Arc::new(rig.rt.prepare(compiled).unwrap());
+        let cancel = CancelSignal::new();
+        let running = start_req(&rig, &plan, req("page", false, CANARY), &cancel);
+        let calls = || held.calls.load(std::sync::atomic::Ordering::SeqCst);
+        let in_flight = usize::from(parallel == 5);
+        until(|| backend.gated().len() == parallel.min(4) && calls() == in_flight).await;
+        if caller_cancels {
+            cancel.raise();
+            let d = decided(done(running).await);
+            assert!(matches!(d.completion, Completion::Cancelled));
+            continue;
+        }
+        let first = backend
+            .gated()
+            .into_iter()
+            .find(|s| s.contains("behaviour"))
+            .unwrap();
+        assert!(backend.release(&first, answer(true, ScreenUnits::NotReported)));
+        let d = decided(done(running).await);
+        let Completion::Judged(j) = &d.completion else {
+            panic!("{:?}", d.completion)
+        };
+        let rustev_contract::judgment::Outcome::Refused { refusals, .. } = &j.outcome else {
+            panic!("{:?}", j.outcome)
+        };
+        assert_eq!(refusals[0].check, "screen:behaviour");
+        assert_eq!(d.record.termination, Termination::Judged);
+        assert_eq!(calls(), in_flight);
+        let pages = d.record.acquisitions.as_ref().unwrap();
+        assert_eq!(pages.len(), 1);
+        assert_eq!(pages[0].result, AcquisitionResult::NotSupplied);
+        assert_eq!(pages[0].attempts.len(), in_flight);
+        for a in &pages[0].attempts {
+            assert!(matches!(a.cancellation, Cancellation::Requested { .. }));
+            assert_eq!(a.cost.charge, Charge::Observed { units: 2 });
+        }
+        assert_record(&d);
+    }
+}
+
 /// Spec 026, 3.3: a live re-execution has no operation to put to the host for
 /// a screening step, so every live entry point refuses a plan that screens
 /// its inputs before admission. The plan still decides.

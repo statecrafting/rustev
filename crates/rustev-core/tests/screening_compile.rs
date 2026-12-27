@@ -543,3 +543,63 @@ fn field_scoped_screener_is_no_input_screening_candidate() {
     // `screening.plan.json` golden.
     assert!(run(&definition()).is_ok());
 }
+
+/// Spec 035 3.9.2: a policy that reads a model step must handle
+/// `screen_unavailable` when a field that step reads can have no verdict.
+#[test]
+fn a_policy_covers_screen_unavailable_where_it_reads_a_screened_step() {
+    let read = |d: &mut Definition, reasons: Vec<ReasonKind>| {
+        let mut fallback = d.policy.rules[0].clone();
+        fallback.id = "fallback".into();
+        d.policy.rules.push(fallback);
+        d.policy.rules[0].when = Cond::TopLabel {
+            step: "model".into(),
+            label: "a".into(),
+        };
+        d.policy.on_unresolved.push(Handler {
+            target: "step:model".into(),
+            reasons: ReasonSet::Only(reasons),
+            action: HandlerAction::Propagate,
+        });
+    };
+    let others: Vec<ReasonKind> = ReasonKind::ALL
+        .into_iter()
+        .filter(|r| !matches!(r, ReasonKind::ScreenUnavailable | ReasonKind::Skipped))
+        .collect();
+    let with: Vec<ReasonKind> = others
+        .iter()
+        .copied()
+        .chain([ReasonKind::ScreenUnavailable])
+        .collect();
+    for project in ["input:request", "input:candidates"] {
+        let mut d = definition();
+        model(&mut d, &[project]);
+        read(&mut d, others.clone());
+        let r = run(&d).unwrap_err();
+        assert_eq!(r.category, Category::UnhandledUnresolved, "{r}");
+        assert!(
+            r.detail
+                .contains("step:model can be unresolved with screen_unavailable and")
+        );
+        let mut d = definition();
+        model(&mut d, &[project]);
+        read(&mut d, with.clone());
+        run(&d).unwrap();
+    }
+    // `fail_open` never leaves a reader unavailable (3.9.4).
+    let mut d = definition();
+    entry_mut(&mut d, 2).on_unavailable = OnUnavailable::FailOpen;
+    model(&mut d, &["input:candidates"]);
+    read(&mut d, others.clone());
+    run(&d).unwrap();
+    // Nor can a step that reads no screened field.
+    let mut d = definition();
+    d.inputs.push(
+        serde_json::from_value(json!({"name":"own","type":{"text":{"max_bytes":8}},
+            "provenance":["system-of-record"],"freshness":"not_required"}))
+        .unwrap(),
+    );
+    model(&mut d, &["input:own"]);
+    read(&mut d, others);
+    run(&d).unwrap();
+}

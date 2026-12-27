@@ -1063,6 +1063,15 @@ text. `join_keyed` copies the left id and not the map's key, so a join does
 not carry keys. A plan that read such text no longer compiles or loads; no
 other plan or identity changes. Test: `rustev-core` `screening_paths`.
 
+**2026-12-27, code (wording of 3.6.1, 3.7.3 and 3.9.2 to follow by amendment).**
+A step that reads a field whose screening step is unresolved is unresolved with
+that step's reason. A refusal withdraws an acquisition in flight: its page is
+recorded and never supplied, no further page is requested, and replay does not
+count that page as missing unless another one is. Tests:
+`crates/rustev-core/tests/screening_eval.rs`,
+`crates/rustev-runtime/tests/screening.rs` and
+`crates/rustev-eval/tests/acquisition_replay.rs`.
+
 ## Facts relied on
 
 Read on 2026-10-17 from the AWS documentation named; re-confirmed at the

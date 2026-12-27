@@ -20,7 +20,7 @@ fn definition() -> Definition {
     d["actionability"] = json!({"caller_controlled":["user-supplied"],"remediations":[],"questions":[],"constraint_groups":[],"checks":[]});
     Definition::parse(&serde_json::to_vec(&d).unwrap()).unwrap()
 }
-fn compiled(d: &Definition) -> Compiled {
+fn backends() -> Vec<BackendDescriptor> {
     let mut screen = label_only();
     screen.backend_id = "screen".into();
     screen.operations = vec![support(Operation::Proposition, OutputKind::Screen, 2)];
@@ -31,8 +31,10 @@ fn compiled(d: &Definition) -> Compiled {
         text_unit_bytes: 16,
         scope: rustev_contract::descriptor::ScreenScope::Value,
     });
-    let backends: Vec<BackendDescriptor> = vec![screen, label_only()];
-    compile(d, &backends, &[]).unwrap()
+    vec![screen, label_only()]
+}
+fn compiled(d: &Definition) -> Compiled {
+    compile(d, &backends(), &[]).unwrap()
 }
 fn snapshot_text(text: &str) -> Snapshot {
     snapshot(vec![
@@ -487,4 +489,306 @@ fn start_checks_win() {
     assert!(!matches!(j.outcome, Outcome::Propose { .. }));
     assert!(e.screening.is_none());
     EvidenceRecord::parse(&e.record_canonical().unwrap()).unwrap();
+}
+
+/// A policy that reads `step:model` and passes on its reason.
+fn read_model(d: &mut Definition) {
+    let mut fallback = d.policy.rules[0].clone();
+    fallback.id = "fallback".into();
+    d.policy.rules.push(fallback);
+    d.policy.rules[0].when = Cond::TopLabel {
+        step: "model".into(),
+        label: "a".into(),
+    };
+    d.policy.on_unresolved = serde_json::from_value(
+        json!([{"target":"step:model","reasons":"any","action":"propagate"}]),
+    )
+    .unwrap();
+}
+fn input_reason(j: &rustev_contract::judgment::Judgment) -> &Unresolved {
+    let Outcome::UnresolvedAction { reason, .. } = &j.outcome else {
+        panic!("{j:?}")
+    };
+    reason
+}
+
+/// Spec 035 3.6.1 and 3.9.2: a model step whose input cannot be screened is
+/// unresolved with that input's own reason, under every consequence.
+#[test]
+fn an_input_that_cannot_be_screened_keeps_its_reason_in_every_reader() {
+    let item = |id: serde_json::Value| json!({"id":id,"description":CANARY});
+    let request = json!({"text":"t","behaviour_text":"b"});
+    let good = json!([item(json!("a")), item(json!("b"))]);
+    // Cause, request, candidates, the projected input, the reason, and
+    // whether the input itself resolves so that only its ids fail.
+    let rows = [
+        (
+            "repeated id",
+            Some(request.clone()),
+            vec![json!([item(json!("a")), item(json!("a"))])],
+            "candidates",
+            ReasonKind::InvalidInput,
+            true,
+        ),
+        (
+            "null id",
+            Some(request.clone()),
+            vec![json!([item(json!(null))])],
+            "candidates",
+            ReasonKind::InvalidInput,
+            false,
+        ),
+        (
+            "id of another type",
+            Some(request.clone()),
+            vec![json!([item(json!(7))])],
+            "candidates",
+            ReasonKind::InvalidInput,
+            false,
+        ),
+        (
+            "undeclared id option",
+            Some(request.clone()),
+            vec![json!([item(json!("z"))])],
+            "candidates",
+            ReasonKind::InvalidInput,
+            false,
+        ),
+        (
+            "item without an id",
+            Some(request.clone()),
+            vec![json!([{"description":CANARY}])],
+            "candidates",
+            ReasonKind::InvalidInput,
+            false,
+        ),
+        (
+            "more items than max_items",
+            Some(request.clone()),
+            vec![json!([
+                item(json!("a")),
+                item(json!("b")),
+                item(json!("a"))
+            ])],
+            "candidates",
+            ReasonKind::InvalidInput,
+            false,
+        ),
+        (
+            "list absent",
+            Some(request.clone()),
+            vec![],
+            "candidates",
+            ReasonKind::MissingEvidence,
+            false,
+        ),
+        (
+            "list in conflict",
+            Some(request),
+            vec![good.clone(), json!([item(json!("b"))])],
+            "candidates",
+            ReasonKind::Conflict,
+            false,
+        ),
+        (
+            "record field of another type",
+            Some(json!({"text":null,"behaviour_text":CANARY})),
+            vec![good.clone()],
+            "request",
+            ReasonKind::InvalidInput,
+            false,
+        ),
+        (
+            "record absent",
+            None,
+            vec![good],
+            "request",
+            ReasonKind::MissingEvidence,
+            false,
+        ),
+    ];
+    for (cause, request, lists, input, kind, resolved) in rows {
+        for on_block in [OnBlock::Refuse, OnBlock::DropText, OnBlock::DropItem] {
+            for on_unavailable in [
+                OnUnavailable::FailClosed,
+                OnUnavailable::SkipGeneration,
+                OnUnavailable::FailOpen,
+            ] {
+                let at = format!("{cause}, {on_block:?}, {on_unavailable:?}");
+                let mut d = definition();
+                let entry_decl = &mut d.screening.as_mut().unwrap().entries[2];
+                entry_decl.on_block = on_block;
+                entry_decl.on_unavailable = on_unavailable;
+                model(&mut d, &[&format!("input:{input}")]);
+                read_model(&mut d);
+                let c = compiled(&d);
+                let mut entries: Vec<_> = lists
+                    .iter()
+                    .map(|v| entry("candidates", v.clone(), ProvenanceClass::ThirdParty, NOW))
+                    .collect();
+                entries.extend(
+                    request
+                        .iter()
+                        .map(|v| entry("request", v.clone(), ProvenanceClass::UserSupplied, NOW)),
+                );
+                let snap = snapshot(entries);
+                let mut ev = Evaluation::start(&c, &snap, ts(NOW)).unwrap();
+                while let Some(r) = ev.pending().first() {
+                    assert_ne!(r.step, "model", "{at}");
+                    ev.supply(&r.step, &r.instance, output(false)).unwrap();
+                }
+                let (j, e) = ev.finish("d").unwrap();
+                let reason = input_reason(&j);
+                assert_eq!(reason.kind(), kind, "{at}");
+                let named = match reason {
+                    Unresolved::InvalidInput { fields, .. }
+                    | Unresolved::MissingEvidence { fields } => Some(fields),
+                    _ => None,
+                };
+                if let Some(fields) = named {
+                    assert!(fields[0].starts_with(input), "{at}: {fields:?}");
+                }
+                // The step records say why the entry gave no verdict.
+                let status = |id: &str| {
+                    e.steps
+                        .iter()
+                        .find(|s| s.step == id)
+                        .map(|s| s.status.clone())
+                };
+                let expected = Some(rustev_contract::evidence::StepStatus::Unresolved(
+                    reason.clone(),
+                ));
+                assert_eq!(status("model"), expected, "{at}");
+                if input == "candidates" {
+                    assert_eq!(status("screen:catalogue:0:items"), expected, "{at}");
+                    assert_eq!(status("screen:catalogue:0"), expected, "{at}");
+                } else {
+                    assert_eq!(status("screen:caller_text:0"), expected, "{at}");
+                }
+                let input_ok = e.inputs.iter().any(|i| {
+                    i.field == input
+                        && matches!(
+                            i.status,
+                            rustev_contract::evidence::InputStatus::Resolved { .. }
+                        )
+                });
+                assert_eq!(input_ok, resolved, "{at}");
+                assert!(!j.notices.iter().any(|n| n.subject.contains(input)), "{at}");
+            }
+        }
+    }
+}
+
+/// Only steps whose request can hold the field are affected (3.5.2, 3.9.2).
+#[test]
+fn a_step_that_reads_no_unscreened_field_is_still_requested() {
+    for on_block in [OnBlock::DropText, OnBlock::DropItem] {
+        let mut d = definition();
+        d.screening.as_mut().unwrap().entries[2].on_block = on_block;
+        d.steps.push(StepDecl {
+            id: "count".into(),
+            body: StepBody::Exact(ExactDecl {
+                op: "count_where".into(),
+                version: 1,
+                args: json!({"list":"input:candidates","predicate":{"all":[]}}),
+            }),
+        });
+        model(&mut d, &["input:request", "step:count"]);
+        let c = compiled(&d);
+        let snap = snapshot(vec![
+            entry(
+                "request",
+                json!({"text":"t","behaviour_text":"b"}),
+                ProvenanceClass::UserSupplied,
+                NOW,
+            ),
+            entry(
+                "candidates",
+                json!([{"id":"a","description":CANARY},{"id":"a","description":CANARY}]),
+                ProvenanceClass::ThirdParty,
+                NOW,
+            ),
+        ]);
+        let mut ev = Evaluation::start(&c, &snap, ts(NOW)).unwrap();
+        while ev.pending()[0].step.starts_with("screen:") {
+            let r = ev.pending()[0].clone();
+            ev.supply(&r.step, &r.instance, output(false)).unwrap();
+        }
+        let r = ev.pending()[0].clone();
+        assert_eq!(r.step, "model");
+        assert!(!String::from_utf8_lossy(&r.projection).contains(CANARY));
+    }
+}
+
+/// Spec 035 3.7.3: after a refusal nothing further is listed, a late page is
+/// not accepted, and `finish` returns the refusal.
+#[test]
+fn a_refusal_ends_a_pending_acquisition() {
+    let source: rustev_contract::source::SourceDescriptor = serde_json::from_value(json!({
+        "schema":"rustev.source/1","name":"catalog","version":"1.0.0",
+        "operations":[{"name":"search","cancellation":"acknowledges",
+        "request":[{"name":"q","type":{"text":{"max_bytes":64}},"required":true}],"max_request_bytes":2048,
+        "item":[{"name":"id","type":"integer","provenance":"system-of-record",
+        "max_grade":"cached","reliability":"reliable","freshness":"not_required"}],
+        "max_page_items":4,"max_page_bytes":1024,"paging":"offset",
+        "cost":{"bounded":{"max_units":3}},"idempotent":true,"cache":"not_cacheable"}]}))
+    .unwrap();
+    let limits = json!({"max_pages":2,"max_items":4,"max_attempts":1,"retry_on":[],"delay":"none","deadline_share":"0.2","as_of_skew_ms":100});
+    let q = json!({"q":{"lit":{"text":"tea"}}});
+    let acquire = json!({"acquire":{"source":"catalog","operation":"search","request":q,"when":"always",
+        "limits":limits,"stop":"none","on_failure":"unresolved"}});
+    let widen = json!({"widen":{"item":{"fields":[{"name":"id","type":"integer"}]},
+        "sources":[{"source":"catalog","operation":"search","map":{"id":"id"}}],
+        "base_request":q,"groups":{"query":["q"]},"protected":["query"],
+        "tiers":[{"name":"one","source_index":0,"request_patch":{},"when":"always","relax":[]}],
+        "max_tiers":1,"dedupe_key":"id","order":"tier_then_source_rank","stop":"none",
+        "on_tier_failure":"continue","limits":limits}});
+    for body in [acquire, widen] {
+        for first_page in [false, true] {
+            let mut d = definition();
+            d.steps
+                .push(serde_json::from_value(json!({"id":"lookup","body":body})).unwrap());
+            d.limits.acquisition = Some(
+                serde_json::from_value(json!({"max_calls":4,"max_items":8,"max_bytes":8192}))
+                    .unwrap(),
+            );
+            let descriptors = backends();
+            let c = rustev_core::compile_with_sources(
+                &d,
+                &descriptors,
+                &[],
+                std::slice::from_ref(&source),
+                None,
+            )
+            .unwrap();
+            let snap = snapshot_text(CANARY);
+            let mut ev = Evaluation::start(&c, &snap, ts(NOW)).unwrap();
+            let page = |p: &rustev_core::PendingAcquisition| {
+                serde_json::to_vec(
+                    &json!({"schema":"rustev.acquisition-page/1","request":p.request_id,
+                    "as_of_ms":NOW,"items":[{"id":1}],"next":{"offset":{"integer":1}}}),
+                )
+                .unwrap()
+            };
+            if first_page {
+                let p = ev.pending_acquisitions()[0].clone();
+                ev.supply_page(&p.step, p.tier_index, p.page_index, &page(&p))
+                    .unwrap();
+            }
+            let p = ev.pending_acquisitions()[0].clone();
+            supply(&mut ev, "screen:caller_text:0", &[], output(true));
+            assert!(ev.pending_acquisitions().is_empty());
+            assert!(ev.pending().is_empty());
+            assert!(
+                ev.supply_page(&p.step, p.tier_index, p.page_index, &page(&p))
+                    .is_err()
+            );
+            assert!(ev.pending_acquisitions().is_empty());
+            let (j, e) = ev.finish("refused").unwrap();
+            assert!(matches!(j.outcome, Outcome::Refused { .. }), "{j:?}");
+            // The step has no result, so it has no step or acquisition record.
+            assert!(e.steps.iter().all(|s| s.step != "lookup"));
+            assert!(e.acquisitions.is_none());
+        }
+    }
 }
