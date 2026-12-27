@@ -2080,6 +2080,14 @@ mod tests {
             ),
             // Declared, but outside `integrations/` (001 3.4.2).
             ("remote-a", "crates/remote-a", SHARED_TRANSPORT, None, false),
+            // Spec 016, section 4: a package's dev-dependency fails too.
+            (
+                "remote-a",
+                "packages/remote-a",
+                SHARED_TRANSPORT,
+                Some("dev"),
+                false,
+            ),
         ] {
             let violations = check(&transport_ws(from, from_dir, to, kind));
             assert_eq!(

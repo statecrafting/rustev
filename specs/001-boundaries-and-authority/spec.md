@@ -407,6 +407,9 @@ sh -c 'for d in crates tools; do [ -d "$d" ] || continue; if grep -rnE "(struct|
   for, the count of dismissed paths, and that a violation stands when that
   graph cannot be read. Dropping a listed family, dismissing on an
   unreadable graph or exiting zero each failed a new test.
+- 2026-12-26, test only (no claim of this spec changes). The shared transport
+  table gained a package's dev-dependency on a crate under `integrations/`,
+  which is refused (spec 016, section 4).
 
 ## Profile upgrade record (2026-10-02)
 
