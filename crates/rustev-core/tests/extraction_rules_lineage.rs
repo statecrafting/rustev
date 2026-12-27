@@ -3,14 +3,16 @@
 //! the input need not be projected (3.4.2).
 mod common;
 use rustev_contract::{
+    actionability::Cause,
     definition::{Definition, Operation, ProvenanceClass as P},
     descriptor::{BackendDescriptor, OutputKind, TextStructure},
     evidence::EvidenceRecord,
+    execution::ExecutionPolicy,
     extraction_documents::ExtractRules,
     extraction_results::ExtractionOrigin,
     judgment::{Derivation, Outcome},
     output::RawOutput,
-    plan::{Plan, PlanStepDetail},
+    plan::{Plan, PlanExecution, PlanStepDetail},
 };
 use rustev_core::{Compiled, Evaluation, Supplied, compile::compile_with_extraction_documents};
 use serde_json::{Value, json};
@@ -37,10 +39,20 @@ fn accept(id: &str, field: &str) -> Value {
         "on_fail":{"drop_field":{"notice":"dropped"}},"validate":"none"}}})
 }
 
+fn compiled(fill: &str, otherwise: bool, read: &str) -> Compiled {
+    changed(fill, otherwise, read, None, |_| {})
+}
+
 /// `party_size` is 2 for a known tier of `gold`; `otherwise` adds a rule for
 /// every other. `area_name` is read from the message alone. The proposal has
-/// the one parameter `read`.
-fn compiled(fill: &str, otherwise: bool, read: &str) -> Compiled {
+/// the one parameter `read`. `change` edits the definition.
+fn changed(
+    fill: &str,
+    otherwise: bool,
+    read: &str,
+    policy: Option<&ExecutionPolicy>,
+    change: impl Fn(&mut Value),
+) -> Compiled {
     let mut plan: Plan = serde_json::from_str(include_str!("golden/acceptance.plan.json")).unwrap();
     let PlanStepDetail::Extract(b) = &plan.steps[0].detail else {
         panic!()
@@ -62,6 +74,10 @@ fn compiled(fill: &str, otherwise: bool, read: &str) -> Compiled {
         accept("area_ok", "/area_name"),
         {"id":"party_big","body":{"exact":{"op":"compare","version":1,"args":{"predicate":
             {"cmp":{"left":{"ref":"step:party_ok"},"op":"gt","right":{"lit":{"integer":1}}}}}}}},
+        {"id":"party_checked","body":{"corroborate":{"claim":"step:party_ok",
+            "upgrade_to":"estimated","by":[{"predicate":{"cmp":{"left":{"ref":"input:message"},
+                "op":"eq","right":{"lit":{"text":"area Soho"}}}},"on_false":"contradicts"}],
+            "mode":"all","on_contradiction":"conflict"}}},
     ]);
     // A mass is read from the extract step itself, every other value through
     // an accept step.
@@ -78,6 +94,7 @@ fn compiled(fill: &str, otherwise: bool, read: &str) -> Compiled {
     }
     d["policy"]["on_unresolved"] = json!([{"target":read,"reasons":"any",
         "action":{"escalate":{"reason":"unresolved"}}}]);
+    change(&mut d);
     let d: Definition = serde_json::from_value(d).unwrap();
     let mut party = vec![json!({"name":"gold",
         "when":{"equals":{"source":"tier","value":"gold"}},"then":{"literal":2}})];
@@ -93,7 +110,7 @@ fn compiled(fill: &str, otherwise: bool, read: &str) -> Compiled {
                 "then":{"token_after":{"source":"text","terms":["area"],
                     "charset":["upper","lower"],"min_len":2,"max_len":32}}}]}]}))
         .unwrap();
-    compile_with_extraction_documents(&d, &[backend()], &[], &[], None, &[template], &[program])
+    compile_with_extraction_documents(&d, &[backend()], &[], &[], policy, &[template], &[program])
         .unwrap()
 }
 
@@ -146,6 +163,22 @@ fn a_condition_source_enters_what_is_read_from_the_field() {
 }
 
 #[test]
+fn a_corroboration_of_the_field_names_its_condition_source() {
+    for fill in FILLS {
+        let c = compiled(fill, true, "step:party_checked");
+        for tier in ["gold", "other"] {
+            let ev = decide(&c, tier, json!({}));
+            assert!(matches!(ev.judgment.outcome, Outcome::Propose { .. }));
+            assert_eq!(
+                ev.judgment.lineage.inputs,
+                ["message", "tier"],
+                "{fill} {tier}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_sibling_field_does_not_take_the_condition_source() {
     for fill in FILLS {
         let c = compiled(fill, true, "step:area_ok");
@@ -185,5 +218,64 @@ fn a_condition_on_the_step_names_what_its_rules_read() {
         let c = compiled(fill, true, "step:request_filters");
         let ev = decide(&c, "gold", json!({}));
         assert_eq!(ev.judgment.lineage.inputs, ["message", "tier"], "{fill}");
+    }
+}
+
+/// The refresh closure with the volatile input `volatile`.
+fn closure(volatile: &str) -> Vec<String> {
+    let policy = serde_json::from_value(json!({
+        "schema": rustev_contract::schema::EXECUTION,
+        "max_attempts_per_decision": 1000, "cost": "unlimited", "steps": [],
+        "optimization": {"key_schema_version": 1, "cache_namespace_version": 1,
+            "admission": "refuse", "expiry": "injected_runtime_time",
+            "decision_cache": {"tiers": ["memory"], "max_entry_bytes": 4096, "max_entries": 8,
+                "ttl_ms": 60000, "volatile": [volatile], "key_dimensions": [],
+                "on_refresh_failure": "unresolved"}}}))
+    .unwrap();
+    let c = changed("rules_first", true, "step:party_ok", Some(&policy), |d| {
+        let inputs = d["inputs"].as_array_mut().unwrap();
+        let mut unread = inputs[0].clone();
+        unread["name"] = json!("unread");
+        inputs.push(unread);
+        for i in inputs {
+            i["freshness"] = json!({"max_age_ms": 1000});
+        }
+    });
+    let PlanExecution::Declared(e) = &c.plan.execution else {
+        panic!("a declared execution")
+    };
+    e.decision_cache.as_ref().unwrap().refresh_closure.clone()
+}
+
+/// Spec 044, 3.6.2: the closure follows steps, so both accept steps read a
+/// volatile source of the step.
+#[test]
+fn a_volatile_condition_source_refreshes_the_step_and_its_readers() {
+    let all = closure("message");
+    assert_eq!(all.len(), 5);
+    assert_eq!(closure("tier"), all);
+    assert!(closure("unread").is_empty());
+}
+
+/// Spec 033, 3.8.3: the inputs the static causes of a handler name.
+#[test]
+fn static_causes_name_the_condition_sources_of_the_field() {
+    for (read, inputs) in [
+        ("step:party_ok", &["message", "tier"][..]),
+        ("step:party_big", &["message", "tier"]),
+        ("step:party_checked", &["message", "tier"]),
+        ("step:request_filters", &["message", "tier"]),
+        ("step:area_ok", &["message"]),
+    ] {
+        let c = changed("rules_first", true, read, None, |d| {
+            d["actionability"] = json!({"caller_controlled": ["user-supplied"],
+                "remediations": [], "questions": [], "constraint_groups": [], "checks": []});
+        });
+        let sites = &c.plan.actionability.as_ref().unwrap().sites;
+        let causes = sites[0].causes.iter().map(|c| match c {
+            Cause::Input { field, .. } => field.as_str(),
+            c => panic!("{c:?}"),
+        });
+        assert_eq!(causes.collect::<Vec<_>>(), inputs, "{read}");
     }
 }

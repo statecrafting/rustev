@@ -2303,6 +2303,12 @@ attempt, for exactly the same request. Text only; the runtime already did so.
 Test: `a_rerun_may_use_a_cached_result_of_an_abandoned_attempt` in
 `crates/rustev-runtime/tests/decision_cache.rs`.
 
+**2026-12-27, code follows the text of 3.6.2 (no claim of this spec
+changes).** An extract step reads the sources of its rules' exact-value
+conditions, projected or not (spec 070, 3.4.4), so a volatile one puts the
+step and its readers in the refresh closure. Test:
+`crates/rustev-core/tests/extraction_rules_lineage.rs`.
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child

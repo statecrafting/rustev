@@ -572,7 +572,9 @@ fn refresh_closure(
     // `order` is topological, so a step's dependencies are decided first.
     for id in order {
         let step = format!("step:{id}");
-        if sources.contains(&step) || deps[id].iter().any(|r| sources.contains(r)) {
+        // A step that reads one field of another reads that step.
+        let reads = |r: &String| sources.contains(&crate::expr::base_ref_v2(r));
+        if sources.contains(&step) || deps[id].iter().any(reads) {
             sources.insert(step);
             closure.push(id.clone());
         }

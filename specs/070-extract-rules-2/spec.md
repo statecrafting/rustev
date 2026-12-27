@@ -777,6 +777,12 @@ cargo test -p rustev-conformance --locked --test runtime --test manifest
   sources read for it. No plan, `PlanId` or golden changed. Tests:
   `crates/rustev-core/tests/extraction_rules_lineage.rs` and
   `integrations/rustev-otel/tests/condition_source.rs`.
+- **2026-12-27 (3.4.4, compiled plans).** The refresh closure (044, 3.6.2)
+  and the static causes of a handler (033, 3.8.3) count a condition source as
+  read by the step and by the field its rule fills. The `PlanId` of a plan
+  with an unprojected condition source changes when that source is volatile
+  or when a handler's static causes gain it; no other plan and no golden
+  changes. Test: `crates/rustev-core/tests/extraction_rules_lineage.rs`.
 
 **2026-12-27, test only (no claim of this spec changes).** Rules no test
 held are now tested. A hint carries the provenance, sources and age of what

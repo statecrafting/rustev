@@ -2212,8 +2212,9 @@ fn compile_generation(
     };
     // The decision-result cache's key schema and refresh closure (spec 044,
     // 3.1).
+    let reads = crate::extraction_compile::with_rule_reads(def, &deps, programs);
     if let PlanExecution::Declared(d) = &mut plan_execution {
-        d.decision_cache = crate::execution::decision_cache(&d.policy, def, &order, &deps, v2)?;
+        d.decision_cache = crate::execution::decision_cache(&d.policy, def, &order, &reads, v2)?;
     }
     crate::execution::available(&plan_execution, def)?;
 
@@ -2325,7 +2326,7 @@ fn compile_generation(
 
     // (h2) Exhaustiveness and caller addressing, and the static table
     // (spec 033, 3.8.2 and 3.8.3).
-    let actionability = crate::actionable::phase_h2(def, &inputs, &deps, &reasons, &unscreened)?;
+    let actionability = crate::actionable::phase_h2(def, &inputs, &reads, &reasons, &unscreened)?;
 
     // (i) Emit.
     let derivations = static_derivations(def, &inputs, &order, &deps, &infos);

@@ -97,6 +97,64 @@ pub(crate) fn resolve(def: &Definition, programs: &[ExtractRules]) -> Result<(),
     Ok(())
 }
 
+/// `deps` with what the rules of each extract step read, projected or not
+/// (spec 070, 3.4.4). A field of an extract step is a node of its own,
+/// `<step>/<field>`, which an accept step over it reads in place of the step,
+/// so that it never reaches the sources of a sibling field.
+pub(crate) fn with_rule_reads(
+    def: &Definition,
+    deps: &BTreeMap<String, Vec<String>>,
+    programs: &[ExtractRules],
+) -> BTreeMap<String, Vec<String>> {
+    let mut out = deps.clone();
+    for s in &def.steps {
+        let StepBody::Extract(e) = &s.body else {
+            continue;
+        };
+        let Fallback::Rules(r) = &e.fallback else {
+            continue;
+        };
+        let Some(program) = programs
+            .iter()
+            .find(|p| format!("{}@{}", p.name, p.version) == r.rules_program)
+        else {
+            continue;
+        };
+        let read = crate::extraction_fallback::field_inputs(program);
+        let with = |fields: &[&str]| {
+            let mut reads = deps[&s.id].clone();
+            for i in fields.iter().filter_map(|f| read.get(f)).flatten() {
+                if !reads.contains(i) {
+                    reads.push(i.clone());
+                }
+            }
+            reads
+        };
+        let fields: Vec<_> = e.output.fields.iter().map(|f| f.name.as_str()).collect();
+        for f in &fields {
+            out.insert(format!("{}/{f}", s.id), with(&[f]));
+        }
+        out.insert(s.id.clone(), with(&fields));
+        for a in &def.steps {
+            let StepBody::AcceptModelDerived(accept) = &a.body else {
+                continue;
+            };
+            let step = format!("step:{}", s.id);
+            let fields: Vec<_> = accept_refs(accept)
+                .iter()
+                .filter(|r| crate::expr::base_ref_v2(r) == step)
+                .filter_map(|r| r.split('/').nth(1).map(|f| format!("{step}/{f}")))
+                .collect();
+            let edges = out.entry(a.id.clone()).or_default();
+            if !fields.is_empty() {
+                edges.retain(|r| *r != step);
+                edges.extend(fields);
+            }
+        }
+    }
+    out
+}
+
 /// The output schema of extract step `id` and the fields its program's
 /// `vocabulary_after` rules can fill (spec 070, 3.8): none without a
 /// supplied rules program.

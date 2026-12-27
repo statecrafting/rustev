@@ -915,6 +915,12 @@ reading an unresolved input makes the remediation `none` (3.6.3). Tests:
 `crates/rustev-core/tests/actionability_parties.rs`, `screening_eval.rs`,
 `extraction_evaluate.rs` and `ranking_evaluate.rs`.
 
+**2026-12-27, code follows the text of 3.8.3 (no claim of this spec
+changes).** The static causes of a value read from an extraction name what the
+rules of that field read, the source of an exact-value condition included
+(spec 070, 3.4.4), and not what the rules of a sibling field read. Test:
+`crates/rustev-core/tests/extraction_rules_lineage.rs`.
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child
