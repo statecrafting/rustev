@@ -15,7 +15,10 @@ use rustev_contract::output::{RawOutput, ScreenUnits};
 use rustev_contract::plan::{Plan, PlanStepDetail};
 use rustev_contract::time::DurationMs;
 use rustev_contract::{Document, Identified};
-use rustev_core::seams::{AdapterFailure, AttemptCall, CallContext, CancelSignal, DecisionBackend};
+use rustev_core::seams::{
+    AdapterFailure, AttemptCall, AttemptReport, CallContext, CancelSignal, DecisionBackend,
+    RemoteEnd,
+};
 use rustev_core::{Compiled, compile_with_templates};
 use serde_json::{Value, json};
 
@@ -152,7 +155,7 @@ fn cx() -> CallContext {
     }
 }
 
-fn infer(b: &dyn DecisionBackend, projection: &[u8]) -> Result<RawOutput, AdapterFailure> {
+fn report(b: &dyn DecisionBackend, projection: &[u8]) -> AttemptReport {
     let cx = cx();
     let call = AttemptCall {
         projection,
@@ -164,9 +167,13 @@ fn infer(b: &dyn DecisionBackend, projection: &[u8]) -> Result<RawOutput, Adapte
     let mut f = std::pin::pin!(f);
     let waker = std::task::Waker::noop();
     match f.as_mut().poll(&mut std::task::Context::from_waker(waker)) {
-        std::task::Poll::Ready(r) => r.result.map_err(|(failure, _)| failure),
+        std::task::Poll::Ready(r) => r,
         std::task::Poll::Pending => panic!("the screen backend did not complete in one poll"),
     }
+}
+
+fn infer(b: &dyn DecisionBackend, projection: &[u8]) -> Result<RawOutput, AdapterFailure> {
+    report(b, projection).result.map_err(|(failure, _)| failure)
 }
 
 fn request(text: &str, field: Option<&str>) -> Vec<u8> {
@@ -220,6 +227,20 @@ fn evaluation_through_the_trait_applies_only_lists_by_the_requested_field() {
         b.cost_bound(b""),
         rustev_contract::run::CostBound::Bounded { max_units: 0 }
     );
+}
+
+/// Spec 013, 3.1: an in-process backend always reports that its work is over.
+#[test]
+fn every_screen_report_says_that_the_work_is_finished() {
+    let loaded = load(&bytes(&field_scoped())).unwrap();
+    for (text, answers) in [
+        ("A quiet room".to_string(), true),
+        ("a".repeat(4097), false),
+    ] {
+        let r = report(&loaded, &request(&text, None));
+        assert_eq!(r.result.is_ok(), answers);
+        assert_eq!(r.remote, RemoteEnd::Finished, "answers: {answers}");
+    }
 }
 
 /// A generate step (spec 037) whose output screener is `screen`.

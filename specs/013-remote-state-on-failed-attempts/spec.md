@@ -149,6 +149,13 @@ change to cancellation acknowledgements.
   runtime, eval and rules-backend test pass unchanged apart from
   constructing the field.
 
+**2026-12-26, test only (no claim of this spec changes).** Tests now hold that
+a batch whose adapter says the work may continue keeps every member's
+reservation as liability (3.2.2), that a report obtained after the signal was
+raised is derived from its acknowledgement for a deadline and a cancellation,
+alone and batched (3.2, section 5), and that every report of the rules and
+screen backends is `Finished` (3.1).
+
 ## Verification
 
 ```verify:cli
