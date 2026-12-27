@@ -11,6 +11,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use common::*;
+use rustev_cli::args::{Arity, COMMANDS, CommandSpec};
 use rustev_cli::io::open_input;
 
 #[test]
@@ -192,4 +193,137 @@ fn an_existing_output_directory_keeps_the_input_refusal() {
     let r = s.rustev(&eval_into("base"));
     assert_eq!(r.code, 3, "{}", r.stdout_str());
     assert_eq!(r.json()["path"], "absent.dataset.json");
+}
+
+/// Commands whose `--out` names a directory that must already exist; the
+/// `--out` of every other command is created inside one.
+const INTO_DIRECTORY: [&str; 5] = [
+    "eval",
+    "eval candidates",
+    "eval diff",
+    "eval repeat import",
+    "calibrate fit",
+];
+
+/// `spec` with every required flag, valid as usage and naming only absent
+/// inputs, and `extra` set over them.
+fn usage_of(spec: &CommandSpec, extra: &[(&str, &str)]) -> Vec<String> {
+    let mut flags: Vec<(&str, &str)> = spec
+        .required
+        .iter()
+        .map(|f| match *f {
+            "split" => (*f, "model_selection"),
+            "now-ms" | "evaluation-time" => (*f, NOW_ARG),
+            "tenant" | "context-revision" | "step" | "name" | "run-id" | "decision-id"
+            | "scorer" | "item" | "a" | "b" => (*f, *f),
+            "out" => ("out", "."),
+            _ => (*f, "absent.json"),
+        })
+        .collect();
+    // What a command requires beyond its `required` list.
+    flags.extend_from_slice(match spec.path {
+        ["explain", "diff"] => &[("record", "absent.json"), ("other-record", "absent.json")],
+        ["explain", _] => &[("record", "absent.json")],
+        ["plan", "diff"] => &[
+            ("left-plan", "absent.json"),
+            ("right-plan", "absent.json"),
+            ("out", "out.json"),
+        ],
+        ["eval", "live"] => &[
+            ("snapshots", "absent"),
+            ("tenant", "tenant"),
+            ("context-revision", "revision"),
+        ],
+        ["eval", "candidates"] => &[("repeat", "2")],
+        _ => &[],
+    });
+    if !INTO_DIRECTORY.contains(&spec.path.join(" ").as_str()) {
+        for f in flags.iter_mut().filter(|f| f.0 == "out") {
+            f.1 = "out.json";
+        }
+    }
+    if spec.required.contains(&"tenant") || spec.path == ["eval", "live"] {
+        flags.push(("scope", "tenant-only"));
+    }
+    for e in extra {
+        // The last value given for a flag stands.
+        flags.retain(|f| f.0 != e.0);
+        flags.push(*e);
+    }
+    let mut args: Vec<String> = spec.path.iter().map(|p| p.to_string()).collect();
+    for (flag, value) in flags {
+        args.push(format!("--{flag}"));
+        let switch = spec.flags.contains(&(flag, Arity::Switch));
+        if !switch {
+            args.push(value.into());
+        }
+    }
+    args
+}
+
+#[test]
+fn every_command_names_each_missing_output_directory_before_reading() {
+    // 3.2.1: every flag of every command that names where to write.
+    let held_out = [
+        ("split", "final_test"),
+        ("repeat-config", "absent.json"),
+        ("repeat", "2"),
+        ("lineage", "lineage"),
+        ("ledger-new", ""),
+    ];
+    let capture = [("capture-bytes", "16777216"), ("bundle-out", "bundle.json")];
+    let retain = [
+        ("retain", "external"),
+        ("lifetime-ms", "1000"),
+        ("now-ms", NOW_ARG),
+        ("scope", "tenant-only"),
+        ("tenant", "tenant"),
+        ("context-revision", "revision"),
+    ];
+    let mut covered = std::collections::BTreeSet::new();
+    let s = Scratch::new("io-every-output");
+    for spec in COMMANDS {
+        let command = spec.path.join(" ");
+        for (flag, _) in spec.flags {
+            let mut extra: Vec<(&str, &str)> = vec![];
+            let into = INTO_DIRECTORY.contains(&command.as_str());
+            let value = match *flag {
+                "out" if into => "missing",
+                "out" | "record-out" | "markdown" => "missing/file.json",
+                "ledger-out" if command != "eval live" => {
+                    extra.extend(held_out);
+                    "missing/file.json"
+                }
+                "journal" => "missing/file.json",
+                "bundle-out" => {
+                    extra.extend(capture);
+                    extra.extend(&retain[2..]);
+                    "missing/file.json"
+                }
+                "store" if command == "run" => {
+                    extra.extend(capture);
+                    extra.extend(retain);
+                    "missing"
+                }
+                _ => continue,
+            };
+            extra.push((flag, value));
+            covered.insert(*flag);
+            let r = s.rustev_owned(&usage_of(spec, &extra));
+            refused(&r, &command, "missing", "output directory does not exist");
+            assert!(files_in(&s).is_empty(), "{command} --{flag}");
+        }
+    }
+    assert_eq!(
+        covered.into_iter().collect::<Vec<_>>(),
+        [
+            "bundle-out",
+            "journal",
+            "ledger-out",
+            "markdown",
+            "out",
+            "record-out",
+            "store"
+        ]
+    );
 }

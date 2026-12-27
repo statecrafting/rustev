@@ -108,7 +108,7 @@
       }
     ],
     "sectionDigests": {
-      "072-source-gaps-found-by-the-selection-gate-feature-page-amends-006-007-027-and-029": "1946cdaecc566b9acab38f9fe75a99dd51edde46441f21b7b8257fa7462bd4eb",
+      "072-source-gaps-found-by-the-selection-gate-feature-page-amends-006-007-027-and-029": "4625994505b6ac991658e0751b57a02ed48aa1a135ab3fb99098f95b83541ea5",
       "1-purpose": "01ec282f05bf1a99f2a4019d0ded773d53fde539e9cf3e08be38a59aa62bbe85",
       "2-territory": "6ceff4f374ceaa270b228c2ba4037372d5d1e3f9e7e28fcdf41166c6de4b142e",
       "3-1-a-cli-ready-synthetic-definition": "0211331883961c80be44017d807adebcbd3f055e9e63c4e7899ca2ec449f9502",
@@ -119,7 +119,7 @@
       "4-out-of-scope": "1661f1b64c6d04292ebe07382a12224f57d617828f9c9df187241adaf9f040d8",
       "5-observable-negative-cases": "62432a1a7b52bdc3ccd5d52a02d1ba97c68780a82d5b78046d6965684a701c36",
       "acceptance": "a6c204457bea1bcbcbd6fe1ed3648c06823de7404353c6ee191934fc729178ba",
-      "implementation-record": "652da74677d4c0c986c780b0cc97c3b542437bcb668c9312bbe87c5e904642a5",
+      "implementation-record": "260adfe4b72e1c751fdc2efdf2b2190dded99e459fe81130f58eef5c498a8a6f",
       "verification": "8b0bd7c91f598c0a0010588f6583bbcb3e2652b345658585df1081585ecf2b08"
     },
     "sectionHeadings": [
@@ -142,6 +142,6 @@
     "summary": "The selection gate feature page and its runnable example (docs/features/) were written against rustev 0.7.0 and found four gaps in the sources a reader depends on. The support-routing package's committed definition cannot be compiled from the CLI, because its topic calibration is bound to a placeholder backend; an `--out` directory that does not exist is reported as a missing file inside it; `rustev.selection-gate/1`, `rustev.selection/1`, `rustev.baseline/1` and `rustev.repeat-config/1` have no published JSON Schema although hosts write and read them through the CLI and the Node binding; and nothing runs the page's example. This spec adds a CLI-ready synthetic definition to the package, makes the missing-directory refusal name the directory, emits schemas for those four documents from rustev-eval, and commits the page with its example under acceptance. No existing document, plan, golden or exit code changes meaning. Ratified by the owner on 2026-11-10 (A-92).\n",
     "title": "Source gaps found by the selection gate feature page (amends 006, 007, 027 and 029)"
   },
-  "shardHash": "1b4826b0c7471258f3bc374bef87103427528f30a32127a53372720b569c5674",
+  "shardHash": "c828e1172ddc5102371fdce80cdc6266c4fd7724eca529d06ca29ac53e12a5cb",
   "specVersion": "1.11.0"
 }
