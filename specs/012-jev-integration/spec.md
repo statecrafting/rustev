@@ -741,6 +741,13 @@ transport, and that the direct one needs an endpoint from the host (3.2); that
 the estimate includes the option descriptions (3.6.4); and that a direct answer
 naming no model has an `unknown` served identity (3.6.2).
 
+**2026-12-26, code (no requirement of this spec changes).** A refusal is charged
+as 3.6.4 states: `observed` from a readable cost, else `estimated` from its
+usage, else `unknown` when it states a cost that cannot be read. The host's
+declaration about refusals decides only for one that states neither. A cost that
+is not a string is kept in the exchange record's extras and never read as an
+amount. Test: `integrations/rustev-jev/tests/charge_and_end.rs`.
+
 ## Verification
 
 Run by `make verify` (012 is in `VERIFIED_SPECS`).

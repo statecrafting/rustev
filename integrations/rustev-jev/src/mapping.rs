@@ -331,6 +331,17 @@ pub struct Reported {
     pub extras: BTreeMap<String, String>,
 }
 
+/// The extra holding a stated `cost` that is not a string.
+const UNREADABLE_COST: &str = "gateway.cost";
+
+impl Reported {
+    /// Whether the body says anything about its charge: a cost, readable or
+    /// not, or usage.
+    pub fn states_charge(&self) -> bool {
+        self.cost.is_some() || !self.usage.is_empty() || self.extras.contains_key(UNREADABLE_COST)
+    }
+}
+
 /// A 2xx body, parsed: the answers and what was reported beside them.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Answered {
@@ -361,7 +372,15 @@ pub fn reported_from(body: &Json) -> Reported {
     }
     let meta = body.get("providerMetadata");
     if let Some(g) = meta.and_then(|m| m.get("gateway")) {
-        r.cost = g.get("cost").and_then(Json::as_str).map(str::to_string);
+        // The cost is a decimal string (3.6.4). Any other value is recorded
+        // and never read as an amount.
+        match g.get("cost") {
+            None | Some(Json::Null) => {}
+            Some(Json::String(c)) => r.cost = Some(c.clone()),
+            Some(other) => {
+                r.extras.insert(UNREADABLE_COST.into(), text(other));
+            }
+        }
         for name in ["marketCost", "surchargeCost", "gatewayCost"] {
             if let Some(v) = g.get(name) {
                 r.extras.insert(format!("gateway.{name}"), text(v));
