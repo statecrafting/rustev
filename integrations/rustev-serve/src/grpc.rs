@@ -14,6 +14,7 @@ use std::{
     pin::Pin,
     sync::Arc,
     task::{Context, Poll},
+    time::Duration,
 };
 use tonic::{Code, Status};
 
@@ -94,6 +95,35 @@ pub(crate) fn refusal_response(document: &[u8], service: &Service) -> Response<W
 fn refused(code: RefusalCode, service: &Service) -> Response<WireBody> {
     refusal_response(&service.refuse(code).body, service)
 }
+/// The end of the call's own deadline (3.4.1): `grpc-timeout`, at most eight
+/// digits and a unit, counted from here. `None` without one, or when it is
+/// past what the clock holds.
+fn call_deadline(headers: &hyper::HeaderMap) -> Result<Option<tokio::time::Instant>, ()> {
+    let mut values = headers.get_all("grpc-timeout").iter();
+    let Some(value) = values.next() else {
+        return Ok(None);
+    };
+    let value = value.to_str().map_err(|_| ())?;
+    let unit = value.chars().last().ok_or(())?;
+    let digits = value.strip_suffix(unit).ok_or(())?;
+    if values.next().is_some()
+        || !(1..=8).contains(&digits.len())
+        || !digits.bytes().all(|b| b.is_ascii_digit())
+    {
+        return Err(());
+    }
+    let n: u64 = digits.parse().map_err(|_| ())?;
+    let timeout = match unit {
+        'H' => Duration::from_secs(n * 3_600),
+        'M' => Duration::from_secs(n * 60),
+        'S' => Duration::from_secs(n),
+        'm' => Duration::from_millis(n),
+        'u' => Duration::from_micros(n),
+        'n' => Duration::from_nanos(n),
+        _ => return Err(()),
+    };
+    Ok(tokio::time::Instant::now().checked_add(timeout))
+}
 /// Decode exactly one bounded unary request before invoking the shared handler.
 pub(crate) async fn request(
     service: Arc<Service>,
@@ -119,6 +149,9 @@ pub(crate) async fn request(
     if !listener.groups.as_slice().contains(&op.group) {
         return refused(RefusalCode::EndpointUnavailable, &service);
     }
+    let Ok(deadline) = call_deadline(request.headers()) else {
+        return refused(RefusalCode::InvalidDeadline, &service);
+    };
     let mut route = op.route.as_str().to_owned();
     for (placeholder, name) in [
         ("{planId}", "rustev-plan-id"),
@@ -217,6 +250,9 @@ pub(crate) async fn request(
         return refused(RefusalCode::InvalidRequest, &service);
     };
     parts.uri = uri;
+    if let Some(at) = deadline {
+        parts.extensions.insert(transport::CallDeadline(at));
+    }
     parts.headers.remove("content-length");
     parts
         .headers

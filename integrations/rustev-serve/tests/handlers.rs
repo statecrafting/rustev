@@ -538,6 +538,15 @@ async fn malformed_snapshot_context_and_compiler_refusals_are_typed() {
             .compile_refusal
             .is_some()
     );
+    // Spec 042, 3.13.3: every refusal answered is counted under its code.
+    let metrics = String::from_utf8(s.metrics().body).unwrap();
+    for line in [
+        "rustev_admission_refusals 5",
+        "rustev_refusals_total{code=\"compile_refused\"} 1",
+        "rustev_refusals_total{code=\"invalid_document\"} 2",
+    ] {
+        assert!(metrics.lines().any(|l| l == line), "{line}: {metrics}");
+    }
 }
 
 #[tokio::test]
@@ -1007,9 +1016,19 @@ fn semantic_service_with_sink(
     sink: Arc<Sink>,
 ) -> (Arc<Service>, String, Arc<runtime_fixtures::Scripted>) {
     use runtime_fixtures as f;
+    let backend = f::gate_all(f::linear_head()).with_on_cancel(f::OnCancel::Unconfirmed);
+    let (service, id) = semantic_service_over(sink, backend.clone());
+    (service, id, backend)
+}
+/// The support-routing plan registered over `backend`, a linear head.
+fn semantic_service_over(
+    sink: Arc<Sink>,
+    backend: Arc<runtime_fixtures::Scripted>,
+) -> (Arc<Service>, String) {
+    use runtime_fixtures as f;
     use rustev_contract::Identified;
-    let descriptor = f::linear_head();
-    let backend = f::gate_all(descriptor.clone()).with_on_cancel(f::OnCancel::Unconfirmed);
+    let descriptor =
+        rustev_core::seams::DecisionBackend::descriptor(&f::Handle(backend.clone())).clone();
     let mut cfg = config_value();
     cfg["backend_bindings"] = json!({"head":{"expected_descriptor_id":descriptor.id().unwrap(),"backend":{"compiled":{"feature":"synthetic"}}}});
     let service = Service::new(
@@ -1042,7 +1061,7 @@ fn semantic_service_with_sink(
         "{}",
         String::from_utf8_lossy(&reply.body)
     );
-    (service, id, backend)
+    (service, id)
 }
 fn semantic_body(id: &str) -> Vec<u8> {
     let req = runtime_fixtures::request(id);
@@ -1514,6 +1533,19 @@ mod grpc_differential {
         principal: Option<&str>,
         wait: Option<&str>,
     ) -> (Vec<Vec<u8>>, hyper::HeaderMap) {
+        exchange_with_headers(s, grpc, operation, id, document, principal, wait, &[]).await
+    }
+    #[allow(clippy::too_many_arguments)]
+    async fn exchange_with_headers(
+        s: Arc<Service>,
+        grpc: bool,
+        operation: Operation,
+        id: &str,
+        document: Vec<u8>,
+        principal: Option<&str>,
+        wait: Option<&str>,
+        extra: &[(&str, &str)],
+    ) -> (Vec<Vec<u8>>, hyper::HeaderMap) {
         let listener = s.config.listeners.as_slice()[0].clone();
         let (client_io, server_io): (Box<dyn Io>, Box<dyn Io>) = if SOCKET.get() {
             let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1578,6 +1610,9 @@ mod grpc_differential {
         if let Some(principal) = principal {
             request = request.header("rustev-principal", principal);
         }
+        for (name, value) in extra {
+            request = request.header(*name, *value);
+        }
         if grpc && let Some(wait) = wait {
             request = request.header("rustev-wait-ms", wait);
         }
@@ -1634,6 +1669,86 @@ mod grpc_differential {
         connection.abort();
         server.abort();
         (documents, headers)
+    }
+    /// Spec 042, 3.4.1: the call's own deadline tightens the decision's,
+    /// whichever of the two headers is smaller, and loosens nothing.
+    #[tokio::test]
+    async fn a_grpc_call_deadline_tightens_the_decision() {
+        let backend = runtime_fixtures::answering(runtime_fixtures::linear_head());
+        let (s, id) = semantic_service_over(Arc::new(Sink::default()), backend.clone());
+        let mut seen = 0;
+        // What is left at dispatch: at most the smaller deadline, and never
+        // nothing; an untightened one keeps far more than any small one.
+        for (n, headers, least, most) in [
+            (0, vec![], 1_001, 60_000),
+            (1, vec![("grpc-timeout", "900m")], 1, 900),
+            (
+                2,
+                vec![("grpc-timeout", "2S"), ("rustev-deadline-ms", "700")],
+                1,
+                700,
+            ),
+            (
+                3,
+                vec![("grpc-timeout", "800000u"), ("rustev-deadline-ms", "5000")],
+                1,
+                800,
+            ),
+            (4, vec![("grpc-timeout", "99999999H")], 1_001, 60_000),
+        ] {
+            let decision = format!("deadline-{n}");
+            let (documents, trailers) = SOCKET
+                .scope(
+                    false,
+                    exchange_with_headers(
+                        s.clone(),
+                        true,
+                        Operation::Decide,
+                        &id,
+                        semantic_body(&decision),
+                        Some("YQ"),
+                        None,
+                        &headers,
+                    ),
+                )
+                .await;
+            assert_eq!(trailers["grpc-status"], "0", "{headers:?}");
+            assert_eq!(documents.len(), 1);
+            let remaining = backend.remaining();
+            assert!(remaining.len() > seen, "{headers:?}");
+            for (attempt, ms) in &remaining[seen..] {
+                assert!((least..=most).contains(ms), "{attempt}: {ms}");
+            }
+            seen = remaining.len();
+        }
+        for (value, code) in [
+            ("0n", RefusalCode::QueueDeadline),
+            ("", RefusalCode::InvalidDeadline),
+            ("5", RefusalCode::InvalidDeadline),
+            ("m", RefusalCode::InvalidDeadline),
+            ("+5m", RefusalCode::InvalidDeadline),
+            ("123456789m", RefusalCode::InvalidDeadline),
+            ("5s", RefusalCode::InvalidDeadline),
+        ] {
+            let (documents, trailers) = SOCKET
+                .scope(
+                    false,
+                    exchange_with_headers(
+                        s.clone(),
+                        true,
+                        Operation::Decide,
+                        &id,
+                        semantic_body("refused"),
+                        Some("YQ"),
+                        None,
+                        &[("grpc-timeout", value)],
+                    ),
+                )
+                .await;
+            let refusal = ServeRefusal::parse(&answer(documents, trailers)).unwrap();
+            assert_eq!(refusal.code, code, "{value:?}");
+        }
+        assert_eq!(backend.remaining().len(), seen);
     }
     fn compare(a: &[u8], b: &[u8]) {
         assert_eq!(a, b);
@@ -2301,6 +2416,11 @@ async fn pushed_invalidations_ack_in_order_and_report_gaps_and_erasures() {
             Box::pin(async { Err("unused".into()) })
         }
     }
+    let pause = Arc::new(tokio::sync::Semaphore::new(0));
+    let sink = Arc::new(Sink {
+        pause: Some(pause.clone()),
+        ..Sink::default()
+    });
     let mut cfg = config_value();
     let endpoint = json!({
         "address":"https://localhost:9443", "credentials_file":"none",
@@ -2322,7 +2442,7 @@ async fn pushed_invalidations_ack_in_order_and_report_gaps_and_erasures() {
                 ),
             ]),
             acquisitions: BTreeMap::new(),
-            sink: Arc::new(Sink::default()),
+            sink: sink.clone(),
             replay_scopes: BTreeMap::new(),
         },
     )
@@ -2343,8 +2463,49 @@ async fn pushed_invalidations_ack_in_order_and_report_gaps_and_erasures() {
         s.describe_context_invalidation("other", vec![], &InvalidationSupport::Push)
             .is_err()
     );
-    // A retained response for principal "opaque".
     let id = register(&s);
+    // A decision still running for principal "running" has no response yet,
+    // so an erasure for it is not counted (spec 042, 3.10.6).
+    let running = {
+        let (s, id) = (s.clone(), id.clone());
+        tokio::spawn(async move {
+            s.decide(&id, b"running".to_vec(), &body("running"), None)
+                .await
+        })
+    };
+    while sink.calls.load(Ordering::SeqCst) == 0 {
+        tokio::task::yield_now().await;
+    }
+    let erasure = |n: u64, scope: Value| {
+        s.invalidations(
+            &serde_json::to_vec(&json!({"schema":"rustev.serve-invalidations/1",
+                "source_id":"pushed","items":[{"schema":"rustev.remote-context-invalidation/1",
+                "source_id":"pushed","sequence":n,"kind":"erasure","fields":["f"],"scope":scope}]}))
+            .unwrap(),
+        )
+    };
+    for (n, scope) in [
+        (1, json!({"principal": b"running".to_vec()})),
+        (2, json!("all_scopes")),
+    ] {
+        assert_eq!(erasure(n, scope).status, 200);
+    }
+    let erasures = |s: &Service| {
+        String::from_utf8(s.metrics().body)
+            .unwrap()
+            .lines()
+            .find(|l| l.starts_with("rustev_context_erasures_while_retained_total"))
+            .map(str::to_owned)
+    };
+    assert_eq!(
+        erasures(&s).as_deref(),
+        Some("rustev_context_erasures_while_retained_total 0")
+    );
+    pause.add_permits(8);
+    assert_eq!(running.await.unwrap().status, 200);
+    s.describe_context_invalidation("pushed", vec!["f".into()], &InvalidationSupport::Push)
+        .unwrap();
+    // A retained response for principal "opaque".
     assert_eq!(
         s.decide(&id, b"opaque".to_vec(), &body("retained"), None)
             .await

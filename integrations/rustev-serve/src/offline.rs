@@ -128,19 +128,19 @@ pub async fn run(
     redaction: Option<Vec<u8>>,
 ) -> Reply {
     if service.is_stopping() {
-        return Reply::refusal(RefusalCode::ShuttingDown);
+        return service.refuse(RefusalCode::ShuttingDown);
     }
     let Some(scope) = service.replay_scope(&principal) else {
-        return Reply::refusal(RefusalCode::DecisionNotFound);
+        return service.refuse(RefusalCode::DecisionNotFound);
     };
     let Ok(slot) = service.blocking_slots.clone().try_acquire_owned() else {
-        return Reply::refusal(RefusalCode::Overloaded);
+        return service.refuse(RefusalCode::Overloaded);
     };
     let limit = Duration::from_millis(deadline.unwrap_or(60000).min(600000));
     let started = tokio::time::Instant::now();
     let permit = match tokio::time::timeout(limit, service.blocking.clone().acquire_owned()).await {
         Ok(Ok(p)) => p,
-        _ => return Reply::refusal(RefusalCode::QueueDeadline),
+        _ => return service.refuse(RefusalCode::QueueDeadline),
     };
     let roots = Roots {
         roots: service
@@ -157,11 +157,17 @@ pub async fn run(
         } else {
             execute(operation, body, roots, scope)
         }
-        .unwrap_or_else(Reply::refusal)
     });
     match tokio::time::timeout(limit.saturating_sub(started.elapsed()), work).await {
-        Ok(Ok(r)) => r,
-        _ => Reply::refusal(RefusalCode::QueueDeadline),
+        Ok(Ok(Ok(reply))) => {
+            // An explanation refusal names spec 040's code in its detail.
+            if let Ok(refusal) = ServeRefusal::parse(&reply.body) {
+                service.count_refusal(refusal.code);
+            }
+            reply
+        }
+        Ok(Ok(Err(code))) => service.refuse(code),
+        _ => service.refuse(RefusalCode::QueueDeadline),
     }
 }
 fn execute(
@@ -367,7 +373,10 @@ mod tests {
     }
     #[tokio::test]
     async fn blocking_pool_full_and_queue_timeout_are_bounded_refusals() {
-        let config = ServeConfig::parse(include_bytes!("../tests/fixtures/config.json")).unwrap();
+        let mut config: serde_json::Value =
+            serde_json::from_slice(include_bytes!("../tests/fixtures/config.json")).unwrap();
+        config["resolver_roots"] = serde_json::json!({ "fixtures": concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures") });
+        let config = ServeConfig::parse(&serde_json::to_vec(&config).unwrap()).unwrap();
         let service = Service::new(
             config,
             crate::Host {
@@ -416,5 +425,38 @@ mod tests {
         );
         assert_eq!(service.blocking_slots.available_permits(), 2);
         drop(worker);
+        // An unknown principal, an unreadable document and one the library
+        // refuses; then each refusal is in the metrics under its code.
+        for (operation, principal, body) in [
+            (Operation::Replay, b"b", &b"{}"[..]),
+            (Operation::Replay, b"a", b"{}"),
+            (Operation::Explain, b"a", b"{}"),
+            // Not a run record: the library's refusal, answered as a document.
+            (
+                Operation::Explain,
+                b"a",
+                br#"{"schema":"rustev.serve-explain/1","evidence":{"record":{"reference":"fixtures:config.json"}},"query":"models","options":{}}"#,
+            ),
+        ] {
+            let refusal = run(
+                service.clone(),
+                operation,
+                principal.to_vec(),
+                body.to_vec(),
+                None,
+                None,
+            )
+            .await;
+            assert!(ServeRefusal::parse(&refusal.body).is_ok());
+        }
+        let metrics = String::from_utf8(service.metrics().body).unwrap();
+        let counted: u64 = metrics
+            .lines()
+            .filter(|l| l.starts_with("rustev_refusals_total"))
+            .map(|l| l.rsplit(' ').next().unwrap().parse::<u64>().unwrap())
+            .sum();
+        assert_eq!(counted, 6, "{metrics}");
+        assert!(metrics.contains("rustev_refusals_total{code=\"overloaded\"} 1"));
+        assert!(metrics.contains("rustev_refusals_total{code=\"queue_deadline\"} 1"));
     }
 }

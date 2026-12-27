@@ -9,8 +9,9 @@
 //! three kinds are applied alike. A batch that is not contiguous with the
 //! last applied item (and the first batch after startup, which has nothing
 //! to be contiguous with) invalidates every plan reading any of the
-//! source's fields first; a gap marks the source `invalidation_degraded`
-//! and is counted, and the next contiguous batch clears it. Items at or
+//! source's fields first; a gap, also one inside a batch, marks the source
+//! `invalidation_degraded` and is counted, and the next contiguous batch
+//! clears it. Items at or
 //! below the last applied sequence were applied already and are skipped. An
 //! erasure applied while a response for its scope is retained is counted.
 //!
@@ -145,7 +146,8 @@ impl Service {
         let expected_last = items.last().map(|i| i.sequence).or(source.last);
         let dropped = current.is_some_and(|c| expected_last.is_some_and(|l| c > l));
         if let Some(first) = items.first() {
-            let contiguous = source.last.is_some_and(|l| first.sequence == l + 1);
+            let contiguous = source.last.is_some_and(|l| first.sequence == l + 1)
+                && items.windows(2).all(|w| w[1].sequence == w[0].sequence + 1);
             if !contiguous {
                 // Nothing to be contiguous with, or a gap: every cached value
                 // from this source may be stale.
@@ -171,8 +173,12 @@ impl Service {
             source.degraded = true;
             source.last = current;
         }
-        let health = (source.degraded, source.gaps, source.lag_ms);
         let highest = source.last.unwrap_or(0);
+        if source.degraded && !source.push {
+            // Only a fresh baseline poll clears a polled source (3.10.6).
+            source.last = None;
+        }
+        let health = (source.degraded, source.gaps, source.lag_ms);
         drop(sources);
         self.report_invalidation(name, health);
         highest
@@ -184,13 +190,15 @@ impl Service {
         lock(&self.invalidation).get(name).and_then(|s| s.last)
     }
 
-    /// A baseline poll succeeded: nothing cached can be older than it, so
-    /// the source is current at `sequence`.
+    /// A baseline poll succeeded: drop what was cached before it, which may
+    /// miss an item no answer carried, so the source is current at
+    /// `sequence`. Never a gap.
     pub(crate) fn invalidation_baseline(&self, name: &str, sequence: u64) {
         let mut sources = lock(&self.invalidation);
         let Some(source) = sources.get_mut(name) else {
             return;
         };
+        self.invalidate_fields(&source.fields, None);
         source.last = Some(sequence);
         source.degraded = false;
         let health = (source.degraded, source.gaps, source.lag_ms);
@@ -270,29 +278,12 @@ impl Service {
 
     /// Whether a response is retained for the scope (any scope for `None`).
     fn retains(&self, principal: Option<&[u8]>) -> bool {
-        let state = lock(&self.state);
-        match principal {
-            None => !state.entries.is_empty(),
-            Some(p) => {
-                let (digest, _) = scope_key(p, "");
-                state.entries.keys().any(|(d, _)| *d == digest)
-            }
-        }
+        let scope = principal.map(|p| scope_key(p, "").0);
+        self.retained_scopes()
+            .any(|digest| scope.as_ref().is_none_or(|s| *s == digest))
     }
 }
 
 #[cfg(test)]
-mod tests {
-    // The handler is exercised through the HTTP surface in
-    // tests/handlers.rs; this checks the parse-level refusal only.
-    use rustev_contract::Document;
-    use rustev_contract::serve::ServeInvalidations;
-
-    #[test]
-    fn a_decreasing_batch_does_not_parse() {
-        let body = br#"{"schema":"rustev.serve-invalidations/1","source_id":"s","items":[
-            {"schema":"rustev.remote-context-invalidation/1","source_id":"s","sequence":2,"kind":"correction","fields":["f"],"scope":"all_scopes"},
-            {"schema":"rustev.remote-context-invalidation/1","source_id":"s","sequence":1,"kind":"correction","fields":["f"],"scope":"all_scopes"}]}"#;
-        assert!(ServeInvalidations::parse(body).is_err());
-    }
-}
+#[path = "../tests/unit/invalidations.rs"]
+mod tests;

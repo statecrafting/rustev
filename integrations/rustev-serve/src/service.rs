@@ -327,13 +327,29 @@ impl Service {
         let _ = signal.wait_for(|stopping| *stopping).await;
     }
     pub(crate) fn refuse(&self, code: RefusalCode) -> Reply {
+        self.count_refusal(code);
+        Reply::refusal(code)
+    }
+    /// Count a refusal answered with its own document (3.13.3).
+    pub(crate) fn count_refusal(&self, code: RefusalCode) {
         let name = serde_json::to_value(code)
             .unwrap()
             .as_str()
             .unwrap()
             .to_owned();
         *lock(&self.refused).entry(name).or_default() += 1;
-        Reply::refusal(code)
+    }
+    /// The scope of every response retained now (3.6.1).
+    pub(crate) fn retained_scopes(&self) -> impl Iterator<Item = ContentDigest> {
+        let mut state = lock(&self.state);
+        prune(&mut state);
+        let scopes: Vec<_> = state
+            .entries
+            .iter()
+            .filter(|(_, e)| e.reply.is_some())
+            .map(|((scope, _), _)| scope.clone())
+            .collect();
+        scopes.into_iter()
     }
     pub fn register(&self, path_id: &str, bytes: &[u8]) -> Reply {
         if self.is_stopping() {
@@ -403,6 +419,7 @@ impl Service {
                         length: Number::new(raw.len() as u64).unwrap(),
                     }
                 };
+                self.count_refusal(RefusalCode::CompileRefused);
                 return Reply::document(
                     422,
                     &ServeRefusal {

@@ -325,6 +325,10 @@ async fn request(
     handle(service, listener, request).await
 }
 
+/// When a gRPC call's own deadline ends (3.4.1), as a request extension.
+#[derive(Clone, Copy)]
+pub(crate) struct CallDeadline(pub(crate) tokio::time::Instant);
+
 /// Shared validation and dispatch for both transport envelopes.
 pub(crate) async fn handle<B>(
     service: Arc<Service>,
@@ -437,6 +441,7 @@ where
     {
         return respond(service.refuse(RefusalCode::BodyTooLarge));
     }
+    let call = request.extensions().get::<CallDeadline>().copied();
     let mut body = request.into_body();
     let mut bytes = vec![];
     while let Some(frame) = body.frame().await {
@@ -453,6 +458,16 @@ where
     if !has_body && !bytes.is_empty() {
         return respond(service.refuse(RefusalCode::InvalidDocument));
     }
+    // The call's deadline only tightens the header's; what is left of it is
+    // counted once the request is read.
+    let deadline = match call {
+        None => deadline,
+        Some(CallDeadline(at)) => {
+            let left = at.saturating_duration_since(tokio::time::Instant::now());
+            let left = u64::try_from(left.as_millis()).unwrap_or(u64::MAX);
+            Some(deadline.map_or(left, |d| d.min(left)))
+        }
+    };
     let id = id.as_deref().unwrap_or("");
     if stream {
         let (events, finish, body) = crate::stream::channel(
