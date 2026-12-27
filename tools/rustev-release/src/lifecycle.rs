@@ -216,3 +216,73 @@ pub fn redact(text: &str) -> String {
     out.push_str(&text[at..]);
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::manifest::{PlanChanges, Toolchain, WorkflowArtifact};
+
+    fn manifest() -> ReleaseManifest {
+        ReleaseManifest {
+            schema: "rustev.release-manifest/2".into(),
+            version: "9.9.9".into(),
+            tag: "v9.9.9".into(),
+            tag_object: None,
+            commit: "c".repeat(40),
+            tree: "a".repeat(40),
+            registry: "crates-io".into(),
+            layers: vec![],
+            upload_order: vec![],
+            packages: vec![],
+            artifacts: vec![WorkflowArtifact {
+                kind: "npm".into(),
+                name: "fixture.tgz".into(),
+                layer: 7,
+                bytes: 1,
+                sha256: "0".repeat(64),
+                package: None,
+                integrity: None,
+                sbom: None,
+                slsa_build_level: None,
+            }],
+            image: None,
+            registries: vec![],
+            plan_ids: Default::default(),
+            plan_ids_changed: PlanChanges::Changed(vec![]),
+            msrv: "1.88".into(),
+            edition: "2024".into(),
+            toolchain: Toolchain {
+                rustc: "fixture".into(),
+                cargo: "fixture".into(),
+                host: "fixture".into(),
+                audit: "fixture".into(),
+            },
+            source_date_epoch: 0,
+            evidence: Default::default(),
+            limitations: vec![],
+        }
+    }
+
+    /// 3.1: a release with artifacts moves on only from what was observed.
+    #[test]
+    fn artifacts_need_their_own_evidence_at_each_public_state() {
+        let mut l = Lifecycle::new(manifest());
+        let refused = |l: &mut Lifecycle, e: Event| {
+            let before = l.clone();
+            assert!(l.apply(e).is_err());
+            assert_eq!(*l, before, "a refusal changes nothing");
+        };
+        l.state = State::PublicationAuthorized;
+        refused(&mut l, Event::Observed { complete: true });
+        l.family_observed = true;
+        l.apply(Event::Observed { complete: true }).unwrap();
+        l.family_observed = false;
+        refused(&mut l, Event::ReleaseCreated);
+        l.family_observed = true;
+        l.apply(Event::ReleaseCreated).unwrap();
+        refused(&mut l, Event::ConsumerQualified);
+        l.consumer_recorded = true;
+        l.apply(Event::ConsumerQualified).unwrap();
+        assert!(l.publicly_accessible());
+    }
+}

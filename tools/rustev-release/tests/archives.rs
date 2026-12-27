@@ -185,6 +185,14 @@ fn prohibited_paths_fail() {
         "keys/release.pem",
         "evidence/run.log",
         ".cargo/credentials.toml",
+        "credentials",
+        ".npmrc",
+        ".netrc",
+        "keys/id_rsa",
+        "keys/id_ed25519",
+        "src/.lib.rs.swp",
+        "keys/release.key",
+        "keys/release.p12",
     ] {
         let mut files = runtime_files();
         files.push(file(path, b""));
@@ -219,6 +227,10 @@ fn the_scan_finds_each_rule() {
         ("aws-access-key", token("AKIA", 16)),
         ("aws-access-key", token("ASIA", 16)),
         ("github-token", token("ghp_", 36)),
+        ("github-token", token("gho_", 36)),
+        ("github-token", token("ghu_", 36)),
+        ("github-token", token("ghs_", 36)),
+        ("github-token", token("ghr_", 36)),
         ("github-token", token("github_pat_", 22)),
         ("npm-token", token("npm_", 36)),
         ("crates-io-token", token("cio", 32)),
@@ -226,8 +238,14 @@ fn the_scan_finds_each_rule() {
         ("openai-key", token("sk-proj-", 20)),
         ("google-api-key", token("AIza", 35)),
         ("slack-token", token("xoxb-", 10)),
+        ("slack-token", token("xoxp-", 10)),
+        ("slack-token", token("xoxa-", 10)),
+        ("slack-token", token("xoxr-", 10)),
+        ("slack-token", token("xoxs-", 10)),
         ("local-path", b"/Users/someone/src".to_vec()),
         ("local-path", b"/home/runner/work".to_vec()),
+        ("local-path", b"C:\\Users\\someone".to_vec()),
+        ("local-path", b"/private/var/folders/x".to_vec()),
     ];
     for (rule, bytes) in cases {
         let mut padded = b"let x = \"".to_vec();
@@ -340,6 +358,49 @@ fn unsafe_entries_are_refused_before_extraction() {
     let err = unpack(&archive, &out, "pkg-0.1.0").unwrap_err();
     assert!(err.contains("non-file entry"), "{err}");
     assert!(!out.exists(), "nothing was created or extracted");
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+/// One ustar entry holding one byte, for names no `tar` writes by itself.
+fn ustar(name: &str) -> Vec<u8> {
+    let mut h = vec![0u8; 512];
+    for (at, field) in [
+        (0, name),
+        (100, "0000644\0"),
+        (108, "0000000\0"),
+        (116, "0000000\0"),
+        (124, "00000000001\0"),
+        (136, "00000000000\0"),
+        (148, "        "),
+        (156, "0"),
+        (257, "ustar\u{0}00"),
+    ] {
+        h[at..at + field.len()].copy_from_slice(field.as_bytes());
+    }
+    let sum: u32 = h.iter().map(|b| u32::from(*b)).sum();
+    h[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+    h.push(b'x');
+    h.resize(512 * 4, 0);
+    h
+}
+
+#[test]
+fn an_entry_outside_the_archive_root_is_refused_before_extraction() {
+    let tmp = std::env::temp_dir().join(format!("rustev-release-names-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).unwrap();
+    // `tar -z` reads an uncompressed archive too.
+    let archive = tmp.join("pkg-0.1.0.crate");
+    let out = tmp.join("out");
+    std::fs::write(&archive, ustar("pkg-0.1.0/a.rs")).unwrap();
+    assert_eq!(unpack(&archive, &out, "pkg-0.1.0").unwrap().len(), 1);
+    std::fs::remove_dir_all(&out).unwrap();
+    for name in ["../x", "pkg-0.1.0/../../x", "/x", "pkg-0.1.0\\x"] {
+        std::fs::write(&archive, ustar(name)).unwrap();
+        let err = unpack(&archive, &out, "pkg-0.1.0").unwrap_err();
+        assert!(err.contains("unsafe entry"), "{name}: {err}");
+        assert!(!out.exists(), "{name}: nothing was extracted");
+    }
     let _ = std::fs::remove_dir_all(&tmp);
 }
 
