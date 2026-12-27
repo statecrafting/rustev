@@ -23,9 +23,10 @@ mod source;
 mod store;
 mod telemetry;
 
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
@@ -88,7 +89,9 @@ struct EngineInner {
     rt: tokio::runtime::Runtime,
     runtime: Arc<Runtime>,
     manual: Option<ManualClock>,
-    shut: AtomicBool,
+    /// Set by `shutdown` and by a panic in a call (3.4.3): new calls are
+    /// refused and the counted ones run on.
+    stopped: errors::Stopped,
     in_flight: AtomicU64,
     /// Compiles and commands running on the blocking pool; shutdown waits
     /// for them as for decisions.
@@ -140,7 +143,7 @@ impl Engine {
                 .map(|t| telemetry::Prepared::parse(t, config.sink_timeout_ms))
                 .transpose()?;
             let traces: seams::Traces = Default::default();
-            let sink = seams::HostSink::new(sink, traces.clone())?;
+            let sink = seams::HostSink::new(sink, config.sink_timeout_ms, traces.clone())?;
             let mut stats = vec![sink.stats.clone()];
             let host_backends = backends
                 .into_iter()
@@ -273,7 +276,7 @@ impl Engine {
                     telemetry,
                     telemetry_metrics,
                     manual,
-                    shut: AtomicBool::new(false),
+                    stopped: Default::default(),
                     in_flight: AtomicU64::new(0),
                     blocking: AtomicU64::new(0),
                     seams: stats,
@@ -287,14 +290,7 @@ impl Engine {
     }
 
     fn live(&self) -> Result<()> {
-        if self.inner.shut.load(Ordering::SeqCst) {
-            return Err(fail(
-                "EngineShutDown",
-                "engine_shut_down",
-                serde_json::Value::Null,
-            ));
-        }
-        Ok(())
+        self.inner.stopped.check()
     }
 
     /// Compile a definition against descriptors and calibrations, and
@@ -322,7 +318,7 @@ impl Engine {
         calibrations: Vec<Uint8Array>,
         sources: Option<Vec<Uint8Array>>,
     ) -> Result<PlanHandle> {
-        guard(|| {
+        self.inner.stopped.guard(|| {
             self.live()?;
             let def = Definition::parse(&definition)
                 .map_err(|e| fail("InvalidDocument", "invalid_document", e.to_string()))?;
@@ -388,7 +384,7 @@ impl Engine {
         calibrations: Vec<Uint8Array>,
         sources: Option<Vec<Uint8Array>>,
     ) -> Result<PlanHandle> {
-        guard(|| {
+        self.inner.stopped.guard(|| {
             self.live()?;
             let invalid = |e: String| fail("InvalidDocument", "invalid_document", e);
             let plan =
@@ -465,7 +461,7 @@ impl Engine {
                 let _counted = counted;
                 // A panic in compile or load crosses as `InternalError` with its
                 // message, as in a command.
-                guard(|| {
+                engine.inner.stopped.guard(|| {
                     let ds = ds.into_iter().map(Uint8Array::new).collect();
                     let cs = cs.into_iter().map(Uint8Array::new).collect();
                     let ss = ss.map(|v| v.into_iter().map(Uint8Array::new).collect());
@@ -486,7 +482,7 @@ impl Engine {
                 })
             })
             .await
-            .map_err(|e| fail("InternalError", "internal", e.to_string()))?
+            .map_err(|e| self.inner.stopped.joined(e))?
     }
 
     /// A pure command off the JavaScript thread (3.5.2).
@@ -507,11 +503,14 @@ impl Engine {
         self.inner
             .rt
             .spawn_blocking(move || {
-                let _counted = counted;
-                guard(|| commands::run(&name, inputs, &args))
+                let counted = counted;
+                counted
+                    .0
+                    .stopped
+                    .guard(|| commands::run(&name, inputs, &args))
             })
             .await
-            .map_err(|e| fail("InternalError", "internal", e.to_string()))?
+            .map_err(|e| self.inner.stopped.joined(e))?
     }
 
     /// A cancellation handle for one decision (3.5.3): the JavaScript layer
@@ -610,7 +609,7 @@ impl Engine {
     /// `scoreViews` with that scorer shares it.
     #[napi]
     pub fn scorer(&self, seam: seams::ScorerSeam) -> Result<ScorerHandle> {
-        guard(|| {
+        self.inner.stopped.guard(|| {
             let scorer = Arc::new(seams::HostScorer::new(seam)?);
             self.inner
                 .scorers
@@ -658,6 +657,7 @@ impl Engine {
         let deadline = deadline_ms.map(|d| clock.now().saturating_add(d));
         let scorer = scorer.scorer.clone();
         let signal = cancel.signal.clone();
+        let engine = self.inner.clone();
         let task = self.inner.rt.spawn(async move {
             let _counted = counted;
             let gate = Arc::new(tokio::sync::Semaphore::new(scorer.max_concurrency));
@@ -683,9 +683,7 @@ impl Engine {
             }
             let mut entries = Vec::with_capacity(running.len());
             for (e, call) in views.cases.iter().zip(running) {
-                let outcome = call
-                    .await
-                    .map_err(|e| fail("InternalError", "internal", e.to_string()))?;
+                let outcome = call.await.map_err(|e| engine.stopped.joined(e))?;
                 entries.push(ScoreEntry::of(e, outcome));
             }
             Scores::over(&scorer.descriptor, &views, entries)
@@ -693,14 +691,13 @@ impl Engine {
                 .map(Uint8Array::new)
                 .map_err(|e| fail("InternalError", "internal", e.to_string()))
         });
-        task.await
-            .map_err(|e| fail("InternalError", "internal", e.to_string()))?
+        task.await.map_err(|e| self.inner.stopped.joined(e))?
     }
 
     /// Forward a bounded exchange document (049 3.5.2).
     #[napi]
     pub fn record_exchange(&self, record: Uint8Array) -> Result<()> {
-        guard(|| {
+        self.inner.stopped.guard(|| {
             self.live()?;
             let t = self.telemetry_sink()?;
             let record =
@@ -729,7 +726,7 @@ impl Engine {
     /// 049 3.5.3: JSONL takes no metrics; failures are outcomes.
     #[napi]
     pub async fn flush_telemetry_metrics(&self) -> Result<serde_json::Value> {
-        let t = guard(|| {
+        let t = self.inner.stopped.guard(|| {
             self.live()?;
             self.telemetry_sink()
         })?;
@@ -743,7 +740,10 @@ impl Engine {
                 }
             })
             .await
-            .map_err(|_| fail("InternalError", "internal", "telemetry task failed"))
+            .map_err(|e| {
+                self.inner.stopped.observe(&e);
+                fail("InternalError", "internal", "telemetry task failed")
+            })
     }
 
     /// 049 3.5.5: called after decisions drain, with the remaining budget.
@@ -767,14 +767,17 @@ impl Engine {
                 count(&t).saturating_sub(before) as f64
             })
             .await
-            .map_err(|_| fail("InternalError", "internal", "telemetry task failed"))
+            .map_err(|e| {
+                self.inner.stopped.observe(&e);
+                fail("InternalError", "internal", "telemetry task failed")
+            })
     }
 
     /// Stop admission at once; in-flight decisions run on (the JavaScript
     /// layer waits up to `drainMs` and then raises their cancellation).
     #[napi]
     pub fn shutdown(&self) -> u32 {
-        self.inner.shut.store(true, Ordering::SeqCst);
+        self.inner.stopped.stop();
         let running = self.inner.in_flight.load(Ordering::SeqCst)
             + self.inner.blocking.load(Ordering::SeqCst);
         u32::try_from(running).unwrap_or(u32::MAX)
@@ -793,7 +796,7 @@ impl Engine {
         // Counted, then checked, as on the blocking pool: a synchronous call
         // (from a worker thread too) is one shutdown waits for.
         let _counted = Blocking::enter(self.inner.clone());
-        guard(|| {
+        self.inner.stopped.guard(|| {
             self.live()?;
             let inputs: BTreeMap<String, Vec<u8>> =
                 inputs.into_iter().map(|(k, v)| (k, v.to_vec())).collect();
@@ -897,13 +900,7 @@ impl PlanHandle {
         timeout_ms: u32,
     ) -> Result<Option<serde_json::Value>> {
         let counted = InFlight::enter(self.engine.clone());
-        if self.engine.shut.load(Ordering::SeqCst) {
-            return Err(fail(
-                "EngineShutDown",
-                "engine_shut_down",
-                serde_json::Value::Null,
-            ));
-        }
+        self.engine.stopped.check()?;
         let runtime = self.engine.runtime.clone();
         let plan = self.plan.clone();
         let principal = principal_handle.map(|p| p.to_vec());
@@ -918,7 +915,7 @@ impl PlanHandle {
             .rt
             .spawn(work)
             .await
-            .map_err(|e| fail("InternalError", "internal", e.to_string()))
+            .map_err(|e| self.engine.stopped.joined(e))
     }
 
     /// Decide one request (3.3.3, 3.4.2): the judgment (or the cancelled
@@ -931,7 +928,7 @@ impl PlanHandle {
         // and until the task ends, however it ends (a panic unwinding the
         // task drops the guard too): either shutdown waits for this decision
         // or the decision refuses; it never runs unseen.
-        let capture = guard(|| {
+        let capture = self.engine.stopped.guard(|| {
             request
                 .capture
                 .clone()
@@ -939,13 +936,7 @@ impl PlanHandle {
                 .transpose()
         })?;
         let counted = InFlight::enter(self.engine.clone());
-        if self.engine.shut.load(Ordering::SeqCst) {
-            return Err(fail(
-                "EngineShutDown",
-                "engine_shut_down",
-                serde_json::Value::Null,
-            ));
-        }
+        self.engine.stopped.check()?;
         // An already-raised signal aborts before admission (3.5.3).
         if cancel.signal.is_raised() {
             return Err(fail(
@@ -979,6 +970,13 @@ impl PlanHandle {
         let snapshot_bytes = match (&request.snapshot, &self.engine.context) {
             (Some(b), _) => b.to_vec(),
             (None, Some(source)) => {
+                // The deadline the decision will have (spec 003, 3.4.1), in
+                // full: nothing has been submitted yet.
+                let limit = self.plan.compiled().plan.definition.limits.deadline_ms;
+                let asked = request
+                    .deadline_ms
+                    .map(|d| integer(d, "deadlineMs"))
+                    .transpose()?;
                 let fields = self
                     .plan
                     .compiled()
@@ -989,11 +987,16 @@ impl PlanHandle {
                     .map(|i| i.name.clone())
                     .collect();
                 source
-                    .snapshot(seams::ContextCall {
-                        fields,
-                        decision_id: request.decision_id.clone(),
-                        traceparent: request.traceparent.clone(),
-                    })
+                    .snapshot(
+                        seams::ContextCall {
+                            call_id: String::new(),
+                            fields,
+                            decision_id: request.decision_id.clone(),
+                            remaining_ms: asked.map_or(limit, |d| d.min(limit)) as f64,
+                            traceparent: request.traceparent.clone(),
+                        },
+                        &cancel.signal,
+                    )
                     .await?
             }
             (None, None) => {
@@ -1004,7 +1007,7 @@ impl PlanHandle {
                 ));
             }
         };
-        let req = guard(|| {
+        let req = self.engine.stopped.guard(|| {
             let snapshot = Snapshot::parse(&snapshot_bytes).map_err(|e| {
                 if request.snapshot.is_some() {
                     fail("InvalidDocument", "invalid_document", e.to_string())
@@ -1051,11 +1054,14 @@ impl PlanHandle {
             .as_ref()
             .map(|_| (self.descriptors.clone(), self.calibrations.clone()));
         let sources = self.sources.clone();
-        let traceparent = request.traceparent.clone();
+        let decision = store::Decision {
+            id: request.decision_id.clone(),
+            traceparent: request.traceparent.clone(),
+        };
         let work = async move {
-            let _counted = counted;
+            let counted = counted;
             // 049 3.4: begin immediately before admission; abandon on every exit.
-            let (begun, _context) = guard(|| {
+            let (begun, _context) = counted.0.stopped.guard(|| {
                 Ok(if let Some(t) = telemetry {
                     let context = telemetry::ContextGuard(t.clone(), req.decision_id.clone());
                     let begun = t
@@ -1083,7 +1089,7 @@ impl PlanHandle {
                             serde_json::Value::Null,
                         )
                     })?;
-                let outcome = guard(|| {
+                let outcome = counted.0.stopped.guard(|| {
                     let run = match &captured.result {
                         Ok(d) => &d.record,
                         Err(DecideError::EvidenceNotDelivered { record, .. }) => record,
@@ -1110,7 +1116,7 @@ impl PlanHandle {
                 (runtime.decide(&plan, req, &signal).await, None)
             };
             drop(trace);
-            guard(|| {
+            counted.0.stopped.guard(|| {
                 // A captured sink failure crosses as data, never in the native
                 // error message or detail. JavaScript attaches it beside record.
                 if captured.is_some() && matches!(&r, Err(DecideError::EvidenceNotDelivered { .. }))
@@ -1137,9 +1143,9 @@ impl PlanHandle {
         };
         self.engine
             .rt
-            .spawn(store::DECISION_TRACEPARENT.scope(traceparent, work))
+            .spawn(store::DECISION.scope(decision, work))
             .await
-            .map_err(|e| fail("InternalError", "internal", e.to_string()))?
+            .map_err(|e| self.engine.stopped.joined(e))?
     }
 }
 
@@ -1192,16 +1198,22 @@ fn traceparent_valid(t: &str) -> bool {
         && p[2].bytes().any(|b| b != b'0')
 }
 
-/// A decision's trace context, registered for its seam calls while it runs.
+/// A decision's trace context, registered while it runs for the seam calls
+/// another decision's task makes for it (a shared attempt, spec 044).
 struct Trace {
     traces: seams::Traces,
     id: String,
 }
 
 impl Trace {
+    /// `None` when a decision with this id has registered its own: the entry
+    /// is that decision's until it ends, and the runtime admits no second.
     fn start(traces: &seams::Traces, id: &str, t: Option<String>) -> Option<Trace> {
         let t = t?;
-        traces.lock().ok()?.insert(id.to_string(), t);
+        match traces.lock().ok()?.entry(id.to_string()) {
+            Entry::Occupied(_) => return None,
+            Entry::Vacant(e) => e.insert(t),
+        };
         Some(Trace {
             traces: traces.clone(),
             id: id.to_string(),
@@ -1348,7 +1360,7 @@ impl Engine {
                 engine.profile_uncounted(inputs, args)
             })
             .await
-            .map_err(|e| fail("InternalError", "internal", e.to_string()))?
+            .map_err(|e| self.inner.stopped.joined(e))?
     }
 }
 impl Engine {
@@ -1357,7 +1369,7 @@ impl Engine {
         inputs: BTreeMap<String, Vec<u8>>,
         args: serde_json::Value,
     ) -> Result<PlanHandle> {
-        guard(|| {
+        self.inner.stopped.guard(|| {
             self.live()?;
             let profile::PreparedInputs {
                 compiled,
@@ -1406,5 +1418,120 @@ mod decided_tests {
             v,
             serde_json::json!({"class": "GenerationFailed", "code": "generation_failed", "detail": "invariant"})
         );
+    }
+}
+
+#[cfg(test)]
+mod stopped_tests {
+    use super::*;
+
+    struct NoSink;
+    impl EvidenceSink for NoSink {
+        fn deliver<'a>(
+            &'a self,
+            _: &'a rustev_contract::run::RunRecord,
+        ) -> BoxFuture<'a, std::result::Result<String, String>> {
+            Box::pin(async { Ok("ack".into()) })
+        }
+    }
+
+    fn engine() -> Engine {
+        let clock: Arc<dyn Clock> = Arc::new(TokioClock::new());
+        let config = RuntimeConfig {
+            max_in_flight: 1,
+            max_queued: 0,
+            max_parallel_requests: 1,
+            sink: SinkPolicy::FailDecision { timeout_ms: 1 },
+        };
+        let runtime = Runtime::builder(clock.clone(), Arc::new(NoSink), config)
+            .build()
+            .unwrap();
+        Engine {
+            inner: Arc::new(EngineInner {
+                rt: tokio::runtime::Runtime::new().unwrap(),
+                runtime: Arc::new(runtime),
+                manual: None,
+                stopped: Default::default(),
+                in_flight: AtomicU64::new(0),
+                blocking: AtomicU64::new(0),
+                seams: vec![],
+                scorers: Default::default(),
+                clock,
+                traces: Default::default(),
+                context: None,
+                telemetry: None,
+                telemetry_metrics: false,
+            }),
+        }
+    }
+
+    fn named(e: &napi::Error) -> (String, String) {
+        let v: serde_json::Value = serde_json::from_str(&e.reason).unwrap();
+        let s = |k: &str| v[k].as_str().unwrap().to_string();
+        (s("class"), s("code"))
+    }
+
+    /// The class of a call without its inputs: refused for them, or before.
+    fn call(e: &Engine) -> (String, String) {
+        let r = e.record_exchange(Uint8Array::new(vec![]));
+        named(&r.unwrap_err())
+    }
+
+    /// 3.4.3: after a panic every further call is refused, on each path a
+    /// panic is observed by, and a refusal that is no panic changes nothing.
+    /// No host input is known to cause a panic, so it is raised here.
+    #[test]
+    fn a_panic_ends_new_calls_and_leaves_running_ones_to_shutdown() {
+        let shut = ("EngineShutDown".to_string(), "engine_shut_down".to_string());
+        let internal = ("InternalError".to_string(), "internal".to_string());
+        let in_call = |e: &Engine| {
+            let r: Result<()> = e.inner.stopped.guard(|| panic!("SYNTHETIC"));
+            r.unwrap_err()
+        };
+        let in_task = |e: &Engine| {
+            let t = e.inner.rt.spawn(async { panic!("SYNTHETIC") });
+            let r: std::result::Result<(), _> = e.inner.rt.block_on(t);
+            e.inner.stopped.joined(r.unwrap_err())
+        };
+        let paths: [&dyn Fn(&Engine) -> napi::Error; 2] = [&in_call, &in_task];
+        for panics in paths {
+            let e = engine();
+            // A typed refusal of a call leaves the engine in use.
+            let refused: Result<()> = e
+                .inner
+                .stopped
+                .guard(|| Err(fail("InvalidDocument", "invalid_document", "x")));
+            assert_eq!(named(&refused.unwrap_err()).0, "InvalidDocument");
+            assert_eq!(call(&e).0, "ConfigRefused");
+
+            let (go, wait) = tokio::sync::oneshot::channel::<()>();
+            let counted = InFlight::enter(e.inner.clone());
+            let running = e.inner.rt.spawn(async move {
+                let _counted = counted;
+                wait.await.is_ok()
+            });
+            assert_eq!(named(&panics(&e)), internal);
+            assert_eq!(call(&e), shut);
+            // The running call is counted until it ends, and ends as it would.
+            assert_eq!(e.shutdown(), 1);
+            go.send(()).unwrap();
+            assert!(e.inner.rt.block_on(running).unwrap());
+            assert_eq!(e.shutdown(), 0);
+        }
+    }
+
+    /// 3.8: an entry is its decision's until that decision ends.
+    #[test]
+    fn a_second_decision_of_an_id_neither_replaces_nor_removes_the_first() {
+        let traces = seams::Traces::default();
+        let first = Trace::start(&traces, "d", Some("first".into()));
+        let second = Trace::start(&traces, "d", Some("second".into()));
+        drop(second);
+        assert_eq!(seams::trace_of(&traces, "d").as_deref(), Some("first"));
+        let other = Trace::start(&traces, "e", Some("other".into()));
+        drop(first);
+        assert_eq!(seams::trace_of(&traces, "d"), None);
+        assert_eq!(seams::trace_of(&traces, "e").as_deref(), Some("other"));
+        drop(other);
     }
 }

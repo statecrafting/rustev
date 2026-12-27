@@ -87,9 +87,15 @@ tokio::task_local! {
     /// the store call it makes has no decision deadline.
     pub static INVALIDATE_TIMEOUT_MS: u64;
 
-    /// The `traceparent` of the decision running on this task, if it has
-    /// one: every store call of a decision is made on the decision's task.
-    pub static DECISION_TRACEPARENT: Option<String>;
+    /// The decision running on this task: every store call of a decision is
+    /// made on the decision's task.
+    pub static DECISION: Decision;
+}
+
+/// A running decision's id and its `traceparent`, if it has one (3.8).
+pub struct Decision {
+    pub id: String,
+    pub traceparent: Option<String>,
 }
 
 pub struct HostStore {
@@ -155,7 +161,7 @@ impl HostStore {
             expires_ms: None,
             selector_scope: None,
             remaining_ms: call.remaining_ms.map(|m| m as f64),
-            traceparent: DECISION_TRACEPARENT.try_with(Clone::clone).ok().flatten(),
+            traceparent: DECISION.try_with(|d| d.traceparent.clone()).ok().flatten(),
         }
     }
 

@@ -90,11 +90,19 @@ impl<T> Drop for Reply<T> {
     }
 }
 
-/// Each running decision's W3C `traceparent`, by decision id (3.8): passed
-/// to every host seam call of that decision, never into a record.
+/// Each running decision's W3C `traceparent`, by decision id (3.8), for a
+/// call made for it on another decision's task (a shared attempt, spec 044).
 pub type Traces = Arc<std::sync::Mutex<std::collections::HashMap<String, String>>>;
 
+/// The `traceparent` a seam call of `decision` carries, never into a record:
+/// the running task's when the call is that decision's own, so another
+/// request with the same id has no part in it.
 pub(crate) fn trace_of(traces: &Traces, decision: &str) -> Option<String> {
+    let own =
+        crate::store::DECISION.try_with(|d| (d.id == decision).then(|| d.traceparent.clone()));
+    if let Ok(Some(t)) = own {
+        return t;
+    }
     traces.lock().ok().and_then(|t| t.get(decision).cloned())
 }
 
@@ -213,9 +221,12 @@ pub(crate) fn capacity(field: &str, v: u32) -> Result<usize> {
 }
 
 /// What the host's sink is given: the record's canonical bytes, its
-/// decision and the decision's trace context.
+/// decision, the delivery's remaining time and the decision's trace context.
 #[napi(object, object_from_js = false)]
 pub struct SinkCall {
+    /// Names the call's `AbortSignal`, as an abort names it.
+    pub call_id: String,
+    pub remaining_ms: f64,
     pub record: Uint8Array,
     pub decision_id: String,
     pub traceparent: Option<String>,
@@ -231,19 +242,28 @@ pub struct SinkSeam {
     pub queue_capacity: u32,
     /// Whether the host accepts `rustev.run/3` records (spec 032, 3.11.2).
     pub accepts_run3: bool,
+    /// Optional, so a native caller that predates it keeps its seam object.
+    pub abort: Option<AbortFn>,
 }
 
 pub struct HostSink {
     deliver: Arc<DeliverFn>,
     capacity: usize,
     run3: bool,
+    /// The sink policy's delivery timeout, a delivery's whole deadline.
+    timeout_ms: u32,
+    abort: Option<Arc<AbortFn>>,
+    calls: AtomicU64,
     traces: Traces,
     pub stats: Arc<SeamStats>,
 }
 
 impl HostSink {
-    pub fn new(s: SinkSeam, traces: Traces) -> Result<HostSink> {
+    pub fn new(s: SinkSeam, timeout_ms: u32, traces: Traces) -> Result<HostSink> {
         Ok(HostSink {
+            timeout_ms,
+            abort: s.abort.map(Arc::new),
+            calls: AtomicU64::new(0),
             traces,
             capacity: capacity("sink.queueCapacity", s.queue_capacity)?,
             deliver: Arc::new(s.deliver),
@@ -265,7 +285,10 @@ impl EvidenceSink for HostSink {
             Ok(b) => b,
             Err(e) => return Box::pin(async move { Err(e.to_string()) }),
         };
+        let id = format!("sink/{}", self.calls.fetch_add(1, Ordering::SeqCst));
         let call = SinkCall {
+            call_id: id.clone(),
+            remaining_ms: f64::from(self.timeout_ms),
             record: Uint8Array::new(bytes),
             decision_id: record.decision_id.clone(),
             traceparent: trace_of(&self.traces, &record.decision_id),
@@ -286,7 +309,17 @@ impl EvidenceSink for HostSink {
                     .fetch_add(1, Ordering::SeqCst);
             }
         });
-        Box::pin(async move { rx.await.unwrap_or_else(|_| Err("sink call lost".into())) })
+        // Aborted when the runtime stops waiting, at the delivery timeout. A
+        // cancelled decision's record is still delivered (spec 003), so its
+        // cancellation does not abort the delivery.
+        let mut abort = self.abort.clone().map(|a| AbortOnDrop::new(a, id));
+        Box::pin(async move {
+            let r = rx.await;
+            if let Some(a) = &mut abort {
+                a.settled();
+            }
+            r.unwrap_or_else(|_| Err("sink call lost".into()))
+        })
     }
 
     fn accepts(&self, schema: &str) -> bool {
@@ -511,9 +544,12 @@ impl DecisionBackend for HostBackend {
 use std::future::Future;
 
 /// What the host's context source is given (3.7): the plan's declared input
-/// fields, the decision and its trace context.
+/// fields, the decision, its deadline and its trace context.
 #[napi(object, object_from_js = false)]
 pub struct ContextCall {
+    /// Names the call's `AbortSignal`, as an abort names it; the seam sets it.
+    pub call_id: String,
+    pub remaining_ms: f64,
     pub fields: Vec<String>,
     pub decision_id: String,
     pub traceparent: Option<String>,
@@ -527,10 +563,14 @@ type FetchFn =
 pub struct ContextSeam {
     pub fetch: FetchFn,
     pub queue_capacity: u32,
+    /// Optional, as the sink's.
+    pub abort: Option<AbortFn>,
 }
 
 pub struct HostContext {
     fetch: Arc<FetchFn>,
+    abort: Option<Arc<AbortFn>>,
+    calls: AtomicU64,
     capacity: usize,
     pub stats: Arc<SeamStats>,
 }
@@ -540,13 +580,17 @@ impl HostContext {
         Ok(HostContext {
             capacity: capacity("contextSource.queueCapacity", s.queue_capacity)?,
             fetch: Arc::new(s.fetch),
+            abort: s.abort.map(Arc::new),
+            calls: AtomicU64::new(0),
             stats: SeamStats::new("context".into()),
         })
     }
 
     /// Fetch a snapshot once, before admission (3.7): a full queue, a throw
-    /// or a rejection is `ContextUnavailable`, and nothing is defaulted.
-    pub async fn snapshot(&self, call: ContextCall) -> Result<Vec<u8>> {
+    /// or a rejection is `ContextUnavailable`, and nothing is defaulted. A
+    /// cancellation raised first ends the wait before admission (3.5.3): the
+    /// host's signal is aborted and its later answer discarded.
+    pub async fn snapshot(&self, mut call: ContextCall, cancel: &CancelSignal) -> Result<Vec<u8>> {
         let Some(slot) = self.stats.admit(self.capacity) else {
             return Err(fail(
                 "ContextUnavailable",
@@ -557,10 +601,13 @@ impl HostContext {
         // Awaited on its own task, as a backend's attempt is: if the decision
         // is dropped while the host is still fetching, the settlement that
         // arrives later is discarded and counted (3.6.4).
+        let id = format!("context/{}", self.calls.fetch_add(1, Ordering::SeqCst));
+        call.call_id = id.clone();
+        let mut abort = self.abort.clone().map(|a| AbortOnDrop::new(a, id));
         let (tx, rx) = tokio::sync::oneshot::channel();
         let fetch = self.fetch.clone();
         let stats = self.stats.clone();
-        let rx = Reply::new(rx, self.stats.clone());
+        let mut rx = Reply::new(rx, self.stats.clone());
         tokio::spawn(async move {
             let r = match fetch.call_async_catch(call).await {
                 Ok(p) => p.await.map(|b| b.to_vec()).map_err(|e| why(&e)),
@@ -573,7 +620,24 @@ impl HostContext {
                     .fetch_add(1, Ordering::SeqCst);
             }
         });
-        rx.await
+        let answer = std::future::poll_fn(|cx| {
+            if let std::task::Poll::Ready(r) = std::pin::Pin::new(&mut rx).poll(cx) {
+                return std::task::Poll::Ready(Some(r));
+            }
+            cancel.poll_raised(cx).map(|()| None)
+        })
+        .await;
+        let Some(answer) = answer else {
+            return Err(fail(
+                "CancelledBeforeAdmission",
+                "cancelled",
+                serde_json::Value::Null,
+            ));
+        };
+        if let Some(a) = &mut abort {
+            a.settled();
+        }
+        answer
             .map_err(|e| fail("InternalError", "internal", e.to_string()))?
             .map_err(|e| fail("ContextUnavailable", "host_seam_failed", e))
     }

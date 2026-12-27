@@ -180,7 +180,7 @@
       }
     ],
     "sectionDigests": {
-      "027-node-api-binding-and-webassembly-build": "726057bad0e679a0b7f8a3e1102582f91a0a3a6379f89038e4d3d663c7fc7c7e",
+      "027-node-api-binding-and-webassembly-build": "93a89441256964b19f2d12fed04786b6374f010e98f2d8b2f338a451e24a6cdf",
       "1-purpose": "8248211a41b85b51d1bfae9bc8fdbc1c3e326401ca9a926d748c532ffe36120d",
       "2-territory": "01c60a7d58cbc5c98a9af18fab1fc80ce6caa06e9bd86e299bd7fd0a54c7cf33",
       "3-1-surfaces-and-crates": "2edf806df6ee8344f0f4a1ded63a0cae7c800f18fd15075656c0519f104a72bc",
@@ -203,7 +203,7 @@
       "5-observable-negative-cases": "ee56c10e4a806e990283b1ac16005970128ba627473abc36bef812ee50a4d971",
       "acceptance": "ede76f03d4516dab9362c7e567698c16b1ac066490b717b68e0adf3fa27a6482",
       "decisions-at-approval": "19951ed3bcdf1fb4be7400ba6a13c8772ae82231ec28253c8e7c7e07bdfbb42f",
-      "implementation-record": "e239c9d0b09832b50e011abb163af311e02c25fae881ef6944d33e696935bb7d",
+      "implementation-record": "dd136628efc39609466e640501625a8a9792294e330c75f26f2800a7679d79a7",
       "verification": "7750ba7aa6555acfd0d2c31a2041faaf8d97be744ed3130ecc91b0ffc98961c5"
     },
     "sectionHeadings": [
@@ -238,6 +238,6 @@
     "summary": "Approved (A-23). Two host surfaces over the existing engine: `rustev-node`, a napi-rs Node-API binding through which a TypeScript service compiles plans, runs decisions, replays and evaluates in-process and implements Rustev's seams in TypeScript as explicit composition (R-38); and `rustev-wasm`, a wasm-bindgen build of the pure crates for browsers, edge runtimes and tooling. Documents cross as the contract's canonical JSON, TypeScript types are generated from JSON Schema emitted by `rustev-contract`, command rendering moves into one pure crate shared by every surface, and every surface (CLI, native binding, WebAssembly, later HTTP and gRPC) runs one shared conformance suite. Approval does not authorize npm or crates.io publication, name reservation, a release, a live provider call, spend, or a claim that cross-target floating point agrees beyond what the parity suite measures.\n",
     "title": "Node-API binding and WebAssembly build"
   },
-  "shardHash": "e504d02b9b11c4e16e14a910994fd6f07ebfa37a2dbb6da65462066145bcfc97",
+  "shardHash": "57dbeb72508b15cb4f039c2660957558034f0ae5316926a0bb5d05f322dc79eb",
   "specVersion": "1.11.0"
 }
