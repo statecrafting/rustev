@@ -3463,12 +3463,13 @@ async fn judge_bundles_reproduce_into_scores() {
         }
     };
     let exact_plan = exact().compiled.id.clone();
-    let mut only_message = judged(0, Embedded);
-    only_message
-        .snapshot
-        .entries
-        .retain(|e| e.field == "ticket.message");
-    let exact_captured = bundles(&probe, exact, &[only_message]).await;
+    let only_message = |i| {
+        let mut c = judged(i, Embedded);
+        c.id = "j-1";
+        c.snapshot.entries.retain(|e| e.field == "ticket.message");
+        c
+    };
+    let exact_captured = bundles(&probe, exact, &[only_message(0)]).await;
     let mut exact_descriptor = descriptor.clone();
     exact_descriptor.judge.as_mut().unwrap().plan = exact_plan.clone();
     let e = judge_scores(
@@ -3481,6 +3482,18 @@ async fn judge_bundles_reproduce_into_scores() {
     )
     .unwrap_err();
     assert_eq!(e.code(), "judge-derivation-mismatch");
+    // Also when the bundle supplies another entry's subject.
+    let other_subject = bundles(&probe, exact, &[only_message(1)]).await;
+    let e = judge_scores(
+        &judge_views(1),
+        &exact_descriptor,
+        &exact_plan,
+        &inputs_of(&other_subject),
+        &NoExternal,
+        &replay,
+    )
+    .unwrap_err();
+    assert_eq!(e, JudgeError::DerivationMismatch { case: "j-1".into() });
 
     // Only an ordinal model scorer naming this plan is a judge.
     let mut other = descriptor.clone();
