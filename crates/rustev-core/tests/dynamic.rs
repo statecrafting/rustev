@@ -630,7 +630,7 @@ fn hostile_text_in_every_caller_controlled_field_stays_escaped_data() {
 }
 
 /// 3.5: `min_top_mass` and `min_margin` are minimums, so a value equal to
-/// one passes. Every number here is exact in binary.
+/// one passes. The masses and their margin are exact in binary.
 #[test]
 fn a_mass_or_margin_equal_to_its_minimum_passes() {
     let raw = dist(&[("billing", 0.75), ("shipping", 0.25), ("other", 0.0)]);
