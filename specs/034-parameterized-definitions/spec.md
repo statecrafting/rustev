@@ -1019,6 +1019,13 @@ load, the parameters a refused limit names, and further rows of the plan
 comparison. Files: `crates/rustev-core/tests/instantiate_edges.rs` and
 `crates/rustev-core/tests/plan_diff.rs`.
 
+**2026-12-27, code follows the text of 3.4.4 (no claim of this spec changes).**
+The dangling-reference check reads the references of every step kind, so an
+instantiation whose acquire, widen, generate, extract, accept_model_derived,
+rank or select step names a removed step is refused as `dangling-reference`.
+References inside a generate step's backstop texts are left to the compiler.
+Tests: `crates/rustev-core/tests/instantiate_compile.rs`.
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child

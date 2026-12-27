@@ -579,3 +579,185 @@ fn full_compile_dependencies_and_handler_subject_mapping() {
             .contains("use_definition_1")
     );
 }
+
+/// Spec 034, 3.4.4: a reference to an item outside the variant is
+/// `dangling-reference` in every step body that can hold one, and the same
+/// template instantiates for the variant that keeps the item.
+#[test]
+fn every_step_body_names_a_removed_item_as_dangling() {
+    let golden = |name: &str| -> Value {
+        let path = format!(
+            "{}/tests/golden/{name}.plan.json",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let plan: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        plan["definition"].clone()
+    };
+    let read = |r: &str| json!({ "ref": r });
+    let holds = |r: &str| json!({"cmp":{"left":read(r),"op":"ge","right":{"lit":{"integer":0}}}});
+    let list = |over: &str, items: &str| json!({"over":over,"bind":"b","items":{"list":{"list":items,"id_field":"id"}},"max_items":{"literal":2}});
+    let accept = |field: &str, validate: Value| json!({"accept_model_derived":{"field":field,"validate":validate,"min_mass":"none","on_fail":"unresolved"}});
+    // The golden, its step, the member that holds the reference, the member's
+    // value and the removed item. A bare step replaces the whole body.
+    let (gone, lost) = ("step:gone", "input:lost");
+    let cases: Vec<(&str, usize, &str, Value, &str)> = vec![
+        (
+            "acquisition-acquire",
+            0,
+            "/acquire/request/q",
+            read(lost),
+            lost,
+        ),
+        ("acquisition-acquire", 0, "/acquire/when", holds(gone), gone),
+        (
+            "acquisition-acquire",
+            0,
+            "/acquire/stop",
+            json!({"items_at_least":{"count":read(gone)}}),
+            gone,
+        ),
+        (
+            "acquisition-widen",
+            0,
+            "/widen/base_request/q",
+            read(gone),
+            gone,
+        ),
+        (
+            "acquisition-widen",
+            0,
+            "/widen/tiers/1/request_patch",
+            json!({"optional":read(lost)}),
+            lost,
+        ),
+        (
+            "acquisition-widen",
+            0,
+            "/widen/tiers/1/when",
+            holds(gone),
+            gone,
+        ),
+        (
+            "acquisition-widen",
+            0,
+            "/widen/stop",
+            json!({"unique_at_least":read(gone)}),
+            gone,
+        ),
+        ("generation", 0, "/generate/projection", json!([lost]), lost),
+        ("generation", 0, "/generate/carry", json!([gone]), gone),
+        (
+            "generation",
+            0,
+            "/generate/template/params",
+            json!({"p":gone}),
+            gone,
+        ),
+        (
+            "generation",
+            0,
+            "/generate/for_each",
+            list(gone, "input:kept"),
+            gone,
+        ),
+        (
+            "generation",
+            0,
+            "/generate/for_each",
+            list("input:kept", lost),
+            lost,
+        ),
+        ("extraction", 0, "/extract/projection", json!([lost]), lost),
+        (
+            "extraction",
+            0,
+            "/extract/template/params",
+            json!({"p":gone}),
+            gone,
+        ),
+        (
+            "extraction",
+            0,
+            "/extract/vocabularies/feature_vocabulary",
+            json!({"input":lost}),
+            lost,
+        ),
+        (
+            "extraction",
+            0,
+            "",
+            accept("step:gone/party", json!("none")),
+            gone,
+        ),
+        (
+            "extraction",
+            0,
+            "",
+            accept("step:kept/party", json!({"predicate":holds(lost)})),
+            lost,
+        ),
+        (
+            "ranking.pointwise",
+            1,
+            "/rank/candidates",
+            json!(gone),
+            gone,
+        ),
+        (
+            "ranking.pointwise",
+            1,
+            "/rank/items",
+            json!({"list":{"list":lost,"id_field":"id"}}),
+            lost,
+        ),
+        (
+            "ranking.pointwise",
+            1,
+            "/rank/project",
+            json!(["bind:candidate/id", gone]),
+            gone,
+        ),
+        (
+            "ranking.pointwise",
+            1,
+            "/rank/tie_break",
+            json!({"order_of":gone}),
+            gone,
+        ),
+        ("ranking.pointwise", 2, "/select/from", json!(gone), gone),
+        (
+            "ranking.pointwise",
+            2,
+            "/select/backfill/from",
+            json!(gone),
+            gone,
+        ),
+    ];
+    for (name, step, member, value, removed) in cases {
+        let mut t = golden(name);
+        t["variants"] = json!(["with", "without"]);
+        t["parameters"] = json!([]);
+        *t["steps"][step]["body"].pointer_mut(member).unwrap() = value;
+        let subject = format!("step:{}", t["steps"][step]["id"].as_str().unwrap());
+        t["steps"].as_array_mut().unwrap().push(json!({
+            "id":"gone", "only_in":["with"],
+            "body":{"exact":{"op":"filter_with_reasons","version":1,"args":{"id_field":"id","list":"input:items","rules":[]}}}
+        }));
+        t["inputs"].as_array_mut().unwrap().push(json!({
+            "name":"lost", "only_in":["with"], "freshness":"not_required",
+            "provenance":["system-of-record"], "type":"integer"
+        }));
+        let kept = inst(&t, None, Some("with"));
+        assert!(kept.is_ok(), "{name} {member}: {kept:?}");
+        let Err(e) = inst(&t, None, Some("without")) else {
+            panic!("{name} {member}: a removed reference was admitted");
+        };
+        assert_eq!(
+            e.code,
+            InstantiationCode::DanglingReference,
+            "{name} {member}: {e}"
+        );
+        assert_eq!(e.subject, subject, "{name} {member}");
+        assert_eq!(e.detail, format!("removed {removed} in variant without"));
+    }
+}
