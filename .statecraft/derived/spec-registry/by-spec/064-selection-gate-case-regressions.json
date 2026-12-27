@@ -105,7 +105,7 @@
       }
     ],
     "sectionDigests": {
-      "064-selection-gate-a-clause-on-per-case-regressions-against-the-baseline-amends-029-and-061": "4e26d4984e39caa354262efa23a4563b790252d9a0d202fc91daf3a9f9c07cf3",
+      "064-selection-gate-a-clause-on-per-case-regressions-against-the-baseline-amends-029-and-061": "bd3cb7cc25078a13d87a69987df2bf32f0c7024319f6790b4057d7d5b8e1f2f0",
       "1-purpose": "1c4f3057bea220ff992063b48e440131066d9a92e957ab51cdf13e8ef76e36e7",
       "2-1-binding-principles": "4b763b68254ab4a95cfefd7667dcc85c9b6f710523d02582ebb21b9891a815f2",
       "2-territory": "6625940894eee99f38a7cbed108fdaa68e3d8a9169d6477788c9e8fbe15746a1",
@@ -121,7 +121,7 @@
       "5-observable-negative-cases": "203cd7ce4ba15e4f9d57417b02ddc076dda9acca5b84e610d106c6285e8e7187",
       "acceptance": "a6ee4f0e4991a0ea030e5dca07719f3a20c49a3393f6633dda786336d8c821a5",
       "decisions-at-approval": "3e1322d4fbd79531e13c8f35a9b9fe64d0149296c7e227c20b92ff3b706f6b88",
-      "implementation-record": "3b651565f8736d3c40b7f7c5b2352ed14ba271f9d812942cf7cb11b8e03ab4b4",
+      "implementation-record": "c532cdf8e4f467451809174ad43f5b7a709a6d8696ec86232b6f24664d8f2688",
       "verification": "bd6fa7f377b09513725408644350f2360b35d999e6cf630a0f5e0a5070a926f3"
     },
     "sectionHeadings": [
@@ -149,6 +149,6 @@
     "summary": "An amendment of approved specs 029 (3.12) and 061 (3.7), for release 0.6.0 (#537), ratified by the owner on 2026-11-06 (A-83). Every selection clause today compares `pooled` values of the cohort `all` or of each slice, so a candidate that improves most cases and collapses on a few passes `not_worse_than`. This spec adds one clause to `rustev.selection-gate/1`, `case_regressions`, which counts the dataset cases whose candidate value is worse than their baseline value by at least a declared absolute amount, in the metric's declared direction, and fails when more than a declared number regress. A case's value is 029 3.3.3's `pooled` computation restricted to that case, read from the per-case documents the baseline and each candidate already bind (`rustev.eval-cases/1`, or 061's `rustev.host-cases/1`), so no baseline document changes. The boundary is compared in exact decimal; a missing, partial or unknown case value makes the clause unknown, never a pass; `rustev.selection/1` lists the regressing cases. Gates and selections that do not use the clause keep their bytes and identities.\n",
     "title": "Selection gate: a clause on per-case regressions against the baseline (amends 029 and 061)"
   },
-  "shardHash": "2c50dee7b88ff00cce05dfecec078b9ddd08941035390f3e08af3f9dbf4bcddb",
+  "shardHash": "7d7b24f9d6b0dbf557fe8fb77801c91f4ee6401cd70c10684c57f9d268f3f254",
   "specVersion": "1.11.0"
 }
