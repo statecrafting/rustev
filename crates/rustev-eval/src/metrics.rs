@@ -380,14 +380,20 @@ pub struct CostSeries {
 /// Why units of several backends have no total (spec 004, 3.5.7).
 pub(crate) const NOT_COMPARABLE: &str = "units of different backends are not declared comparable";
 
-pub fn cost(runs: &[&RunRecord], units_comparable: bool) -> CostSeries {
+/// The backends that `runs` made attempts on, sorted, each once.
+pub(crate) fn backends<'a>(runs: impl IntoIterator<Item = &'a RunRecord>) -> Vec<String> {
     let mut backends: Vec<String> = runs
-        .iter()
+        .into_iter()
         .flat_map(|r| r.requests.iter())
         .flat_map(|q| q.attempts.iter().map(|a| a.backend_id.clone()))
         .collect();
     backends.sort();
     backends.dedup();
+    backends
+}
+
+pub fn cost(runs: &[&RunRecord], units_comparable: bool) -> CostSeries {
+    let backends = backends(runs.iter().copied());
     let unknown_attempts = runs
         .iter()
         .flat_map(|r| r.requests.iter())

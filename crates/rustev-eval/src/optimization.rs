@@ -143,6 +143,13 @@ fn phase_metrics(name: &str, runs: &[RunRecord], window_ms: Option<u64>) -> Vec<
             format!("{name}/unknown_liability_units"),
             "zero runs",
         ));
+    } else if crate::metrics::backends(runs).len() > 1 {
+        // Nothing here declares units comparable, so units of different
+        // backends are not added (spec 004, 3.5.7).
+        metrics.push(unknown(
+            format!("{name}/unknown_liability_units"),
+            crate::metrics::NOT_COMPARABLE,
+        ));
     } else {
         metrics.push(measured(
             format!("{name}/unknown_liability_units"),
@@ -225,6 +232,45 @@ mod tests {
             assert!(metrics.iter().any(|metric| {
                 metric.name == name && matches!(metric.value, MetricValue::Unknown { .. })
             }));
+        }
+    }
+
+    #[test]
+    fn liability_is_added_only_over_one_backend() {
+        let run = |backends: &[&str], liability| {
+            let mut run: RunRecord =
+                serde_json::from_str(include_str!("testdata/lodging-emb.record.json")).unwrap();
+            let attempts = run.requests.iter_mut().flat_map(|q| q.attempts.iter_mut());
+            for (i, a) in attempts.enumerate() {
+                a.backend_id = backends[i % backends.len()].into();
+            }
+            run.cost.liability = liability;
+            run
+        };
+        let one = [run(&["a"], 3), run(&["a"], 4)];
+        let across_runs = [run(&["a"], 3), run(&["b"], 4)];
+        let within_a_run = [run(&["a", "b"], 7)];
+        for (cold, warm) in [(&across_runs[..], &one[..]), (&one[..], &within_a_run[..])] {
+            let metrics = optimization_metrics(&OptimizationEvaluation {
+                cold,
+                warm,
+                cold_window_ms: None,
+                warm_window_ms: None,
+                external: ExternalMeasurements::default(),
+            });
+            for (name, runs) in [("cold", cold), ("warm", warm)] {
+                let name = format!("{name}/unknown_liability_units");
+                let got = &metrics.iter().find(|m| m.name == name).unwrap().value;
+                // Units of different backends are not added (spec 004, 3.5.7).
+                let expected = if runs == &one[..] {
+                    MetricValue::Measured { value: 7.0, n: 2 }
+                } else {
+                    MetricValue::Unknown {
+                        reason: "units of different backends are not declared comparable".into(),
+                    }
+                };
+                assert_eq!(got, &expected, "{name}");
+            }
         }
     }
 
