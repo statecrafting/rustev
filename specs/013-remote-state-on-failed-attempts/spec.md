@@ -163,7 +163,8 @@ acknowledgement decides the remote state (3.2): `Unconfirmed` with
 liability, alone, batched and for a dynamic question (spec 019). Any other
 acknowledgement is `Finished` with the reported charge. This replaces the
 sentence above on a report that raced a raised signal. Tests:
-`crates/rustev-runtime/tests/optimization.rs` and `tests/dynamic.rs`.
+`crates/rustev-runtime/tests/optimization.rs` and
+`crates/rustev-runtime/tests/dynamic.rs`.
 
 ## Verification
 
