@@ -537,6 +537,64 @@ fn gates_pass_fail_and_stay_unknown() {
     gate("base", "accept").expect(12, "unknown");
 }
 
+/// Spec 014, 3.4: `gate` compares the two adapter documents itself. Here the
+/// configurations still bind equal rules, so only that comparison can tell.
+#[test]
+fn a_gate_compares_the_written_adapters_byte_for_byte() {
+    let s = Scratch::new("eval-gate-adapters");
+    support_setup(&s);
+    let args = |out: &str| {
+        std::fs::create_dir(s.path(out)).unwrap();
+        eval_args(
+            "support.dataset.json",
+            "final_test",
+            "support.config.json",
+            "support.adapter.json",
+            out,
+        )
+    };
+    s.rustev_owned(&args("base")).expect(0, "reported");
+    let mut candidate = args("same");
+    candidate.extend(
+        [
+            "--candidate-plan",
+            "support.plan.json",
+            "--rules",
+            "support.rules.json",
+            "--calibration",
+            "topic.calibration.json",
+        ]
+        .map(String::from),
+    );
+    s.rustev_owned(&candidate).expect(0, "reported");
+    let gate = || {
+        s.rustev(&[
+            "gate",
+            "--baseline",
+            "base",
+            "--candidate",
+            "same",
+            "--gate",
+            "accept",
+        ])
+    };
+    gate().expect(0, "pass");
+    let mut adapter: Json = serde_json::from_slice(&s.read("same/adapter.json")).unwrap();
+    adapter["rules"][0]["map"]["billing-priority"] = json!("other");
+    s.write(
+        "same/adapter.json",
+        &rustev_contract::canonical::canonical_value_bytes(&adapter).unwrap(),
+    );
+    let u = gate().expect(12, "unknown");
+    assert!(
+        u["reason"]
+            .as_str()
+            .unwrap()
+            .contains("different task adapters"),
+        "{u}"
+    );
+}
+
 #[test]
 fn a_lodging_report_reads_rankings_through_the_adapter() {
     let s = Scratch::new("eval-lodging");

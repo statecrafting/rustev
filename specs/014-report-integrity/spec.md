@@ -213,6 +213,13 @@ text is kept as the record of what was asked.
   the CLI harness accepts a multi-hunk seed whose hunks name different
   files.
 
+**2026-12-26, test only (no claim of this spec changes).** Tests now hold that
+another adapter name or version is refused under either configuration version
+(3.2.2), that a version 1 configuration is unbound for a gate even when it
+carries rules (3.2.3, 3.3), that the unbound side is named when it is the
+baseline (3.3), and that `gate` compares the two adapter documents itself
+(3.4).
+
 ## Verification
 
 ```verify:cli
