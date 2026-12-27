@@ -346,6 +346,31 @@ fn a_failed_partial_request_keeps_the_rules_fields() {
 }
 
 #[test]
+fn a_rules_value_whose_source_is_withheld_is_source_unavailable() {
+    // 038 3.11.4: a source withheld from exact steps leaves the value the
+    // rules read from it unavailable, and any other rules value stands.
+    let c = compile(&rules_first(None));
+    for withheld in [vec![], vec!["input:message".to_string()]] {
+        let mut e = start(&c, TWO);
+        e.withhold_extraction("request_filters", false, &withheld)
+            .unwrap();
+        let (_, ev) = e.finish("rules-first").unwrap();
+        for name in ["party_size", "area_name"] {
+            let f = field(&ev, name);
+            assert_eq!(f.value_digest.is_some(), withheld.is_empty(), "{name}");
+            let expected = if withheld.is_empty() {
+                ExtractionOrigin::Fallback
+            } else {
+                ExtractionOrigin::Absent {
+                    reason: AbsenceReason::SourceUnavailable,
+                }
+            };
+            assert_eq!(f.origin, expected, "{name}");
+        }
+    }
+}
+
+#[test]
 fn compile_time_budgets_count_a_rules_first_request() {
     // Section 5: refused, category 7, as without rules first.
     let mut d = rules_first(None);

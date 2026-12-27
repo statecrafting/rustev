@@ -1,12 +1,13 @@
 //! Spec 070 increment 2b, 3.8: a field a `vocabulary_after` rule can fill is
 //! graded `hint` statically and dynamically, whatever its origin; a hard
 //! gate over it is refused with category 14 unless a corroboration step
-//! raises it.
+//! raises it. Also 3.4 through an evaluation: exact-value conditions over
+//! inputs the step does not project.
 mod common;
 use rustev_contract::{
     definition::{Definition, Operation, ProvenanceClass as P, StepBody},
     descriptor::{BackendDescriptor, OutputKind, TextStructure},
-    extraction::{ExtractionVocabulary, Fallback},
+    extraction::{AbsenceReason, ExtractionVocabulary, Fallback},
     extraction_documents::ExtractRules,
     extraction_results::ExtractionOrigin,
     generation::Vocabulary,
@@ -224,4 +225,198 @@ fn every_present_value_of_the_field_is_hint_whatever_its_origin() {
         step_meta(&ev, "request_filters").fields.unwrap()["area_name"].grade,
         ValueGrade::Ungraded
     );
+}
+
+fn accept(d: &mut Definition, field: &str) {
+    d.steps[1] = serde_json::from_value(json!({"id":"area_ok","body":{"accept_model_derived":{
+        "field":format!("step:request_filters/{field}"),"min_mass":"none",
+        "on_fail":{"drop_field":{"notice":"area_dropped"}},"validate":"none"}}}))
+    .unwrap();
+}
+
+/// One more input, read by a rules condition and not projected.
+fn add_input(d: &mut Definition, name: &str, ty: Value, provenance: P) {
+    let mut input = d.inputs[0].clone();
+    input.name = name.into();
+    input.ty = serde_json::from_value(ty).unwrap();
+    input.provenance = vec![provenance];
+    d.inputs.push(input);
+}
+
+fn tier() -> Value {
+    json!({"enum":{"options":["gold","silver"]}})
+}
+
+fn compile_program(d: &Definition, program: Value) -> Result<Compiled, Refusal> {
+    let program: ExtractRules = serde_json::from_value(program).unwrap();
+    compile_with_extraction_documents(d, &[backend()], &[], &[], None, &[template()], &[program])
+}
+
+#[test]
+fn a_hint_carries_the_provenance_and_sources_of_what_it_read() {
+    let mut d = definition();
+    add_input(&mut d, "tier", tier(), P::AuthenticatedAppField);
+    let mut p = serde_json::to_value(program()).unwrap();
+    p["sources"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"name":"tier","ref":"input:tier"}));
+    p["fields"][0]["rules"][0]["when"] = json!({"equals":{"source":"tier","value":"gold"}});
+    let c = compile_program(&d, p).unwrap();
+    let mut entry = common::entry("tier", json!("gold"), P::AuthenticatedAppField, common::NOW);
+    entry.source = "accounts".into();
+    let snapshot = common::snapshot(vec![
+        common::entry("message", json!("from LHR"), P::SystemOfRecord, common::NOW),
+        entry,
+    ]);
+    // A rules value read the text and the condition source; a model value
+    // read the projection.
+    let run = |fields: Value| {
+        let mut e = Evaluation::start(&c, &snapshot, common::ts(common::NOW)).unwrap();
+        e.supply("request_filters", &[], Supplied::Output(output(fields)))
+            .unwrap();
+        let ev = e.finish("synthetic-extraction").unwrap().1;
+        let steps = step_meta(&ev, "request_filters").fields.unwrap();
+        serde_json::to_value(&steps["area_name"]).unwrap()
+    };
+    assert_eq!(
+        run(json!({})),
+        json!({"grade":"hint","basis":"computed",
+            "provenance":["authenticated-app-field","system-of-record"],
+            "sources":["accounts","synthetic"],"as_of_ms":"none"})
+    );
+    assert_eq!(
+        run(json!({"area_name":"Soho"})),
+        json!({"grade":"hint","basis":"computed","provenance":["system-of-record"],
+            "sources":["synthetic"],"as_of_ms":"none"})
+    );
+}
+
+#[test]
+fn a_record_subfield_is_graded_on_its_own() {
+    // `from` is a vocabulary capture; `note` of the same record is not.
+    let mut d = definition();
+    let StepBody::Extract(e) = &mut d.steps[0].body else {
+        panic!()
+    };
+    e.output.fields.push(
+        serde_json::from_value(json!({"name":"route","type":{"record":{"fields":[
+            {"name":"from","type":{"text":{"max_bytes":8}}},
+            {"name":"note","type":{"text":{"max_bytes":8}}}]}}}))
+        .unwrap(),
+    );
+    accept(&mut d, "route");
+    d.policy.on_unresolved = serde_json::from_value(json!([{"target":"step:area_ok",
+        "reasons":"any","action":{"escalate":{"reason":"unaccepted"}}}]))
+    .unwrap();
+    let mut p = serde_json::to_value(program()).unwrap();
+    p["fields"][0] = json!({"field":"route","rules":[{"name":"from","when":"always","then":{"record":{
+        "from":{"vocabulary_after":{"source":"text","terms":["from"],"vocabulary":"airports"}},
+        "note":{"literal":"seen"}}}}]});
+    let gated = |sub: &str| {
+        let mut d = d.clone();
+        gate_on(&mut d, &format!("step:area_ok/{sub}"));
+        compile_program(&d, p.clone())
+    };
+    assert_eq!(
+        gated("from").unwrap_err().category,
+        Category::UncorroboratedHint
+    );
+    let c = gated("note").unwrap();
+    let snapshot = common::snapshot(vec![common::entry(
+        "message",
+        json!("from LHR"),
+        P::SystemOfRecord,
+        common::NOW,
+    )]);
+    let mut e = Evaluation::start(&c, &snapshot, common::ts(common::NOW)).unwrap();
+    e.supply("request_filters", &[], Supplied::Output(output(json!({}))))
+        .unwrap();
+    let ev = e.finish("synthetic-extraction").unwrap().1;
+    let route = &step_meta(&ev, "request_filters").fields.unwrap()["route"];
+    assert_eq!(route.grade, ValueGrade::Hint);
+    let subs = route.fields.as_ref().unwrap();
+    assert_eq!(subs["from"].grade, ValueGrade::Hint);
+    assert!(
+        subs.get("note")
+            .is_none_or(|m| m.grade == ValueGrade::Ungraded)
+    );
+}
+
+#[test]
+fn a_condition_reads_an_unprojected_input_of_each_exact_type() {
+    // 3.4.2, 3.4.3 and 3.4.5: compared by value, and never false when its
+    // source is withheld.
+    for (ty, value, same, other) in [
+        (tier(), json!("gold"), json!("gold"), json!("silver")),
+        (json!("integer"), json!(7), json!(7), json!(8)),
+        (json!("bool"), json!(true), json!(true), json!(false)),
+    ] {
+        let mut d = definition();
+        add_input(&mut d, "known", ty, P::SystemOfRecord);
+        d.policy.on_unresolved = serde_json::from_value(json!([{"target":"step:area_ok",
+            "reasons":"any","action":{"escalate":{"reason":"unaccepted"}}}]))
+        .unwrap();
+        d.policy.rules[0].then = serde_json::from_value(json!({"propose":{"action":"recommend",
+            "params":[{"name":"area","value":{"ref":"step:area_ok"}}]}}))
+        .unwrap();
+        let c = |when: Value| {
+            compile_program(
+                &d,
+                json!({"schema":"rustev.extract-rules/2","name":"airports","version":"1",
+                "sources":[{"name":"c","ref":"input:known"}],"fields":[{"field":"area_name","rules":[
+                    {"name":"known","when":when,"then":{"literal":"Soho"}},
+                    {"name":"later","when":"always","then":{"literal":"other"}}]}]}),
+            )
+            .unwrap()
+        };
+        let snapshot = common::snapshot(vec![
+            common::entry("message", json!("text"), P::SystemOfRecord, common::NOW),
+            common::entry("known", value, P::SystemOfRecord, common::NOW),
+        ]);
+        for (when, withheld, expected) in [
+            (json!({"equals":{"source":"c","value":same}}), false, "Soho"),
+            (
+                json!({"one_of":{"source":"c","values":[other, same]}}),
+                false,
+                "Soho",
+            ),
+            (
+                json!({"equals":{"source":"c","value":other}}),
+                false,
+                "other",
+            ),
+            (
+                json!({"not":{"equals":{"source":"c","value":same}}}),
+                true,
+                "",
+            ),
+        ] {
+            let c = c(when.clone());
+            let mut e = Evaluation::start(&c, &snapshot, common::ts(common::NOW)).unwrap();
+            if withheld {
+                e.withhold_extraction("request_filters", false, &["input:known".into()])
+                    .unwrap();
+            } else {
+                e.supply("request_filters", &[], Supplied::Output(output(json!({}))))
+                    .unwrap();
+            }
+            let ev = e.finish("synthetic-extraction").unwrap().1;
+            let fields = &ev.extraction.as_ref().unwrap()[0].fields;
+            let area = fields.iter().find(|f| f.name == "area_name").unwrap();
+            if withheld {
+                assert_eq!(
+                    area.origin,
+                    ExtractionOrigin::Absent {
+                        reason: AbsenceReason::SourceUnavailable
+                    },
+                    "{when}"
+                );
+                continue;
+            }
+            assert_eq!(area.origin, ExtractionOrigin::Fallback, "{when}");
+            let outcome = serde_json::to_string(&ev.judgment.outcome).unwrap();
+            assert!(outcome.contains(&format!("\"{expected}\"")), "{outcome}");
+        }
+    }
 }
