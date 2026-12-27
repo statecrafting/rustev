@@ -678,6 +678,12 @@ Engineering choices made by the implementing agent, not by the owner:
   009's engineering choice of an empty handle still holds for every
   version 1 request.
 
+**2026-12-26, test only (no claim of this spec changes).** Tests now hold that
+the endpoint and the host's TLS label are members of the pool key (3.5); that
+one exchange carries one principal reference (3.6); the member bounds of a
+batch, and that a member expired before the send is removed alone (3.1, 3.3);
+and what the run evidence of a batch member records, with its bound (3.2).
+
 ## Verification
 
 Declared for `spec-spine verify 020`; 020 is in `make verify` (R-47).

@@ -12,15 +12,15 @@ use std::sync::{Arc, Mutex};
 use common::*;
 use rustev_contract::descriptor::BackendDescriptor;
 use rustev_contract::remote::{
-    InferRequest, MAX_PRINCIPAL_BYTES, PROTOCOL_V2, RemoteCode, WirePrincipal,
+    Batching, InferRequest, MAX_PRINCIPAL_BYTES, PROTOCOL_V2, RemoteCode, WirePrincipal,
 };
 use rustev_contract::run::{Charge, CostBound, CostModel};
 use rustev_contract::{Document, schema};
 use rustev_core::seams::{
-    AdapterFailure, AttemptCall, AttemptReport, BoxFuture, CallContext, CancelAck, CancelSignal,
-    DecisionBackend, RemoteEnd,
+    AdapterFailure, AttemptCall, AttemptReport, BatchAttemptCall, BatchMemberCall, BoxFuture,
+    CallContext, CancelAck, CancelSignal, DecisionBackend, RemoteEnd,
 };
-use rustev_remote_http::client::{ClientConfig, RemoteClient, SetupError};
+use rustev_remote_http::client::{BatchConfig, ClientConfig, RemoteClient, SetupError};
 use rustev_remote_http::principal::{
     EndpointOperator, HandleAsReference, PrincipalPosture, PrincipalSource,
 };
@@ -284,6 +284,75 @@ async fn the_same_attempt_id_with_another_principal_is_a_conflict() {
     let (_, detail) = r2.result.unwrap_err();
     assert!(detail.contains("attempt_id_conflict"), "{detail}");
     assert_eq!(r.seen.lock().unwrap().len(), 1, "it ran once");
+}
+
+/// 3.6: one exchange carries one reference. Attempts for the same reference
+/// may share an exchange; attempts for two references are two exchanges, on
+/// the coalescing path and on the runtime-planned one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn attempts_share_an_exchange_only_under_one_reference() {
+    let r = Arc::new(Recorder {
+        d: linear_head(),
+        seen: Mutex::new(vec![]),
+    });
+    let config = ServerConfig {
+        versions: vec![2],
+        batching: Batching::SharedState { max_items: 8 },
+        ..ServerConfig::default()
+    };
+    let (_s, h) = serve(config, vec![hosted(Shared(r.clone()))]).await;
+    for (n, second, exchanges) in [(0, b"SYNTHETIC-P1", 1), (1, b"SYNTHETIC-P2", 2)] {
+        let mut cfg = host_v2(&h.url(), sent(Arc::new(HandleAsReference)));
+        cfg.batching = Some(BatchConfig {
+            window_ms: 1_000,
+            max_items: 4,
+        });
+        cfg.batch_dispatch = Some(4);
+        let (c, sink) = connect(cfg).await;
+        r.seen.lock().unwrap().clear();
+        let (ida, idb) = (format!("w{n}/1"), format!("w{n}/2"));
+        let (a, b) = tokio::join!(
+            call_as(&c, &ida, b"SYNTHETIC-P1"),
+            call_as(&c, &idb, second)
+        );
+        assert!(a.result.is_ok() && b.result.is_ok(), "{a:?} {b:?}");
+        assert_eq!(sink.records().len(), exchanges);
+        let mut seen = r.seen.lock().unwrap().clone();
+        seen.sort();
+        assert_eq!(seen, [b"SYNTHETIC-P1".to_vec(), second.to_vec()]);
+
+        // The runtime-planned path: one reference is sent, two are refused.
+        let members = [b"SYNTHETIC-P1", second]
+            .iter()
+            .enumerate()
+            .map(|(i, principal)| BatchMemberCall {
+                projection: topic_projection(),
+                attempt_id: format!("b{n}/{i}"),
+                cancel: CancelSignal::new(),
+                cx: CallContext {
+                    remaining_ms: rustev_contract::time::DurationMs(10_000),
+                    trace_id: "SYNTHETIC-decision".into(),
+                    principal_handle: principal.to_vec(),
+                },
+            })
+            .collect();
+        let report = c
+            .infer_batch(BatchAttemptCall {
+                batch_id: format!("b{n}"),
+                cancel: CancelSignal::new(),
+                members,
+            })
+            .await;
+        if exchanges == 1 {
+            assert!(report.result.unwrap().iter().all(|m| m.result.is_ok()));
+            assert_eq!(r.seen.lock().unwrap().len(), 4);
+        } else {
+            let (_, detail) = report.result.unwrap_err();
+            assert!(detail.starts_with("remote:malformed_request"), "{detail}");
+            assert_eq!(report.charge, Charge::Observed { units: 0 });
+            assert_eq!(r.seen.lock().unwrap().len(), 2, "nothing more was sent");
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -18,7 +18,8 @@ use rustev_contract::optimization::{
 };
 use rustev_contract::remote::{Attribution, Batching};
 use rustev_contract::run::{
-    AttemptEnd, Charge, CoreEvidence, RemoteState, RequestResult, RunRecord,
+    AttemptEnd, BatchMembership, Charge, ChargeProvenance, CoreEvidence, RemoteState,
+    RequestResult, RunRecord,
 };
 use rustev_core::seams::{AdapterFailure, BoxFuture, CancelSignal, DecisionBackend, EvidenceSink};
 use rustev_core::{Compiled, compile_with};
@@ -438,6 +439,92 @@ async fn a_missing_member_answer_fails_only_that_member() {
                 panic!()
             };
             assert!(detail.contains("malformed_response"), "{detail}");
+        }
+    }
+}
+
+/// A sink that selected `rustev.run/2`.
+struct KeepV2(KeepRef);
+
+impl EvidenceSink for KeepV2 {
+    fn deliver<'a>(&'a self, record: &'a RunRecord) -> BoxFuture<'a, Result<String, String>> {
+        self.0.deliver(record)
+    }
+    fn accepts(&self, s: &str) -> bool {
+        s == rustev_contract::schema::RUN_V2
+    }
+    fn run_schema(&self) -> &'static str {
+        rustev_contract::schema::RUN_V2
+    }
+}
+
+/// Spec 020, 3.2: the run evidence of a batch member names its batch and its
+/// index in it, says its charge was attributed, and has the served identity
+/// the exchange recorded. An attempt sent alone has neither.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn run_evidence_names_each_members_batch_charge_and_served_identity() {
+    let config = ServerConfig {
+        batching: Batching::SharedState { max_items: 8 },
+        ..ServerConfig::default()
+    };
+    let head = scripted_head(|c| ok(c.task(), 2));
+    let (_srv, h) = serve(config, vec![hosted(Handle(head))]).await;
+    let mut cfg = client_config(&h.url(), "synthetic-linear-head");
+    cfg.batch_dispatch = Some(4);
+    cfg.run_evidence = true;
+    let (client, exchanges) = connect(cfg).await;
+    let runtime = Runtime::builder(
+        Arc::new(ManualClock::new()),
+        Arc::new(KeepV2(KeepRef(Arc::new(Keep::default())))),
+        RuntimeConfig {
+            max_in_flight: 4,
+            max_queued: 4,
+            max_parallel_requests: 4,
+            sink: SinkPolicy::FailDecision { timeout_ms: 5_000 },
+        },
+    )
+    .backend(Arc::new(client.clone()), 8)
+    .build()
+    .unwrap();
+    for batched in [true, false] {
+        let p = runtime
+            .prepare(plan(&client, &policy(batched, vec![])))
+            .unwrap();
+        let r = runtime
+            .decide(
+                &p,
+                request(&format!("ev-{batched}"), None),
+                &CancelSignal::new(),
+            )
+            .await
+            .unwrap()
+            .record;
+        let served = exchanges.records().last().unwrap().served.clone();
+        assert_eq!(
+            served.identity.as_deref(),
+            Some(linear_head().artifact.as_str())
+        );
+        let entries = r.remote_evidence.as_ref().unwrap();
+        assert_eq!(entries.len(), 3);
+        for (e, q) in entries.iter().zip(&r.requests) {
+            assert_eq!(e.attempt_id, q.attempts[0].attempt_id);
+            assert_eq!(e.served, served);
+            let planned = q.optimization.as_ref().and_then(|o| {
+                Some(BatchMembership {
+                    batch_id: o.batch_id.clone()?,
+                    index: o.batch_member?,
+                })
+            });
+            assert_eq!(planned.is_some(), batched);
+            assert_eq!(e.batch, planned);
+            assert_eq!(
+                e.charge_provenance,
+                if batched {
+                    ChargeProvenance::Attributed
+                } else {
+                    ChargeProvenance::Reported
+                }
+            );
         }
     }
 }
