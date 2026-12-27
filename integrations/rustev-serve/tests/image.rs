@@ -330,3 +330,34 @@ fn dynamic_needs_accepts_a_static_file_and_refuses_other_formats() {
     assert_eq!(dynamic_needs(&elf).unwrap(), (None, Vec::new()));
     assert!(dynamic_needs(b"#!/bin/sh\n").is_err());
 }
+
+/// Spec 077, 3.1.4: the static musl build allocates with mimalloc and no
+/// other build does.
+#[test]
+fn only_the_musl_build_takes_mimalloc_as_its_allocator() {
+    let lines = |file: &str| -> Vec<String> {
+        let text = read(&format!("integrations/rustev-serve/{file}"));
+        text.lines().map(str::to_owned).collect()
+    };
+    let main = lines("src/main.rs");
+    let at: Vec<usize> = (0..main.len())
+        .filter(|i| main[*i].contains("global_allocator"))
+        .collect();
+    let [at] = at[..] else {
+        panic!("one global allocator, not {at:?}");
+    };
+    assert_eq!(main[at - 1], r#"#[cfg(target_env = "musl")]"#);
+    assert_eq!(
+        main[at + 1],
+        "static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;"
+    );
+    let manifest = lines("Cargo.toml");
+    let dependency = manifest
+        .iter()
+        .position(|l| l.starts_with("mimalloc = "))
+        .unwrap();
+    assert_eq!(
+        manifest[..dependency].iter().rfind(|l| l.starts_with('[')),
+        Some(&r#"[target.'cfg(target_env = "musl")'.dependencies]"#.to_owned())
+    );
+}
