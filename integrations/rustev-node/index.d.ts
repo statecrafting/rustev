@@ -23,13 +23,26 @@ export interface RuntimeConfig {
   blockingThreads?: number;
 }
 
+/** What a host sink is given with a record (3.6.3). The engine always gives
+ * `remainingMs` and `signal`; they are optional here so that code which builds
+ * this object itself still compiles. */
+export interface SinkCall {
+  decisionId: string;
+  /** The delivery timeout, `sinkTimeoutMs`. */
+  remainingMs?: number;
+  /** Aborted when the engine stops waiting for this delivery. A cancelled
+   * decision's record is still delivered, so cancelling does not abort it. */
+  signal?: AbortSignal;
+  traceparent?: string;
+}
+
 /** A host sink (3.6, 3.7): delivered the run record's canonical bytes. */
 export interface EvidenceSink {
   /** 1 to 65,536; there is no default. */
   queueCapacity: number;
   /** Whether it accepts `rustev.run/3` records. */
   acceptsRun3?: boolean;
-  deliver(record: Uint8Array, call: { decisionId: string; traceparent?: string }): Promise<string>;
+  deliver(record: Uint8Array, call: SinkCall): Promise<string>;
 }
 
 /** One attempt as a host backend receives it (3.6.3). */
@@ -61,12 +74,24 @@ export interface DecisionBackend {
   infer(call: InferCall): Promise<InferAnswer>;
 }
 
+/** What a host context source is given with the plan's input fields (3.6.3).
+ * The engine always gives `remainingMs` and `signal`; they are optional here for
+ * the reason given at `SinkCall`. */
+export interface ContextCall {
+  decisionId: string;
+  /** The deadline the decision will have: the plan's, or a tighter one. */
+  remainingMs?: number;
+  /** Aborted when the decision's own signal is, or at shutdown. */
+  signal?: AbortSignal;
+  traceparent?: string;
+}
+
 /** A host context source (3.7): called once before admission when a
  * request carries no snapshot. */
 export interface ContextSource {
   /** 1 to 65,536; there is no default. */
   queueCapacity: number;
-  fetch(fields: string[], call: { decisionId: string; traceparent?: string }): Promise<DocumentInput>;
+  fetch(fields: string[], call: ContextCall): Promise<DocumentInput>;
 }
 
 /** What a host scorer is given with the views (spec 041, 3.9.1). */
@@ -376,6 +401,8 @@ export declare class SinkFailure extends RustevError {
   /** The run record: evidence, not a result to act on. */
   readonly record?: Uint8Array;
 }
+/** The generation stage failed an invariant (3.4.1; spec 037, 3.12.6). */
+export declare class GenerationFailed extends RustevError {}
 export declare class CaptureConfigRefused extends RustevError {}
 export declare class ContextUnavailable extends RustevError {}
 export declare class InvalidTraceContext extends RustevError {}

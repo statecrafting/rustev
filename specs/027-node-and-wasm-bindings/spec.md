@@ -1347,6 +1347,32 @@ the same check. Tests: `test/negative.test.mjs` and `test/scorer.test.mjs`.
 reads a bundle that parses and fails its structural checks as that case's
 `bundle-corrupt`, for an evaluation, a fit and a live run (spec 015, 3.1.1).
 
+**2026-12-27, code (no requirement of this spec changes).** `rustev-node`:
+
+- `GenerationFailed` is exported and declared (3.4.1).
+- A panic caught in a call of an engine, or in a task of it, refuses that
+  engine's further calls with `EngineShutDown` (3.4.3). Calls already counted
+  run on, and `shutdown` drains them as 3.9.2 states.
+- A signal raised while the context source is still fetching ends the call as
+  `CancelledBeforeAdmission` (3.5.3), also when `shutdown` raises it; the
+  source's later answer is discarded and counted (3.6.4). The fetch has no
+  deadline of its own: 3.4.1 names no error for one.
+- A sink and a context source are given `remainingMs` and `signal` with their
+  decision's id (3.6.3). A delivery's time is `sinkTimeoutMs` and its signal is
+  aborted when the engine stops waiting; cancelling a decision does not abort
+  the delivery of its record. A fetch is given the deadline its decision will
+  have, and its signal is aborted with the decision's. The two members are
+  optional in `index.d.ts`, so a host's code that builds the object compiles.
+- A refused request that names a running decision's id leaves that decision's
+  `traceparent` as it was (3.8).
+- The runtime bounds, the two thread counts and `maxConcurrency` of a host and
+  of a rules backend are checked as integers of their range before they cross
+  to the native layer (3.3.5, 3.5.1); a bound of 0 stays `zero_bound`, and a
+  `sinkTimeoutMs` of 0 stays valid.
+
+Tests: `test/negative.test.mjs`, and the crate's unit tests for the two that
+no host call can bring about by itself.
+
 ## Decisions at approval
 
 1. **npm package names and scope** (left to the implementer by #56; decided

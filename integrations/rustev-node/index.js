@@ -28,6 +28,7 @@ for (const name of [
   'DeadlineExceeded',
   'CancelledBeforeAdmission',
   'SinkFailure',
+  'GenerationFailed',
   'CaptureConfigRefused',
   'ContextUnavailable',
   'InvalidTraceContext',
@@ -158,34 +159,60 @@ function bound(field, value) {
   return value;
 }
 
+/** An integer from `min` to `max`, checked here for the same reason. A bound
+ * of the runtime also passes at 0, which the runtime refuses as `zero_bound`;
+ * a `sinkTimeoutMs` of 0 is valid and gives a delivery no time. */
+function sized(field, value, min = 0, max = 0xffff_ffff) {
+  if (!Number.isInteger(value) || value < min || value > max) {
+    throw new classes.ConfigRefused('out_of_range', { field, min, max, value });
+  }
+  return value;
+}
+
 function sinkSeam(sink) {
+  const calls = aborts();
   return {
     queueCapacity: bound('sink.queueCapacity', sink.queueCapacity),
     acceptsRun3: Boolean(sink.acceptsRun3),
-    deliver: (call) =>
-      Promise.resolve().then(() =>
-        sink.deliver(call.record, { decisionId: call.decisionId, traceparent: call.traceparent ?? undefined }),
-      ),
+    deliver: async (call) => {
+      const signal = calls.start(call.callId);
+      try {
+        return await sink.deliver(call.record, {
+          decisionId: call.decisionId,
+          remainingMs: call.remainingMs,
+          signal,
+          traceparent: call.traceparent ?? undefined,
+        });
+      } finally {
+        calls.end(call.callId);
+      }
+    },
+    abort: (callId) => calls.abort(callId),
   };
 }
 
 function contextSeam(source) {
+  const calls = aborts();
   return {
     queueCapacity: bound('contextSource.queueCapacity', source.queueCapacity),
-    fetch: (call) =>
-      Promise.resolve()
-        .then(() =>
-          source.fetch(call.fields, {
-            decisionId: call.decisionId,
-            traceparent: call.traceparent ?? undefined,
-          }),
-        )
-        .then((snapshot) => {
-          // A source that resolves with nothing broke its contract; that is
-          // said plainly, and the decision is ContextUnavailable.
-          if (snapshot == null) throw new Error('the context source resolved with no snapshot');
-          return bytes(snapshot);
-        }),
+    fetch: async (call) => {
+      const signal = calls.start(call.callId);
+      try {
+        const snapshot = await source.fetch(call.fields, {
+          decisionId: call.decisionId,
+          remainingMs: call.remainingMs,
+          signal,
+          traceparent: call.traceparent ?? undefined,
+        });
+        // A source that resolves with nothing broke its contract; that is
+        // said plainly, and the decision is ContextUnavailable.
+        if (snapshot == null) throw new Error('the context source resolved with no snapshot');
+        return bytes(snapshot);
+      } finally {
+        calls.end(call.callId);
+      }
+    },
+    abort: (callId) => calls.abort(callId),
   };
 }
 
@@ -249,7 +276,7 @@ function backendSeam(b) {
     descriptor: bytes(b.descriptor),
     costModel: JSON.stringify(b.costModel),
     costBound: JSON.stringify(b.costBound),
-    maxConcurrency: b.maxConcurrency,
+    maxConcurrency: sized('backend.maxConcurrency', b.maxConcurrency),
     queueCapacity: bound('backend.queueCapacity', b.queueCapacity),
     infer: async (call) => {
       const signal = calls.start(call.attemptId);
@@ -585,18 +612,18 @@ class Engine {
         new Engine(
           native.Engine.create(
             {
-              maxInFlight: rt.maxInFlight,
-              maxQueued: rt.maxQueued,
-              maxParallelRequests: rt.maxParallelRequests,
-              sinkTimeoutMs: rt.sinkTimeoutMs,
-              workerThreads: rt.workerThreads ?? 2,
-              blockingThreads: rt.blockingThreads ?? 4,
+              maxInFlight: sized('maxInFlight', rt.maxInFlight),
+              maxQueued: sized('maxQueued', rt.maxQueued),
+              maxParallelRequests: sized('maxParallelRequests', rt.maxParallelRequests),
+              sinkTimeoutMs: sized('sinkTimeoutMs', rt.sinkTimeoutMs),
+              workerThreads: sized('workerThreads', rt.workerThreads ?? 2, 1, 64),
+              blockingThreads: sized('blockingThreads', rt.blockingThreads ?? 4, 1, 512),
               clock: options.clock ?? 'system',
             },
             sinkSeam(options.sink),
-            (options.rulesBackends ?? []).map((r) => ({
+            (options.rulesBackends ?? []).map((r, i) => ({
               program: bytes(r.program),
-              maxConcurrency: r.maxConcurrency,
+              maxConcurrency: sized(`rulesBackends[${i}].maxConcurrency`, r.maxConcurrency),
             })),
             (options.backends ?? []).map(backendSeam),
             options.contextSource ? contextSeam(options.contextSource) : undefined,

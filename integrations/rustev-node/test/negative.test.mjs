@@ -524,3 +524,212 @@ test('a host backend failure names origin host and is addressed to the host (033
   assert.equal(action.computed, 'host');
   assert.equal(action.addressed_to, 'host');
 });
+
+test('every class of the error table is exported and is a RustevError (3.4.1)', () => {
+  for (const name of [
+    'CompileRefusal', 'InvalidDocument', 'ConfigRefused', 'PlanPrepareRefused', 'AdmissionRejected',
+    'DeadlineExceeded', 'CancelledBeforeAdmission', 'SinkFailure', 'GenerationFailed', 'CaptureConfigRefused',
+    'ContextUnavailable', 'InvalidTraceContext', 'EngineShutDown', 'BudgetExhausted', 'InternalError',
+  ]) {
+    assert.equal(typeof rustev[name], 'function', name);
+    const e = new rustev[name]('some_code', { a: 1 });
+    assert.ok(e instanceof rustev.RustevError, name);
+    assert.deepEqual([e.name, e.code, e.detail], [name, 'some_code', { a: 1 }]);
+  }
+});
+
+const TP = (n) => `00-${String(n).repeat(32)}-00f067aa0ba902b7-01`;
+/** How `promise` settled, readable without awaiting it. */
+const settled = (promise) => {
+  const s = {};
+  promise.then((value) => (s.value = value), (error) => (s.error = error)).finally(() => (s.done = true));
+  return s;
+};
+
+test('aborting while the context source is still fetching ends the call before admission (3.5.3)', async () => {
+  const controller = new AbortController();
+  let call, answer, dispatched = 0, delivered = 0;
+  const { e, p } = await engine({
+    infer: async (c) => (dispatched++, ok(c)),
+    sink: { queueCapacity: 8, deliver: async () => (delivered++, 'ack') },
+    contextSource: { queueCapacity: 2, fetch: (_f, c) => new Promise((resolve) => { call = c; answer = resolve; }) },
+  });
+  const context = () => e.gauges().seams.find((g) => g.name === 'context');
+  const d = settled(p.decide({ decisionId: 'd1', evaluationTimeMs: NOW }, { signal: controller.signal }));
+  await until(() => call !== undefined);
+  controller.abort();
+  await until(() => d.done);
+  assert.ok(d.error instanceof rustev.CancelledBeforeAdmission, String(d.error));
+  assert.equal(d.error.code, 'cancelled');
+  await until(() => call.signal.aborted);
+  // The host's later answer is discarded and counted (3.6.4).
+  assert.equal(context().lateResolutionsDiscarded, 0);
+  answer(fx('support.snapshot.json'));
+  await until(() => context().lateResolutionsDiscarded === 1);
+  assert.deepEqual([dispatched, delivered, context().queueDepth], [0, 0, 0]);
+});
+
+test('shutdown ends a call whose context source is still fetching (3.9.2)', async () => {
+  let call;
+  const { e, p } = await engine({
+    infer: ok,
+    contextSource: { queueCapacity: 2, fetch: (_f, c) => { call = c; return never(); } },
+  });
+  const d = settled(p.decide({ decisionId: 'd1', evaluationTimeMs: NOW }));
+  await until(() => call !== undefined);
+  const s = await e.shutdown({ drainMs: 0 });
+  assert.deepEqual([s.drained, s.cancelled, s.stillRunning], [false, 1, 0]);
+  await until(() => d.done && call.signal.aborted);
+  assert.ok(d.error instanceof rustev.CancelledBeforeAdmission, String(d.error));
+});
+
+test('aborting after a fetched snapshot is admitted is a cancelled decision', async () => {
+  const controller = new AbortController();
+  let call, dispatched = 0;
+  const { p } = await engine({
+    infer: () => (dispatched++, never()),
+    contextSource: { queueCapacity: 2, fetch: async (_f, c) => ((call = c), fx('support.snapshot.json')) },
+  });
+  const d = p.decide({ decisionId: 'd1', evaluationTimeMs: NOW }, { signal: controller.signal });
+  await until(() => dispatched === 3);
+  controller.abort();
+  assert.equal((await d).completion, 'cancelled');
+  assert.equal(call.signal.aborted, false, 'a call that settled is not aborted');
+});
+
+test('a context source call carries the deadline its decision will have and a signal (3.6.3)', async () => {
+  const calls = [];
+  const { p } = await engine({
+    infer: ok,
+    contextSource: { queueCapacity: 2, fetch: async (_f, c) => (calls.push(c), fx('support.snapshot.json')) },
+  });
+  const plan = JSON.parse(fx('support.plan.json')).definition.limits.deadline_ms;
+  for (const [deadlineMs, remainingMs] of [[undefined, plan], [plan - 1, plan - 1], [plan + 1, plan]]) {
+    await p.decide({ decisionId: 'd1', evaluationTimeMs: NOW, deadlineMs });
+    const c = calls.pop();
+    assert.equal(c.decisionId, 'd1');
+    assert.equal(c.remainingMs, remainingMs);
+    assert.ok(c.signal instanceof AbortSignal && !c.signal.aborted);
+  }
+  // A deadline that is no number of milliseconds is refused before the call.
+  await assert.rejects(p.decide({ decisionId: 'd1', evaluationTimeMs: NOW, deadlineMs: 1.5 }),
+    (err) => err instanceof rustev.AdmissionRejected && err.code === 'invalid_request');
+  assert.equal(calls.length, 0);
+});
+
+test('a sink call carries the delivery timeout and a signal, aborted when the engine stops waiting (3.6.3)', async () => {
+  let call, answer;
+  const { e, p } = await engine({
+    infer: ok,
+    sink: { queueCapacity: 8, deliver: (_r, c) => new Promise((resolve) => { call = c; answer = resolve; }) },
+  });
+  const first = p.decide(request('d1'));
+  await until(() => call !== undefined);
+  assert.equal(call.decisionId, 'd1');
+  assert.equal(call.remainingMs, 1000);
+  assert.ok(call.signal instanceof AbortSignal);
+  answer('ack');
+  await first;
+  assert.equal(call.signal.aborted, false, 'a delivery that settled is not aborted');
+
+  call = undefined;
+  const second = settled(p.decide(request('d2')));
+  await until(() => call !== undefined && e.clockDelays().includes(1000));
+  assert.equal(call.signal.aborted, false);
+  e.advanceClock(1000);
+  await until(() => second.done && call.signal.aborted);
+  assert.ok(second.error instanceof rustev.SinkFailure && second.error.code === 'uncertain', String(second.error));
+});
+
+test('cancelling a decision does not abort the delivery of its record', async () => {
+  const controller = new AbortController();
+  let dispatched = 0, call, answer;
+  const { p } = await engine({
+    infer: () => (dispatched++, never()),
+    sink: { queueCapacity: 8, deliver: (_r, c) => new Promise((resolve) => { call = c; answer = resolve; }) },
+  });
+  const d = p.decide(request(), { signal: controller.signal });
+  await until(() => dispatched === 3);
+  controller.abort();
+  await until(() => call !== undefined);
+  assert.equal(call.signal.aborted, false);
+  answer('ack');
+  const r = await d;
+  assert.deepEqual([r.completion, r.delivery.kind], ['cancelled', 'acknowledged']);
+  assert.equal(call.signal.aborted, false);
+});
+
+test('a refused request with a running decision\'s id leaves that decision\'s trace context (3.8)', async () => {
+  for (const own of [TP(1), undefined]) {
+    const held = [], seen = [], fetched = [];
+    const { p } = await engine({
+      infer: (call) => new Promise((resolve) => held.push(() => { seen.push(call.traceparent); resolve(ok(call)); })),
+      sink: { queueCapacity: 8, deliver: async (_r, c) => (seen.push(c.traceparent), 'ack') },
+      contextSource: { queueCapacity: 2, fetch: async (_f, c) => (fetched.push(c.traceparent), fx('support.snapshot.json')) },
+    });
+    const first = p.decide(request('same'), { traceparent: own });
+    await until(() => held.length === 3);
+    await assert.rejects(p.decide({ decisionId: 'same', evaluationTimeMs: NOW }, { traceparent: TP(2) }),
+      (err) => err instanceof rustev.AdmissionRejected && err.code === 'invalid_request');
+    assert.deepEqual(fetched, [TP(2)], 'its own context call carries its own');
+    held.forEach((f) => f());
+    await first;
+    assert.deepEqual(seen, [own, own, own, own]);
+  }
+});
+
+test('decisions at the same time, and one after another with one id, each carry their own trace context', async () => {
+  const seen = {};
+  const { p } = await engine({
+    runtime: { maxInFlight: 2 },
+    infer: ok,
+    sink: { queueCapacity: 8, deliver: async (_r, c) => ((seen[c.decisionId] ??= []).push(c.traceparent), 'ack') },
+  });
+  await Promise.all([p.decide(request('a'), { traceparent: TP(1) }), p.decide(request('b'), { traceparent: TP(2) })]);
+  await p.decide(request('a'), { traceparent: TP(3) });
+  await p.decide(request('a'));
+  assert.deepEqual(seen, { a: [TP(1), TP(3), undefined], b: [TP(2)] });
+});
+
+test('a bound or sizing value that is no integer of its range is refused by its field name (3.3.5, 3.5.1)', async () => {
+  const runtime = { maxInFlight: 1, maxQueued: 0, maxParallelRequests: 3, sinkTimeoutMs: 1000 };
+  const rules = readFileSync(join(root, 'tools/rustev-conformance/fixtures/cli/support.show/support.rules.json'));
+  const backend = (maxConcurrency) => ({ backends: [{
+    descriptor: DESCRIPTORS[0], costModel: 'bounded', costBound: { bounded: { max_units: 5 } },
+    maxConcurrency, queueCapacity: 8, infer: ok,
+  }] });
+  const create = (extra) => rustev.Engine.create({
+    runtime, clock: 'manual', sink: { queueCapacity: 8, deliver: async () => 'ack' }, ...extra,
+  }).then(async (e) => { await e.shutdown({ drainMs: 1000 }); return 'accepted'; }, (err) => err);
+  const u32 = 2 ** 32;
+  const fields = {
+    maxInFlight: [(v) => ({ runtime: { ...runtime, maxInFlight: v } }), [undefined, null], [1, u32 - 1]],
+    maxQueued: [(v) => ({ runtime: { ...runtime, maxQueued: v } }), [undefined, null], [0, u32 - 1]],
+    maxParallelRequests: [(v) => ({ runtime: { ...runtime, maxParallelRequests: v } }), [undefined, null], [1, u32 - 1]],
+    sinkTimeoutMs: [(v) => ({ runtime: { ...runtime, sinkTimeoutMs: v } }), [undefined, null], [0, 1, u32 - 1]],
+    workerThreads: [(v) => ({ runtime: { ...runtime, workerThreads: v } }), [0, 65], [1, 64, undefined]],
+    blockingThreads: [(v) => ({ runtime: { ...runtime, blockingThreads: v } }), [0, 513], [1, 512, undefined]],
+    'backend.maxConcurrency': [backend, [undefined, null], [1, u32 - 1]],
+    'rulesBackends[0].maxConcurrency': [
+      (v) => ({ rulesBackends: [{ program: rules, maxConcurrency: v }] }), [undefined, null], [1, u32 - 1]],
+  };
+  const wrong = [];
+  for (const [field, [extra, also, good]] of Object.entries(fields)) {
+    for (const value of [-1, 1.5, NaN, Infinity, '4', u32, u32 + 1, ...also]) {
+      const got = await create(extra(value));
+      if (!(got instanceof rustev.ConfigRefused && got.code === 'out_of_range' && got.detail.field === field)) {
+        wrong.push(`${field} ${String(value)}: ${String(got)}`);
+      }
+    }
+    for (const value of good) {
+      const got = await create(extra(value));
+      if (got !== 'accepted') wrong.push(`${field} ${String(value)}: ${String(got)}`);
+    }
+  }
+  assert.deepEqual(wrong, []);
+  // A zero bound of the runtime keeps the runtime's own refusal.
+  for (const field of ['maxInFlight', 'maxParallelRequests', 'backend.maxConcurrency', 'rulesBackends[0].maxConcurrency']) {
+    const got = await create(fields[field][0](0));
+    assert.ok(got instanceof rustev.ConfigRefused && got.code === 'zero_bound', `${field}: ${String(got)}`);
+  }
+});

@@ -2,10 +2,7 @@
 use crate::commands::{ms, replay_config, s, usage};
 use crate::live::{HostKind, LiveRefusal, RuleAuthorizer, check_backends, check_durable_paths};
 use crate::live_fs::{Reads, publish_live_outputs, resolver};
-use crate::{
-    CancelHandle, Engine, InFlight,
-    errors::{fail, guard},
-};
+use crate::{CancelHandle, Engine, InFlight, errors::fail};
 use napi::bindgen_prelude::Uint8Array;
 use napi_derive::napi;
 use rustev_contract::scope::Handle;
@@ -172,7 +169,7 @@ impl Engine {
             .rt
             .spawn_blocking(move || {
                 let _counted = counted;
-                guard(|| {
+                inner.stopped.guard(|| {
                     validate(&args)?;
                     if signal.is_raised() {
                         return Err(fail(
@@ -197,7 +194,7 @@ impl Engine {
                 })
             })
             .await
-            .map_err(|e| fail("InternalError", "internal", e.to_string()))?
+            .map_err(|e| self.inner.stopped.joined(e))?
     }
 }
 
