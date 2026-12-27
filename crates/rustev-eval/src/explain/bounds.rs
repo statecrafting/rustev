@@ -47,18 +47,7 @@ fn construct(
             options.redaction,
             rustev_contract::redaction::FieldClass::Id,
         ),
-        Query::WhyOrder { a, b } => {
-            redact::item(
-                a,
-                options.redaction,
-                rustev_contract::redaction::FieldClass::Id,
-            );
-            redact::item(
-                b,
-                options.redaction,
-                rustev_contract::redaction::FieldClass::Id,
-            );
-        }
+        Query::WhyOrder { a, b } => redact::pair(a, b, options.redaction),
         _ => {}
     }
     let doc = Explanation {

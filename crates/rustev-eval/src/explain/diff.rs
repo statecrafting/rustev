@@ -17,6 +17,8 @@ struct Operand {
     cites: Vec<EvidencePath>,
     derivation: Option<FactDerivation>,
     class: FieldClass,
+    /// The judgment's outcome, whose parameters hold recorded values.
+    outcome: bool,
 }
 fn prefix(u: &mut Unavailable, side: &str) {
     if let Unavailable::Retention { item, .. } = u {
@@ -51,6 +53,7 @@ fn read(set: &evidence::Set, side: &str, role: &str, path: &str, class: FieldCla
         cites,
         derivation: None,
         class,
+        outcome: false,
     }
 }
 fn array<'a>(set: &'a evidence::Set, role: &str, path: &str) -> &'a [Value] {
@@ -177,13 +180,26 @@ impl Walk<'_> {
         let mut truncated = None;
         for op in &mut ops {
             if op.state == "present" {
-                match redact::apply(&mut op.value, op.class, self.options.redaction, true) {
+                let policy = self.options.redaction;
+                let applied = if op.outcome {
+                    redact::outcome(&mut op.value, op.class, policy)
+                } else if name.starts_with("input:") {
+                    redact::input(&mut op.value, op.class, policy)
+                } else {
+                    redact::apply(&mut op.value, op.class, policy, true)
+                };
+                match applied {
                     Ok(t) => truncated = t.or(truncated),
                     Err(u) => {
                         op.value = Value::Null;
                         op.state = json!({"not_available": u});
                     }
                 }
+            } else if let Some(u) = op.state.get_mut("not_available")
+                && let Ok(mut shown) = serde_json::from_value::<Unavailable>(u.clone())
+            {
+                redact::reason(&mut shown, self.options.redaction);
+                *u = json!(shown);
             }
         }
         let mut name_value = json!(name);
@@ -200,6 +216,12 @@ impl Walk<'_> {
                 name_value = json!({"not_available":u});
             }
             if let Some(u) = redact::withheld(self.options.redaction, FieldClass::PlanMetadata) {
+                name_value = json!({"not_available":u});
+            }
+            // An attempt's subject counts it within its request.
+            if claim == Claim::ObservationDifference
+                && let Some(u) = redact::withheld(self.options.redaction, FieldClass::Number)
+            {
                 name_value = json!({"not_available":u});
             }
         }
@@ -240,8 +262,7 @@ impl Walk<'_> {
         }
         let id = FactId(format!("f{}", self.facts.len() + 1));
         let mut cites: Vec<_> = ops.into_iter().flat_map(|o| o.cites).collect();
-        cites.sort();
-        cites.dedup();
+        redact::cites(&mut cites, self.options.redaction);
         self.facts.push(Fact {
             id: id.0.clone(),
             claim,
@@ -403,6 +424,7 @@ impl Walk<'_> {
             );
             for (i, op) in ops.iter_mut().enumerate() {
                 if member == "outcome" {
+                    op.outcome = true;
                     op.class = self.builder(i).value_class(None, ValueShape::Text);
                 }
                 annotate(op, self.sets[i], None, None);
@@ -682,6 +704,7 @@ impl Walk<'_> {
                 cites: vec![],
                 derivation: None,
                 class: FieldClass::PlanMetadata,
+                outcome: false,
             };
             let mut ops = [
                 identities[0].remove(m).unwrap_or_else(absent),

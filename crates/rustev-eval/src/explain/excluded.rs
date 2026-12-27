@@ -26,7 +26,7 @@ fn answer(b: &mut Builder<'_>, item: &str) -> Result<ExcludedAnswer, ExplainErro
     let selected_in: Vec<_> = all
         .iter()
         .filter(|s| s.index(item).is_some())
-        .map(|s| s.param.clone())
+        .map(|s| name(b, s))
         .collect();
     let (mut scopes, mut cuts) = (vec![], vec![]);
     let (mut excluded, mut cut) = (false, false);
@@ -61,7 +61,7 @@ fn answer(b: &mut Builder<'_>, item: &str) -> Result<ExcludedAnswer, ExplainErro
             let rule = reason.and_then(|r| rule_path(b.set, s, r));
             let rule_declaration = declaration(b, Claim::RuleDeclaration, rule)?;
             scopes.push(ExcludedScope {
-                param: s.param.clone(),
+                param: name(b, s),
                 value_kind: s.kind,
                 exclusion,
                 rule_declaration,
@@ -98,7 +98,7 @@ fn answer(b: &mut Builder<'_>, item: &str) -> Result<ExcludedAnswer, ExplainErro
             )?;
             b.annotate(&cut_by_k, s.linked.as_deref(), false)?;
             cuts.push(Cut {
-                param: s.param.clone(),
+                param: name(b, s),
                 cut_by_k,
             });
         }
@@ -130,6 +130,10 @@ fn answer(b: &mut Builder<'_>, item: &str) -> Result<ExcludedAnswer, ExplainErro
     } else {
         ExcludedAnswer::Unknown { pool, facets }
     })
+}
+/// A scope's parameter name as the policy shows it.
+fn name(b: &Builder<'_>, s: &Scope<'_>) -> String {
+    redact::cut(b.policy, FieldClass::PlanMetadata, &s.param)
 }
 fn rule_path(set: &evidence::Set, scope: &Scope<'_>, reason: &str) -> Option<String> {
     let name = reason
@@ -238,13 +242,12 @@ fn pool(b: &mut Builder<'_>, item: &str) -> Result<(FactId, Option<bool>), Expla
                     },
                     bound: DerivationBound::Exact,
                 });
-                if redact::withheld(b.policy, FieldClass::PlanMetadata).is_none() {
-                    f.lineage = Some(FactLineage {
-                        inputs: vec![name.into()],
-                        steps: vec![],
-                        bound: LineageBound::Exact,
-                    });
-                }
+                let lineage = FactLineage {
+                    inputs: vec![name.into()],
+                    steps: vec![],
+                    bound: LineageBound::Exact,
+                };
+                f.lineage = redact::lineage(Some(lineage), b.policy);
             }
             let available = b
                 .facts
