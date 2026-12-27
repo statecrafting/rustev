@@ -1247,6 +1247,13 @@ a changed backend (3.11); the descriptor an attempt names and the derivation of
 a pool (3.10); and positions against a tie (3.7). File:
 `crates/rustev-eval/tests/explain_evidence.rs`.
 
+**2026-12-27, code follows the text of 3.2.1 and 3.13.3 (no claim of this spec
+changes).** The role, citations and integrity subject of a bundle supply use
+its sequence number; in a version 1 bundle that equals its index. With
+`plan-metadata` withheld and `enum` allowed, an `order_by` fact keeps its
+comparison result and leaves out the tie rule. Tests:
+`crates/rustev-eval/tests/explain_order.rs` and `tests/generation_replay.rs`.
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child

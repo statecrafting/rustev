@@ -87,6 +87,29 @@ async fn tie_byte_order_and_model_derivation() {
         let e = record(&r, &v, plan, order("c-2", "c-1"), None);
         assert_eq!(fact(&e, Claim::OrderBy).value["byte_order"], "b<a");
         assert_eq!(answer(&e)["scopes"][0]["first"], "c-1");
+        // Spec 040, 3.13.3: a policy that allows `enum` shows the comparison
+        // also when it withholds the plan, without the plan's tie rule; one
+        // that withholds `enum` withholds the comparison.
+        let withholds = |class| RedactionPolicy {
+            schema: rustev_contract::redaction::REDACTION.into(),
+            classes: [(class, Action::Drop)].into(),
+            fields: vec![],
+            content_events: vec![],
+        };
+        for action in [Action::Drop, Action::Digest] {
+            let mut policy = withholds(FieldClass::PlanMetadata);
+            policy.classes.insert(FieldClass::PlanMetadata, action);
+            let e = record(&r, &v, plan, order("c-1", "c-2"), Some(&policy));
+            let f = fact(&e, Claim::OrderBy);
+            assert_eq!(f.availability, Availability::Available);
+            assert_eq!(f.value, json!({"by":"tie_break","byte_order":"a<b"}));
+        }
+        let policy = withholds(FieldClass::Enum);
+        let e = record(&r, &v, plan, order("c-1", "c-2"), Some(&policy));
+        assert!(matches!(
+            fact(&e, Claim::OrderBy).availability,
+            Availability::NotAvailable(Unavailable::Redacted { .. })
+        ));
     }
 }
 #[tokio::test]

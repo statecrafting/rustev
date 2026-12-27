@@ -80,9 +80,10 @@ impl Set {
                         ItemLocation::Plan => ("plan".into(), "/plan".into()),
                         ItemLocation::Run => ("record".into(), "/run".into()),
                         ItemLocation::Snapshot => ("snapshot".into(), "/snapshot".into()),
-                        ItemLocation::Supply(i) => {
-                            (format!("supply/{i}"), format!("/supplies/{i}/value"))
-                        }
+                        ItemLocation::Supply(i) => (
+                            supply_role(b.supplies[i].sequence),
+                            format!("/supplies/{i}/value"),
+                        ),
                         ItemLocation::Descriptor(i) => {
                             (format!("descriptor/{i}"), format!("/descriptors/{i}"))
                         }
@@ -262,6 +263,10 @@ fn unavailable(
         availability,
     })
 }
+/// The role of a bundle supply's resolved document (spec 040, 3.2.1).
+pub(super) fn supply_role(sequence: impl std::fmt::Display) -> String {
+    format!("supply/{sequence}")
+}
 
 #[cfg(test)]
 mod tests {
@@ -316,7 +321,7 @@ mod tests {
         for (location, retained) in parsed.items() {
             let role = match location {
                 ItemLocation::AcquisitionPage(i) => format!("acquisition-page-{i}"),
-                ItemLocation::Supply(i) => format!("supply/{i}"),
+                ItemLocation::Supply(i) => format!("supply/{}", parsed.supplies[i].sequence),
                 _ => continue,
             };
             let Unavailable::Retention { item, availability } = &set.absent[&role] else {

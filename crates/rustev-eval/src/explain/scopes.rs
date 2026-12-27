@@ -154,6 +154,13 @@ pub(super) fn fact(
     cites.dedup();
     let apply = |value: &mut Value| {
         if let Some(fields) = value.as_object_mut() {
+            // The comparison's result has its own class; the tie rule it was
+            // made under is the plan's (spec 040, 3.13.3).
+            if claim == Claim::OrderBy
+                && redact::withheld(b.policy, FieldClass::PlanMetadata).is_some()
+            {
+                fields.remove("rule");
+            }
             let mut cut = None;
             for (key, value) in fields {
                 let field_class = match (claim, key.as_str()) {
