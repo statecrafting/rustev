@@ -331,6 +331,13 @@ task, which is the correct, settled behavior rather than an outstanding
 work item. Each admission later adds its claim sentence, digests and
 aggregate figures here, as acceptance item 2 states.
 
+**2026-12-26, test only (no claim of this spec changes).** Tests now hold the
+measurement of a frozen calibration beside the uncalibrated candidate (3.4.3);
+a replacement's fresh sources and snapshots (3.3.3); what a claim states (3.5);
+each statement an admission and a freeze need (3.1, 3.3.1); exposed cases in
+slices and in the sample target (3.2); and the direction and task of a
+regression gate (3.4.5).
+
 ## 6. Questions settled at approval
 
 The owner settled the draft's open questions in the 2026-10-16 delivery work
