@@ -352,6 +352,12 @@ Acceptance seeds are in `crates/rustev-eval/mutation/seeds.py` under
 `spec 066`, each detected by `rustev-core`'s tests. The WebAssembly module
 stays within 027's uncompressed budget (4,821,398 of 5,242,880 bytes).
 
+**2026-12-27, code follows the text of 3.3 (no claim of this spec changes).** A
+malformed segment operand in a policy condition is `invalid_input` for the fields
+it reads, so the handler declared for them applies, as it does in a step. Tests
+also hold that a nullable item or step field is refused as an operand. Tests:
+`crates/rustev-core/tests/segment_ancestry.rs`.
+
 ## Decisions at approval
 
 Decided in this text, with the reason beside each: a segment-aware

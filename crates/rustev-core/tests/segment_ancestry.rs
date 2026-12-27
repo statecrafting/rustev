@@ -343,6 +343,105 @@ fn policy_conditions_use_operand_handlers() {
 }
 
 #[test]
+fn policy_conditions_use_operand_handlers_for_malformed_text() {
+    let both = |p: Value| json!({"exact":p});
+    let nested = |p: Value| json!({"any":[{"exact":{"all":[p]}}]});
+    // Location, city, the operand at fault and the input it comes from.
+    for (location, city, operand, field) in [
+        ("us::soho", "us", "value", "location"),
+        ("us:ny", "", "ancestor", "city"),
+        ("us:ny", "us:", "ancestor", "city"),
+    ] {
+        for wrap in [&both as &dyn Fn(Value) -> Value, &nested] {
+            for action in [
+                json!("propagate"),
+                json!("as_unmet"),
+                json!({"escalate":{"reason":"malformed"}}),
+            ] {
+                let mut d = referenced(":");
+                let p = d["steps"][0]["body"]["exact"]["args"]["predicate"].clone();
+                d["steps"] = json!([]);
+                d["policy"]["rules"][0]["when"] = wrap(p);
+                let handler = |target: &str| {
+                    let mine = target == field;
+                    json!({"target":format!("input:{target}"),"reasons":"any",
+                        "action":if mine { action.clone() } else { json!("propagate") }})
+                };
+                d["policy"]["on_unresolved"] = json!([handler("location"), handler("city")]);
+                let (j, _) = evaluate(
+                    &compile(&d),
+                    vec![
+                        entry("location", json!(location)),
+                        entry("city", json!(city)),
+                    ],
+                );
+                let outcome = serde_json::to_value(j).unwrap()["outcome"].clone();
+                if action == json!("propagate") {
+                    assert_eq!(
+                        outcome["unresolved"]["invalid_input"],
+                        json!({"fields":[field],"detail":format!("under {operand} has an empty segment")})
+                    );
+                } else if action == json!("as_unmet") {
+                    assert_eq!(outcome, json!({"escalate":{"reason":"not-under"}}));
+                } else {
+                    assert_eq!(outcome, json!({"escalate":{"reason":"malformed"}}));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn nullable_item_and_step_fields_are_refused_as_operands() {
+    let nullable = json!({"record":{"fields":[
+        {"name":"slug","type":{"nullable":{"type":{"text":{"max_bytes":128}}}}}]}});
+    let list = json!({"list":{"item":nullable,"max_items":5}});
+    let mut item = base(json!(null));
+    item["inputs"] = json!([input("places", list.clone())]);
+    let mut step = item.clone();
+    for (operand, args) in [
+        ("value", (json!({"ref":"item:slug"}), lit("us"))),
+        ("ancestor", (lit("us:ny"), json!({"ref":"item:slug"}))),
+    ] {
+        item["steps"] = json!([{"id":"under","body":{"exact":{"op":"count_where","version":1,
+            "args":{"list":"input:places","predicate":predicate(args.0, args.1, ":")}}}}]);
+        let e = rustev_core::compile(&definition(&item), &[], &[]).unwrap_err();
+        assert_eq!(e.category, Category::KindMismatch, "{e}");
+        assert_eq!(e.subject, "step:under");
+        assert!(
+            e.detail
+                .contains(&format!("under {operand} requires non-nullable text")),
+            "{e}"
+        );
+    }
+    // `merge_fields` makes every field of its record nullable.
+    let place = json!({"record":{"fields":[{"name":"slug","type":{"text":{"max_bytes":128}}}]}});
+    step["inputs"] = json!([input("a", place.clone()), input("b", place)]);
+    for (operand, args) in [
+        ("value", (json!({"ref":"step:merged/slug"}), lit("us"))),
+        (
+            "ancestor",
+            (lit("us:ny"), json!({"ref":"step:merged/slug"})),
+        ),
+    ] {
+        step["steps"] = json!([
+            {"id":"merged","body":{"exact":{"op":"merge_fields","version":1,"args":{
+                "base":"input:a","overlay":"input:b",
+                "rules":[{"field":"slug","rule":"base_only"}]}}}},
+            crate::step(predicate(args.0, args.1, ":"))
+        ]);
+        let e = rustev_core::compile(&definition(&step), &[], &[]).unwrap_err();
+        assert_eq!(e.category, Category::KindMismatch, "{e}");
+        assert_eq!(e.subject, "step:under");
+        assert!(
+            e.detail
+                .contains(&format!("under {operand} requires non-nullable text")),
+            "{e}"
+        );
+    }
+}
+
+#[test]
 fn synthetic_package_goldens() {
     let d = definition(&referenced(":"));
     let c = rustev_core::compile(&d, &[], &[]).unwrap();

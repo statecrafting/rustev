@@ -3045,6 +3045,18 @@ impl<'c> Evaluation<'c> {
                                 }
                             }
                         }
+                        // So does a resolved `under` operand that is not valid
+                        // segmented text (spec 066, 3.3.1 and 3.3.2).
+                        let mut malformed = Vec::new();
+                        for (_, c) in quality::policy_conds(&compiled.plan.definition) {
+                            crate::expr::malformed_unders(c, &self.scope(), &mut malformed);
+                        }
+                        for (base, detail) in malformed {
+                            if self.status(&base).is_ok() && !failures.contains_key(&base) {
+                                let fields = self.lineage_of(std::slice::from_ref(&base)).inputs;
+                                failures.insert(base, Unresolved::invalid(fields, detail));
+                            }
+                        }
                         self.policy_failures = failures;
                     }
                     let result = policy::evaluate(&compiled.plan.definition.policy, &self);
