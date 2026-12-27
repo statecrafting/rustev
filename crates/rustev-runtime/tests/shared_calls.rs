@@ -478,6 +478,142 @@ async fn a_request_joins_while_every_backend_permit_is_in_use() {
     judged(&decided(done(d3).await));
 }
 
+/// A decision on its own thread and runtime, so it is polled while another
+/// decision's poll is under way.
+fn on_a_thread(s: &Rig, plan: &Arc<rustev_runtime::PreparedPlan>, id: &str) -> Threaded {
+    let (rt, plan, req) = (s.rt.clone(), plan.clone(), request(id));
+    std::thread::spawn(move || {
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(rt.decide(&plan, req, &CancelSignal::new()))
+            .unwrap()
+    })
+}
+
+type Threaded = std::thread::JoinHandle<Decided>;
+
+/// Wait at most ten seconds of real time for another thread.
+fn wait_for(cond: impl Fn() -> bool) -> bool {
+    for _ in 0..2_000 {
+        if cond() {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    false
+}
+
+/// 3.2.1 items 1 and 2 across threads: a request that comes while another
+/// decision's task polls the attempt joins it.
+#[test]
+fn a_request_joins_while_another_thread_polls_the_attempt() {
+    let (calls, go) = (
+        Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    );
+    let order = std::sync::atomic::Ordering::SeqCst;
+    let head = Scripted::new(linear_head(), {
+        let (calls, go) = (calls.clone(), go.clone());
+        move |c| {
+            // The first dispatch answers only when told to: its poll lasts.
+            if calls.fetch_add(1, order) == 0 {
+                assert!(wait_for(|| go.load(order)));
+            }
+            ok(c.task(), 1)
+        }
+    });
+    let rig = rig(config(4, 0, 3), &[(head.clone(), 8)]);
+    let plan = Arc::new(
+        rig.rt
+            .prepare(support_compiled(Some(&policy(
+                4,
+                OptimizationAdmission::Refuse,
+            ))))
+            .unwrap(),
+    );
+    let d1 = on_a_thread(&rig, &plan, "d1");
+    assert!(wait_for(|| calls.load(order) == 1));
+    let d2 = on_a_thread(&rig, &plan, "d2");
+    // d2 has dispatched the two requests d1 did not reach, after it entered
+    // the registry for the one d1 polls.
+    assert!(wait_for(|| calls.load(order) >= 3));
+    go.store(true, order);
+    let (d1, d2) = (d1.join().unwrap(), d2.join().unwrap());
+    judged(&d1);
+    judged(&d2);
+    let polled = head.dispatched()[0].clone();
+    let (_, request) = polled.split_once('/').unwrap();
+    assert!(!head.dispatched().contains(&format!("d2/{request}")));
+}
+
+/// A request that meant to join takes a permit and makes its own attempt
+/// when the attempt in flight ends before it enters the registry; the
+/// reservation it made to join is not counted, nor is it one of the step's
+/// two attempts: a transient failure of its first attempt is retried.
+#[test]
+fn a_request_whose_attempt_ended_first_makes_its_own() {
+    let head =
+        gate_all(linear_head()).with_cost(CostModel::Bounded, CostBound::Bounded { max_units: 5 });
+    let rig = rig(config(4, 0, 3), &[(head.clone(), 3)]);
+    let mut p = policy(4, OptimizationAdmission::Refuse);
+    p.steps = vec![step_exec(
+        "topic",
+        2,
+        &[FailureClass::Transient],
+        Delay::None,
+        &[],
+        &[],
+    )];
+    let plan = Arc::new(rig.rt.prepare(support_compiled(Some(&p))).unwrap());
+    let d1 = on_a_thread(&rig, &plan, "d1");
+    assert!(wait_for(|| head.gated().len() == 3));
+    // Between d2's look at the registry and its entry, d1 ends.
+    let d1 = Arc::new(std::sync::Mutex::new(Some(d1)));
+    let ended = Arc::new(std::sync::Mutex::new(None));
+    *head.before_bound.lock().unwrap() = Some(Box::new({
+        let (head, d1, ended) = (Arc::downgrade(&head), d1.clone(), ended.clone());
+        move || {
+            if let Some(d1) = d1.lock().unwrap().take() {
+                release_all(&head.upgrade().unwrap());
+                *ended.lock().unwrap() = Some(d1.join().unwrap());
+            }
+        }
+    }));
+    let d2 = on_a_thread(&rig, &plan, "d2");
+    assert!(wait_for(
+        || ended.lock().unwrap().is_some() && head.gated().len() == 3
+    ));
+    assert!(head.release(
+        "d2/topic//1",
+        Answer::Fail(
+            AdapterFailure::Transient,
+            "SYNTHETIC".into(),
+            Charge::Observed { units: 1 },
+        ),
+    ));
+    assert!(wait_for(|| head
+        .gated()
+        .contains(&"d2/topic//2".to_string())));
+    release_all(&head);
+    let d2 = d2.join().unwrap();
+    judged(&ended.lock().unwrap().take().unwrap());
+    judged(&d2);
+    for r in &d2.record.requests {
+        assert_eq!(part(r).role, SharedRole::Led);
+        let retried = usize::from(r.step == "topic");
+        let ids: Vec<_> = r.attempts.iter().map(|a| a.attempt_id.clone()).collect();
+        let expected: Vec<_> = (1..=1 + retried)
+            .map(|n| format!("d2/{}//{n}", r.step))
+            .collect();
+        assert_eq!(ids, expected);
+        assert_eq!(r.transitions.len(), retried);
+        assert_eq!(r.result, RequestResult::Output { target: 0 });
+    }
+    assert_eq!(head.dispatched().len(), 7);
+    assert_eq!((d2.record.cost.observed, d2.record.cost.liability), (4, 0));
+}
+
 /// The neighbour: a request that cannot join waits for a permit as an
 /// independent one does, then makes its own attempt, or ends at its own
 /// deadline undispatched.
