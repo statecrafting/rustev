@@ -278,7 +278,12 @@ amends spec 003 3.4.3, 3.4.5 and 3.7.1 for shared attempts only.
 1. Two requests may share one external attempt only when their 017
    request-level keys (3.5) are equal, including the dispatch target. The
    key covers what #75 names (artifact, projected input digest, tenant,
-   plan) and every other member of 017 3.2.
+   plan) and every other member of 017 3.2. Their generations are equal too:
+   the namespace's, and, with a persistent store, the namespace and scope
+   generations the request captured (3.4.3). A request that comes after an
+   invalidation therefore starts its own attempt (017 3.7), while the requests
+   already waiting receive theirs. The generations are in no record and no
+   identity.
 2. A request joins only an attempt that is in flight: dispatched and not
    yet observed complete. A late request never receives a completed
    attempt's output except through a cache (017 3.4).
@@ -2308,6 +2313,11 @@ changes).** An extract step reads the sources of its rules' exact-value
 conditions, projected or not (spec 070, 3.4.4), so a volatile one puts the
 step and its readers in the refresh closure. Test:
 `crates/rustev-core/tests/extraction_rules_lineage.rs`.
+
+**2026-12-27, amended in place.** 3.2.1 item 1: two requests share an attempt
+only under equal generations. The code is already on `main`, so this spec stays
+`complete`. Tests: `crates/rustev-runtime/tests/shared_calls.rs` and
+`persistent.rs`.
 
 ## Decisions at approval
 

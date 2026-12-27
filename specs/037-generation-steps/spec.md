@@ -203,7 +203,9 @@ kinds (`extract`, #76 B6) add only what their own spec states.
    prompt template (3.3); a projection; `repair` with `max_attempts` 0 to
    2; and `limits` (3.12). It has no loop, recursion or step that a model
    output can create. A step without a list (`for_each: none`) has exactly
-   one item, and `max_items` reads as 1 wherever this spec uses it.
+   one item, and `max_items` reads as 1 wherever this spec uses it. The ids
+   of a list are unique: a list that repeats one is `invalid_input` and the
+   step is skipped with that reason (3.10.4).
 2. **Budgeted at compile time.** Its worst-case requests are
    `max_items * (1 + repair.max_attempts + k)`, where `k` is the number
    of further requests per item its kind declares (for `generate`,
@@ -212,7 +214,9 @@ kinds (`extract`, #76 B6) add only what their own spec states.
    `max_semantic_requests` (spec 002, 3.9.5 category 7) and against the
    execution policy's worst-case attempts (spec 003, 3.2.3). Its
    worst-case projection counts against `max_projection_bytes` and the
-   bound backend's input limit.
+   bound backend's input limit. Under `truncate_visible` a request, output
+   screening included, whose projection is larger than
+   `max_projection_bytes` is not sent.
 3. **Identified.** Its declaration, template documents, vocabularies and
    bound backend are in the plan document, so any change changes `PlanId`.
 4. **Model-derived.** Every value a backend supplies to it is
@@ -558,7 +562,10 @@ projection bytes, the helpers version and static derivation `model-derived`.
 2. **Output ownership.** A backend output member named like any of those
    is an undeclared member, so the attempt is `invalid_output` (3.7.3),
    and the text result and evidence record an `ownership_violation`
-   notice naming the step, item and member.
+   notice naming the step, item and member. The same holds for every other
+   undeclared member. A notice names a member only when the name has the form
+   and length of a field name (3.2); the others of one item share one notice
+   with the name `(undeclared)`, which no field can have.
 3. **Final verification.** Before the result is returned, the evidence
    delivered or any cache entry written, the runtime verifies that every
    carried context value equals its source value in the validated
@@ -586,7 +593,8 @@ projection bytes, the helpers version and static derivation `model-derived`.
    3.7.3), or a field invalid after the last repair round, is
    `invalid_output`; `deadline_exceeded`, or the item or stage
    deadline (3.12), is `deadline`; `budget_exhausted` (ledger, step
-   `max_cost_units` or `truncate_visible`) is `budget_exhausted`;
+   `max_cost_units` or `truncate_visible`, a projection over its limit
+   included) is `budget_exhausted`;
    `backend_unavailable` is `retries_exhausted` when the request made two
    or more attempts (retries or fallbacks, as the run record lists them)
    and `backend_unavailable` otherwise; an item beyond `max_items` is
@@ -595,7 +603,8 @@ projection bytes, the helpers version and static derivation `model-derived`.
 4. **The text result** `rustev.text-result/1` (record, `RECORD_V1`
    limits, record canonical form of spec 004 5.6): decision id, `PlanId`,
    per generate step its state (`ran`, or `skipped{reason}` with
-   `outcome_not_matched` or `source_unresolved{<unresolved reason>}`) and
+   `outcome_not_matched` or `source_unresolved{<unresolved reason>}`, the
+   reason the unresolved input or step itself has) and
    items in list order (`id`, `context`, `generated` with value and
    origin per field, absent fields listed with no value), the aggregate
    `text_origin` and counts, and notices (`ownership_violation`,
@@ -1232,11 +1241,10 @@ request budget for each kind of request (3.1.2, 3.10.3), an unresolved source
 concurrency (3.12), and streaming: undeclared, superseded, retried and
 bounded (3.13).
 
-**2026-12-27, code (wording of 3.1.1, 3.1.2, 3.9.2, 3.10.3 and 3.10.4 to follow
-by amendment).** The item ids of a list are unique. Under `truncate_visible` no
-projection over `max_projection_bytes` is sent. A notice names an undeclared
-member only when the name has the form and length of a field name. A skipped
-step has the reason its unresolved source has. Tests: `generation_eval.rs` and
+**2026-12-27, amended in place.** 3.1.1: item ids are unique. 3.1.2 and 3.10.3:
+the projection limit under `truncate_visible`. 3.9.2: the name in a notice.
+3.10.4: the reason of an unresolved source. The code is already on `main`, so
+this spec stays `complete`. Tests: `generation_eval.rs` and
 `generation_compile.rs` in `crates/rustev-core/tests/`, and
 `crates/rustev-runtime/tests/generation.rs`.
 

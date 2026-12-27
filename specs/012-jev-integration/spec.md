@@ -68,7 +68,7 @@ obligations:
     anchor: "3-8-qualification-plan"
   - id: "I-6"
     kind: invariant
-    text: "The Gateway API key is never copied into a repository, log, fixture, exchange record or other evidence."
+    text: "The Gateway API key is never copied into a repository, log, fixture, exchange record or other evidence, also when a response repeats it."
     anchor: "3-2-transports"
   - id: "R-3"
     kind: requirement
@@ -144,20 +144,22 @@ therefore in its artifact identity:
 The Gateway's OpenAI-, Anthropic- and Cohere-compatible endpoints do not
 support Jev (C-09) and are not transports. The credential is read by the
 host and passed to the adapter at construction; it is never logged, never
-in the binding identity and never in an exchange record. For development and
-qualification (R-27) the harness reads the transport's key at runtime from
-a key file the owner names with `--key-file`, never from the environment:
-`AI_GATEWAY_API_KEY` for `gateway` and `gateway_typesafe_base`, and
-`TYPESAFE_API_KEY` for `direct` (amended 2026-10-29, A-66; R-27 first named
-`/Users/bart/.config/statecrafting/infra/vercel/.env`). The key file is
-outside version control; the key is never copied into a repository, log,
-fixture or evidence, and recorded fixtures keep no request headers. The
-smoke harness's `--transport` selects the transport, `gateway` by default;
-`direct` also takes the version pin of 3.2 and runs only under spec 022
-3.7 stage 2's owner authorization. For production, see 3.6.2. Switching
-transport, or falling back from one to another, is a runtime fallback
-between two adapter instances declared in the plan's execution policy, so
-it is in plan identity (R-10) and never happens inside an adapter.
+in the binding identity and never in an exchange record. Where a response
+repeats it, `<redacted>` stands in its place in the exchange record, the
+retained bytes, a failure's detail and the answer (spec 009, 3.9.1). For
+development and qualification (R-27) the harness reads the transport's key at
+runtime from a key file the owner names with `--key-file`, never from the
+environment: `AI_GATEWAY_API_KEY` for `gateway` and `gateway_typesafe_base`,
+and `TYPESAFE_API_KEY` for `direct` (amended 2026-10-29, A-66; R-27 first named
+`/Users/bart/.config/statecrafting/infra/vercel/.env`). The key file is outside
+version control; the key is never copied into a repository, log, fixture or
+evidence, and recorded fixtures keep no request headers. The smoke harness's
+`--transport` selects the transport, `gateway` by default; `direct` also takes
+the version pin of 3.2 and runs only under spec 022 3.7 stage 2's owner
+authorization. For production, see 3.6.2. Switching transport, or falling back
+from one to another, is a runtime fallback between two adapter instances
+declared in the plan's execution policy, so it is in plan identity (R-10) and
+never happens inside an adapter.
 
 ### 3.3 Questions and the descriptor
 
@@ -748,11 +750,11 @@ declaration about refusals decides only for one that states neither. A cost that
 is not a string is kept in the exchange record's extras and never read as an
 amount. Test: `integrations/rustev-jev/tests/charge_and_end.rs`.
 
-**2026-12-27, code (wording of I-6 to follow by amendment).** The key of an
-exchange is replaced by `<redacted>` wherever a response repeats it: in the
-exchange record, the retained bytes, a failure's detail and an answer. The
-response digest stays that of the received bytes. Tests:
-`integrations/rustev-jev/tests/adapter.rs` and `production.rs`.
+**2026-12-27, amended in place.** 3.2 and I-6: the key of an exchange is
+replaced by `<redacted>` wherever a response repeats it; the response digest is
+that of the received bytes. The code is already on `main`, so this spec stays
+`complete`. Tests: `integrations/rustev-jev/tests/adapter.rs` and
+`production.rs`.
 
 ## Verification
 

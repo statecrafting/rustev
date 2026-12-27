@@ -267,7 +267,12 @@ permission, or proof that the endpoint enforced isolation. The endpoint cannot
 return a changed principal. The reference has a strict byte limit, canonical
 encoding, declared scope and host-managed rotation. It is sent only in the
 identified request field, omitted from logs and run records, and represented
-in evidence by a domain-separated digest and mapping version.
+in evidence by a domain-separated digest and mapping version. Where a response
+repeats the reference, as its bytes or as the wire's hexadecimal in either
+case, that digest stands in its place in the exchange record, the retained
+bytes, a failure's detail (inference, context and acquisition) and the answer,
+under spec 009 3.9.1's rules for an output. The response digest is that of the
+received bytes.
 
 Changing posture, mapping, or scope changes adapter binding identity. Rotating
 the opaque value does not change `PlanId`, but changes the pool isolation key
@@ -684,12 +689,10 @@ one exchange carries one principal reference (3.6); the member bounds of a
 batch, and that a member expired before the send is removed alone (3.1, 3.3);
 and what the run evidence of a batch member records, with its bound (3.2).
 
-**2026-12-27, code (wording of 3.6 to follow by amendment).** The principal
-reference, as its bytes or as the wire's hexadecimal, is replaced by its
-evidence digest wherever a response repeats it: in the exchange record, the
-retained bytes, a failure's detail (inference, context and acquisition) and an
-answer. The transport's credential is replaced by `<redacted>`. The response
-digest stays that of the received bytes. Tests: `principal.rs`, `acquire.rs` and
+**2026-12-27, amended in place.** 3.6: the evidence digest stands in place of a
+principal reference a response repeats, and `<redacted>` in place of the
+transport's credential (spec 009, 3.9.1). The code is already on `main`, so
+this spec stays `complete`. Tests: `principal.rs`, `acquire.rs` and
 `context_client.rs` in `integrations/rustev-remote-http/tests/`.
 
 ## Verification

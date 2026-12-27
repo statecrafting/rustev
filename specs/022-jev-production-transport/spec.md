@@ -155,7 +155,7 @@ A production binding records, and its artifact identity covers:
 | Fact | Content |
 |---|---|
 | Endpoint | Scheme, host, path and API version; no redirects followed. |
-| TLS | Minimum protocol version, root store source, and whether the host may pin a certificate; plaintext refused. |
+| TLS | Minimum protocol version, root store source, and whether the host may pin a certificate; plaintext refused. The recorded values are the ones the client applies: `TLS1.2` or later, the `webpki` roots and no pinned certificate. A binding that records another value is refused at construction. |
 | Timeouts | Connect and response ceilings, each inside the one remaining attempt budget (spec 009 3.4); phase ceilings follow spec 020 when that spec is delivered. |
 | Connections | Whether connections are reused, and the isolation key that bounds reuse (spec 020 3.5 when delivered; otherwise one connection per attempt). |
 | Retries | None inside the adapter; retries and fallback stay plan policy (R-10). |
@@ -614,10 +614,9 @@ constructor takes only loopback, a testing journal and the synthetic mapping
 (3.7.1); the whole reconciliation and the refusal of an incomplete billing line
 (3.5); and what stage 3 records (3.8.5).
 
-**2026-12-27, code (wording of 3.4 to follow by amendment).** A production
-binding's TLS facts are the ones the client applies: `TLS1.2` or later, the
-`webpki` roots and no pinned certificate. Test:
-`integrations/rustev-jev/tests/production.rs`.
+**2026-12-27, amended in place.** 3.4: a production binding's TLS facts are the
+ones the client applies. The code is already on `main`, so this spec stays
+`complete`. Test: `integrations/rustev-jev/tests/production.rs`.
 
 ## Questions settled at approval
 

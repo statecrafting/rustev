@@ -837,6 +837,15 @@ PlanId, such as evaluation baselines, ledgers and cache keys, must be
 re-derived with 0.9.2 when upgrading. This move is the first one reviewed under
 spec 083.
 
+**Added to 0.9.2 after the version move (2026-12-28).** The corrections merged
+after the move bring six public names, `bounded::refusal_text`,
+`redaction::ValueShape`, `redaction::value_classes` and
+`RedactionPolicy::strictest_class` in `rustev-contract`, and `http::Redactor`
+with its methods, `text` among them, and `HttpTransport::redactor` in
+`rustev-remote-http`. They also refuse some
+definitions, live re-executions and production bindings that 0.9.1 accepts. A-111
+extends the exception of A-109 to exactly these.
+
 ## Open questions for the owner
 
 Settled at ratification (A-61): the `release` Environment has no

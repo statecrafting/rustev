@@ -129,7 +129,7 @@
       }
     ],
     "sectionDigests": {
-      "033-provenance-conditional-rules-and-actionable-outcomes-amends-002-and-006": "bdfb69aa8e38cd0a4958497748844f59e07a84a6853378c5b517ffa86064cdb3",
+      "033-provenance-conditional-rules-and-actionable-outcomes-amends-002-and-006": "bc796a822765b57f240fb5911082f60195467991d9cf095bcb0181389068f0c9",
       "1-purpose": "3f29e160e1f528730995f1d3485e5d734becd4da175391f91e0519a65618231e",
       "2-1-binding-principles-of-76": "dd20445f4d5dcab10d699ca800a441225bde9534a11dea3ad0b52decac3e7b47",
       "2-territory": "170894fab17e2c9874ac3e54df628ecee26620b90061bfd126a77c4cc85b8bd3",
@@ -139,18 +139,18 @@
       "3-12-compatibility": "7f287aeda1cdd9fbb09e55fccbac2822a49fd46a96e1be9a5b50d2ac2d2b9e75",
       "3-2-checks": "e6cb87266ce0050ab153e080afe4144d6b31b9d33c698e6fe93ddde5cbfae775",
       "3-3-consequences": "c40d8590df4e6d187bfb5eb4807899eff03016dd09691e07dd4c2b9a4db121be",
-      "3-4-check-evaluation": "721df377bbd2852a4deca7cc8c9d1969901d3d7ae4e755e96f2f9952fbc5aeaf",
-      "3-5-actionable-outcomes": "f123ed959a1296150631dab659851f196e5988408fd4ec993344c107e334e62f",
-      "3-6-remediations-and-transience": "ad86c6acd1016ac780730a2cb3f309c7cd70f600f91160176286596c24fa3e4b",
+      "3-4-check-evaluation": "7b8a7a76013dda25cf6fa8f7b6d3871abaa0ec93e95787668880b3aba5c2225f",
+      "3-5-actionable-outcomes": "5f1c8c6190da6e374834641ee932243787cdcb245b82a09373ebbec48b6ae1ad",
+      "3-6-remediations-and-transience": "c40e56584eeb3576dcb22aa1514770a3643643798c16e708556f5e26829d93b2",
       "3-7-the-needs-input-outcome": "5d04148c519cf5799b5433aa2f97b3304a667da26d5eadb06c6e55d2f65ce2e7",
-      "3-8-compilation-the-actionability-phase": "bce801cf5567a102e4714df5bf1a08a0b9e46b4d70bac2f544f0e9efa67101cd",
+      "3-8-compilation-the-actionability-phase": "93ddc3b02ddb8fb45e44c53aea68bfff36932e344bf151e07250d0b9276dc213",
       "3-9-runtime-origin-adds-to-spec-003": "13c87c1daec67a000ae0725accbfded33d8e4001210f271cdc7ab0a0bdefa2c2",
-      "3-behavior": "d4e00cc1d1b0e065aef01c0794d03476b6cf3cb92a136af07363f4ff90040d5a",
+      "3-behavior": "b22a498d703724a031ff712a7e2a25203e98654bc6ebe09cfbe796026a33b298",
       "4-out-of-scope": "2caf0b694989e0b18a4f4fb9dc201dec2b0f7cbd4308d80c7d91239ce350f00f",
       "5-observable-negative-cases": "0c445bfb7674290de4d6391a17e2d869b04c6bba052464979d34ec5fc35ab113",
       "acceptance": "b641889d14003c48eece9936b067885c16f6d569c44c637876c8c987a6ab7fe8",
       "decisions-at-approval": "4b72d6b78048ffbfc966f689ced5a540635e9029fb9417d24c4d5d4adc102d65",
-      "implementation-record": "e0ef658a4ca736e67ad77a4bf9355e251e276b54a929aee8cecc0513fddea002",
+      "implementation-record": "64f8e25f29b6b007d13e9f6f04509c59a40389a20138018d24830ef1a15710af",
       "verification": "c9d48ef39f738cdb3d7db79e5d8c0c4860f21f11efaabf3ec231914ee4f93589"
     },
     "sectionHeadings": [
@@ -183,6 +183,6 @@
     "summary": "An amendment of approved specs 002 and 006, for #76 child B3. A definition may declare which provenance classes the caller controls, input checks whose consequence on failure depends on the provenance of the value tested (refuse, drop the field, relax a named constraint group, downgrade its grade, abstain, escalate, or continue with a notice), exhaustive over the classes the input accepts, and policy conditions over provenance. Every unresolved outcome, refusal and notice of such a plan carries who can act on it, a typed remediation, its causes with provenance, and whether retrying can succeed; who can act is computed from the causes, and an author may only move it away from the caller, never toward it. Adds the `needs_input` outcome with declared, literal questions and a continuation digest, and documents how hosts map outcomes to transport semantics. Adds to the #76 track versions `rustev.definition/2`, `rustev.plan/3` and `rustev.evidence/2`, and introduces `rustev.judgment/2`; plans using no construct of this spec keep their bytes and `PlanId`. Approved (A-30); implemented, with the Node binding's conformance item awaiting spec 027.\n",
     "title": "Provenance-conditional rules and actionable outcomes (amends 002 and 006)"
   },
-  "shardHash": "198345f9bf493b239046ce7ec646506d51690446fcefbd97689c73b7297bc6a3",
+  "shardHash": "c595175dbbb8e10a8eb6f522c3eec61fba1e014a3888c5e8363737c1c5435fb3",
   "specVersion": "1.11.0"
 }

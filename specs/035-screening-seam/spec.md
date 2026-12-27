@@ -454,7 +454,9 @@ outside `integrations/` (spec 009, I-7).
      has no consequence: model and exact steps read it unchanged, as for
      `pass`, since an empty text carries no instructions.
    An input that is itself missing, stale, invalid or conflicting is not
-   screened; its own unresolved reason propagates as spec 002 states.
+   screened; its own unresolved reason propagates as spec 002 states. A
+   field that has a value but whose screening step is unresolved as a whole
+   has no verdict: a step that reads it is unresolved with that step's reason.
 2. **Consequences of `blocked`.** A blocked value under a `refuse` entry
    decides the judgment at once (3.7), whatever other screening requests
    are outstanding; no other consequence is then applied. Otherwise each
@@ -521,7 +523,11 @@ outside `integrations/` (spec 009, I-7).
    further request of the decision, a request not yet dispatched is never
    dispatched and is recorded `withdrawn`, and the runtime cancels
    in-flight attempts under spec 003 3.7, keeping every charge and
-   liability. A late output of a cancelled attempt is recorded but never
+   liability. An acquisition in flight is withdrawn too: its page is recorded
+   `not_supplied` with its attempts, and no further page is requested. The
+   decision itself is not cancelled. Replay does not count a page the run
+   never supplied as missing, unless another page is missing (spec 036,
+   3.15.4). A late output of a cancelled attempt is recorded but never
    supplied. `finish` is allowed as soon as no attempt is awaited, and
    returns the refusal decided under 3.7.2. The refusal is evaluated before
    the policy's handlers, so no handler or rule can turn it into a
@@ -554,7 +560,8 @@ outside `integrations/` (spec 009, I-7).
 2. `fail_closed` (default): every model step instance whose projection
    would carry the unscreened value is not dispatched and resolves as
    `screen_unavailable{fields}`; the policy must handle it where it reads
-   such a step (category 8 computes this statically). Generation steps take
+   such a step (category 8 computes this statically). The static table of
+   plan 3 `actionability` does not list the reason. Generation steps take
    their backstop with reason `screen_unavailable`.
 3. `skip_generation`: as `fail_closed`, and in addition every generation
    step of the decision takes its backstop with reason
@@ -1063,12 +1070,10 @@ text. `join_keyed` copies the left id and not the map's key, so a join does
 not carry keys. A plan that read such text no longer compiles or loads; no
 other plan or identity changes. Test: `rustev-core` `screening_paths`.
 
-**2026-12-27, code (wording of 3.6.1, 3.7.3 and 3.9.2 to follow by amendment).**
-A step that reads a field whose screening step is unresolved is unresolved with
-that step's reason. A refusal withdraws an acquisition in flight: its page is
-recorded and never supplied, no further page is requested, and replay does not
-count that page as missing unless another one is. Tests:
-`crates/rustev-core/tests/screening_eval.rs`,
+**2026-12-27, amended in place.** 3.6.1: a field whose screening step is
+unresolved. 3.7.3: acquisitions in flight when a refusal is decided. 3.9.2:
+where `screen_unavailable` is listed. The code is already on `main`, so this
+spec stays `complete`. Tests: `crates/rustev-core/tests/screening_eval.rs`,
 `crates/rustev-runtime/tests/screening.rs` and
 `crates/rustev-eval/tests/acquisition_replay.rs`.
 

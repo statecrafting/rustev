@@ -148,7 +148,7 @@
       }
     ],
     "sectionDigests": {
-      "028-opentelemetry-evidence-sink-and-redaction-policy": "8d64ab90d54ec4050916594c4bd9f5f22eecebf8ba2b1b4da2b3bc701153f2fa",
+      "028-opentelemetry-evidence-sink-and-redaction-policy": "c7cb77a9a9f1863a1e1c651620edc7bcde2d7057280fe095b209b05a4e4f7ef9",
       "1-purpose": "9a8e269d964ec855a5b9a6750daaaf76b939617d2f39e6fd38b2fee73575c628",
       "2-territory": "95114a6fca9e3219a53a62ef9751cb78798a5167c3b16a5ee13b541bb81a28c4",
       "3-1-placement-of-the-pure-parts": "13821d83e7d6f7707a7d15ecc5603cd1a8fd73edda1048f1100d94768f93ba7f",
@@ -158,19 +158,19 @@
       "3-13-binding-principles": "4df7148f9be6445a468b76596249dbd9462d4988b94514ea387fee3f0d3db675",
       "3-14-overhead-benchmark": "06184afad43d4cbeec3abaffaaa4badc220e0105f1d30344953b373d21a998bc",
       "3-2-pinned-conventions-and-schema-versions": "a3f1b5552d477c790cb6c5f21befbde098d87083858e8770c647c31f579ffbe9",
-      "3-3-field-classes": "e597b443818acd3302c5933e371857e2594b5594ea5be8f17cb63cfaf38469b7",
+      "3-3-field-classes": "a9cfa985894596ff74e0536390853988d9f854860f5897a5b489d1e67a3c77ff",
       "3-4-redaction-policy": "6e82df9d20c0ab83f3b4f6035437b492434113519a55cb974b44638d2cbf21bc",
       "3-5-span-model": "14062dd5fa17daaa54efc292328d5c3a9595cdd7a523e460c81cd7635305986c",
       "3-6-metrics-and-logs": "809deffca4bc30b943bc8ee4cfaa2fb0c39aa804ee7e634fb408038d6de4fbec",
       "3-7-trace-context-plans-and-exchange-records": "e53054c53ed78a738c9f509fd3d4a6a6429f69164360a4a38239b17e6d9852aa",
       "3-8-sink-policies-acknowledgement-and-loss": "5071ee1720858bd4fa8bcd60435acecf2d0e26acc8df8be3fcecc9dcbf9e786f",
       "3-9-export-and-endpoint-allowlist": "60285b654b0900e7111cbd5c41f32dea5dc14640adcd2053c8b9d688ac7f3008",
-      "3-behavior": "e3a39e4da4f6019cd2340b8801a65e173412269be11c664ab08f268f20748f8b",
+      "3-behavior": "5e2aecb601ef22499176016e7dc85104cb02c67c7392786fcfc8ab7fa2e79084",
       "4-out-of-scope": "be19a422d1324ae792efbf65741b896f9aa8b0769192d90f1221be551173d85c",
       "5-observable-negative-cases": "f0ee9489332d573db0a2e03c1f0dc9f029751efe3ef20e6b49cd4fd9e7c3bbb6",
       "acceptance": "c19c49061ebb84a0504d1045e739cc08faa53651d1189f5fdb3129cf5f85612c",
       "decisions-at-approval": "e6ae4fcb6d9e4479b0b6b670e35159ef90b7e24c981b5a33ecb7bfdfa4de5d9e",
-      "implementation-record": "e6b2c0f6181c574f3d8be47b410eb00246cac17636c2354e7abe6176ade76d3c",
+      "implementation-record": "c2e05f050803d825089d96cb630689456c1b5e407bca21f54a134e3b85c160c6",
       "verification": "6b1a6e97cd25583793e2d2c66d1ef70c1d34d0613250926002ec2cdd3eed27b7"
     },
     "sectionHeadings": [
@@ -204,6 +204,6 @@
     "summary": "Approved (A-24) as its own reviewable change before code; implemented in seven increments. A new optional integration, `integrations/rustev-otel`, exports each delivered run record as OpenTelemetry spans, metrics and optional log records, with GenAI semantic-convention attributes on backend attempts, W3C trace-context parenting from the host, OTLP over gRPC or HTTP to allowlisted host collectors only, and a local JSONL exporter. Every exported field passes a declared redaction policy, `rustev.redaction/1`, that defaults to deny for caller, third-party, attributed-claim and generated text. The policy document, its evaluation, the keyed digest and the `rustev.trace/1` span line document are pure additions to `rustev-contract`; `rustev trace tail` is added to the CLI with no OpenTelemetry dependency; the boundary check gains the telemetry exporter family. Approval does not authorize a release, a deployment, an export to any collector outside tests, or real-user data.\n",
     "title": "OpenTelemetry evidence sink and redaction policy"
   },
-  "shardHash": "f98dcd19d28b8b29daca8b1995e3e193e3057778ac674994c22adb8d1ead4166",
+  "shardHash": "818af09c2e833f3fa8288a347987b45188ee6e1b40695cca0b28b5bf6e54db78",
   "specVersion": "1.11.0"
 }

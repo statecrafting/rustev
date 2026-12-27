@@ -288,8 +288,10 @@ are **terminal**; the others are **field-level**.
    group is `relaxed{by: <check id>}`.
 3. A check whose test reads another unresolved or absent value, or whose
    test faults (overflow, invalid comparison), is `unevaluable` with that
-   reason, and its subject becomes unresolved with the reason (merging
-   fields as spec 002 3.10.4), so no failure is mistaken for a pass.
+   reason, and its subject becomes unresolved with the reason, so no failure
+   is mistaken for a pass. The reason merges those of every unresolved value
+   the test reads (spec 002, 3.10.4). A fault is `invalid_input` over the
+   subject and every input the test reads.
 4. A test that is `true` passes. A test that is `false` fails, and the
    consequence applied is the branch of the subject's accepted entry's
    provenance class, else `default`. Exhaustiveness (3.2.3) guarantees one
@@ -310,9 +312,11 @@ are **terminal**; the others are **field-level**.
    ref, classes }`: for an input reference, true when its accepted entry's
    class is in `classes`; for a step reference under spec 032, true when
    every class of the value's `provenance` set is in `classes` (an empty
-   set is within). It reads its reference like any atomic condition, so
-   spec 002 3.11.2's handler coverage applies. Policy rules stay ordered
-   with a final `always`, so they are total by construction.
+   set is within). For this condition that set holds every class that
+   contributed to the value: its metadata's, those of each value the step read,
+   and `model-derived` where a model produced it. It reads its reference like
+   any atomic condition, so spec 002 3.11.2's handler coverage applies. Policy
+   rules stay ordered with a final `always`, so they are total by construction.
 8. **Evidence.** Each check records `{ check, subject, status }` with
    status `passed`, `failed{class, consequence}`, `not_evaluated{reason}`,
    `unevaluable{reason}` or `relaxed{by}`; a dropped input records
@@ -335,7 +339,8 @@ are **terminal**; the others are **field-level**.
      order never depends on evaluation order. An input cause is `{ field,
      provenance }` where `provenance` is `observed{class}` when an
      accepted entry existed (including a dropped or invalid one) and
-     `accepted{classes}` (the declared classes) when none did. Other
+     `accepted{classes}` (the declared classes) when none did. An entry
+     admission ignored was not accepted, so its class is not observed. Other
      causes are `backend{step, origin}` (origin `upstream` or `host`,
      3.9), `budget{resource}`, `deadline`, `capability{name}` and
      `policy{site}`. A **site** names where a declaration produced an
@@ -384,17 +389,17 @@ are **terminal**; the others are **field-level**.
    keeps its meaning and yields the computed action.
 6. **Causes of each reason.** `missing_evidence`, `stale_evidence`,
    `invalid_input`, `conflict` and spec 032's `insufficient_grade`: one
-   input cause per named field or fact (a record path names its input);
-   `conflict` lists each conflicting entry's observed class.
-   `abstained{rule}`: `policy{site}`, with site `check:<id>` when a
-   check's `abstain` consequence produced it and `rule:<rule>` otherwise. `backend_unavailable` and
-   `invalid_backend_output`: `backend{step, origin}` of the failed request
-   that produced the reason (the first in step and instance order when
-   several did). `budget_exhausted`:
-   `budget{resource}`. `deadline_exceeded`: `deadline`. `unsupported`:
-   `capability{name}`. A `refused` refusal's causes are its check's subject
-   and input reads, excluding `now` and literals. `missing_evidence_from{step}`
-   names the step's listed fields.
+   input cause per named field or fact (a record path names its input, and an
+   extracted field is named `<step>/<field>`, a `model-derived` source);
+   `conflict` lists each conflicting entry's observed class. `abstained{rule}`:
+   `policy{site}`, with site `check:<id>` when a check's `abstain` consequence
+   produced it and `rule:<rule>` otherwise. `backend_unavailable` and
+   `invalid_backend_output`: `backend{step, origin}` of the failed request that
+   produced the reason (the first in step and instance order when several did).
+   `budget_exhausted`: `budget{resource}`. `deadline_exceeded`: `deadline`.
+   `unsupported`: `capability{name}`. A `refused` refusal's causes are its
+   check's subject and input reads, excluding `now` and literals.
+   `missing_evidence_from{step}` names the step's listed fields.
 
 ### 3.6 Remediations and transience
 
@@ -424,7 +429,8 @@ are **terminal**; the others are **field-level**.
    scalar type of spec 002 3.7.2. A use names the code and supplies every
    parameter as a literal or an `input:` reference of that type (category 3
    otherwise; an undeclared code or a missing or extra parameter is
-   category 11). A reference parameter that is unresolved at evaluation
+   category 11). A reference parameter whose input is unresolved at
+   evaluation, by its own status or by a check (3.4.3),
    makes the remediation `none` with the action unchanged otherwise, so a
    remediation never carries a default.
 4. **`transient`** says whether retrying the same request unchanged can
@@ -484,7 +490,13 @@ are **terminal**; the others are **field-level**.
    every other input the test reads with its accepted classes; for each
    handler, the static causes of each reason it covers (3.5.6, with
    accepted classes). The static party is their combination (3.5.2), and
-   is recorded in plan 3 `actionability`. Because runtime causes are
+   is recorded in plan 3 `actionability`. A remediation `for: caller`
+   compiles at a handler only when every cause the handler can meet is a
+   caller-controlled input. Besides those of the table, the causes counted
+   are: the other inputs read by a check that can leave the handled value
+   unresolved (3.4.3), an extraction the value is read from, an abstention
+   (party `none`), and the outage of a screener (spec 035, 3.9.1). They are
+   not written in the plan. Because runtime causes are
    observed classes within the accepted ones, a site whose static party is
    `caller` can only produce `caller` at runtime, which is what makes the
    check of 3.8.2 sound.
@@ -904,14 +916,11 @@ code land together, so this spec stays `complete`. Tests:
 `crates/rustev-core/tests/actionability_compile.rs` and
 `crates/rustev-core/tests/actionability_eval.rs`.
 
-**2026-12-27, code (wording of 3.4.3, 3.8.2 and 3.8.3 to follow by
-amendment).** A step value's provenance is every class that contributed to it
-(3.4.7). A check that cannot be evaluated names every unresolved input its
-test reads. Causes leave out entries admission ignored, and name an extraction
-by step and field. A caller remediation compiles only when every cause its
-handler can meet is the caller's (I-2): inputs reached through checks and
-extractions, abstentions and screener outages count. A remediation parameter
-reading an unresolved input makes the remediation `none` (3.6.3). Tests:
+**2026-12-27, amended in place.** 3.4.3: the reason of a check that cannot be
+evaluated. 3.4.7: the classes of a step's value. 3.5.2 and 3.5.6: ignored
+entries and extracted fields in causes. 3.6.3: a parameter that reads an
+unresolved input. 3.8.3: the causes a caller remediation is checked against
+(I-2). The code is already on `main`, so this spec stays `complete`. Tests:
 `crates/rustev-core/tests/actionability_parties.rs`, `screening_eval.rs`,
 `extraction_evaluate.rs` and `ranking_evaluate.rs`.
 

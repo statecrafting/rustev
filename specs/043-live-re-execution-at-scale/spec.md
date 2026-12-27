@@ -298,6 +298,10 @@ plans without acquisitions.
    live --split final_test` is a usage error (exit 2) even with spec 029
    3.7's ledger flags, both before any journal is opened. Recording
    final-test exposure for live runs is left to a later spec.
+6. **Steps a live run can send.** A candidate plan with a step spec 026 3.3
+   refuses (generation, extraction, input screening) is refused
+   (`invalid_input`, `live-config`) by the run and by the probe, before any
+   journal, run directory or runtime is opened.
 
 ### 3.4 Live or captured acquisitions
 
@@ -822,8 +826,9 @@ eval constructors they change.
 **Increment 3 (2026-10-27): the spend gate.** `rustev-runtime` gains the
 synchronous seam of 3.6.1 (`SpendGate`: `reserve`, `settle`, `release`;
 `crates/rustev-runtime/src/spend.rs`), taken only by
-`reexecute_live_with_gate`; `reexecute_live`, `decide` and every other path
-are unchanged. Each attempt, retries and fallbacks included, passes the
+`reexecute_live_with_gate`; `decide` and every other path are unchanged, and
+`reexecute_live`, which takes no gate, admits no plan that acquires evidence
+(spec 026, 3.1). Each attempt, retries and fallbacks included, passes the
 decision budget, the shared ledger, host authorization and then the
 gate before any byte is sent, and a refusal releases the earlier
 reservations (3.6.2); the first spend refusal stops every later attempt
@@ -1241,9 +1246,9 @@ it is resumed, and its reports are written again. Test:
 probe's configuration check refuses a binding with no entry (3.7.1), not the
 spend step.
 
-**2026-12-27, code (wording of 3.3.6 to follow by amendment).** A candidate with
-a step a live run cannot send is `live-config` (spec 026, 3.1). Test:
-`crates/rustev-live/tests/run.rs`.
+**2026-12-27, amended in place.** 3.3.6: a candidate with a step a live run
+cannot send is `live-config`. The code is already on `main`, so this spec stays
+`complete`. Test: `crates/rustev-live/tests/run.rs`.
 
 ## Decisions at approval
 

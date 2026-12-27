@@ -238,8 +238,7 @@ adapters already emit (3.7). Spec 003's sink policies apply unchanged.
    - provenance classes, with the contract's names: `user-supplied`,
      `third-party`, `attributed-claim`, `authenticated-app-field`,
      `system-of-record`, `model-derived`;
-   - `generated-text`: text produced by a model step (reserved: no such step
-     exists until #76 B5 and B6);
+   - `generated-text`: text produced by a model step;
    - `free-text-detail`: free text written by an adapter, the runtime or the
      core at run time (failure details, stop reasons, unresolved details),
      which may echo backend or caller bytes;
@@ -258,14 +257,25 @@ adapters already emit (3.7). Spec 003's sink policies apply unchanged.
      names, input field names, notice reasons, backend and artifact ids);
    - `model-identity`: requested and served model identities and routes.
 2. **Lineage rule for values.** An outcome parameter, ranking score or other
-   value carried in a judgment is classed by what it can contain. A boolean
-   or enum value is `enum`. Any other value takes the most restrictive
-   provenance class among the judgment lineage's inputs, in the order
-   `attributed-claim`, `third-party`, `user-supplied`, `model-derived`,
-   `authenticated-app-field`, `system-of-record`; a value whose lineage has
-   no input is `plan-metadata`. A text value from a model step is
-   `generated-text` once such steps exist. The rule never assigns a less
-   restrictive class than an input the value may copy.
+   value carried in a judgment is classed by what it can contain. A boolean,
+   and an enum value whose options the plan declares, is `enum`. An enum value
+   from an extraction step whose options come from an input takes, alone or in
+   a list or record, the class of what it was made from, that input included,
+   which the recorded lineage does not name. Where the plan is not at hand, the
+   options of an enum value with an extraction step in its lineage have an
+   unknown source, which counts as `attributed-claim`. Any other value takes
+   the strictest class among the recorded provenance of its lineage's inputs,
+   of the items its acquisition steps received and of its steps' value
+   metadata, together with `model-derived` for the result of a model step and
+   `generated-text` for a text value with an extraction or generation step in
+   its lineage. A source whose provenance the record does not establish counts as
+   `attributed-claim`. The strictest class is the one whose class action
+   under the policy withholds most; among equal actions the order is
+   `generated-text`, `attributed-claim`, `third-party`, `user-supplied`,
+   `model-derived`, `authenticated-app-field`, `system-of-record`. A value
+   whose lineage reads no input and no source is `plan-metadata`. The rule
+   never assigns a less restrictive class than an input or source the value
+   may copy.
 
 ### 3.4 Redaction policy
 
@@ -1308,15 +1318,19 @@ was written is exported when a later one finds the file full (3.8.4, 3.10.2):
 `TelemetryExporter::export_trees`, provided, answers for each tree. Tests:
 `integrations/rustev-otel/tests/whole_trees.rs`.
 
-**2026-12-27, code (wording of 3.3.1 and 3.3.2 to follow by amendment).** A
-judgment value takes the strictest class of everything it was made from:
-inputs, acquired items, value metadata and model steps. The contract's
-`value_classes` and `RedactionPolicy::strictest_class` hold the rule for the
-projection and for spec 040. An enum value whose options an input supplied to
-an extraction takes that input's class; an option the plan declares stays
-`enum`; without the plan the source is unknown. The projection reads the source
-from the registered plan (`src/options.rs`). Tests: `tests/redaction.rs` in the
-contract, and `tests/projection.rs` and `tests/step_kinds.rs` here.
+**2026-12-27, amended in place: 3.3.1 and 3.3.2 state the lineage rule over
+every recorded source.** Inputs, acquired items, value metadata and model
+steps each give a value their class, and the policy's strictest one applies.
+The contract's `value_classes` and `RedactionPolicy::strictest_class` hold the
+rule for the projection and for spec 040. Tests: `tests/redaction.rs` in the
+contract and `tests/projection.rs` here.
+
+**2026-12-27, amended in place: 3.3.2 classes an extracted enum by the source
+of its options.** An option an input supplied takes the class of that input; an
+option the plan declares stays `enum`; without the plan the source is unknown
+and the value is withheld. The projection reads the source from the registered
+plan (`src/options.rs`). The code is already on `main`, so this spec stays
+`complete`. Tests: `tests/step_kinds.rs`.
 
 **2026-12-27, test only (no claim of this spec changes).** A number that an
 extraction rule chose by an input takes the class of that input (3.3.2 with

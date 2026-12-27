@@ -340,7 +340,10 @@ than `false` on `responses`) and sends nothing.
 3. **Secrecy.** Credentials and session tokens appear only in the signed
    request. Identity, exchange records, logs and error details carry at most
    a domain-separated digest of the access key id (the credential identity
-   digest spec 020 3.5 uses in its pool key).
+   digest spec 020 3.5 uses in its pool key). Where a response repeats the
+   access key id, the secret or the session token, `<redacted>` stands in its
+   place in the exchange record, the retained bytes, a failure's detail and
+   the answer (spec 009, 3.9.1).
 4. **Transport.** Rustev's existing hyper and rustls stack with
    `webpki-roots`, TLS required, no proxy, no redirect. Endpoint
    `https://bedrock-runtime.{region}.amazonaws.com`. Credential acquisition
@@ -911,9 +914,10 @@ the whole request of each wire and the reply's bound (3.6); a plain text answer
 (3.7.3); the cost bound and the rounding of a charge (3.9); and further failure
 rows (3.10). All connections are loopback.
 
-**2026-12-27, code (wording of 3.5.3 to follow by amendment).** The credentials of
-an exchange are replaced by `<redacted>` wherever a response repeats them.
-Test: `integrations/rustev-bedrock/tests/loopback.rs`.
+**2026-12-27, amended in place.** 3.5.3: the credentials of an exchange are
+replaced by `<redacted>` wherever a response repeats them. The code is already
+on `main`, so this spec stays `complete`. Test:
+`integrations/rustev-bedrock/tests/loopback.rs`.
 
 ## Decisions at approval
 

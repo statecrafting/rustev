@@ -92,22 +92,22 @@
       }
     ],
     "sectionDigests": {
-      "022-production-transport-and-served-identity-for-the-jev-adapter-amends-012": "de7e939d444399654e20393c550512775dfff7fe14ee33dde5e12ba392e48a13",
+      "022-production-transport-and-served-identity-for-the-jev-adapter-amends-012": "238cdce0e1173e9f8a97db66842995898a940658b80bc7fe2ed808fc38b8ec8f",
       "1-purpose": "70685a3a8f2e016c3a9760e89eae9aa998656191292f5b263ff26808718464e3",
       "2-territory": "4a45c86e472a6db4261c0e696c9dc2bfa1bae8537cea3019838eb88ef89b9ac9",
       "3-1-production-eligibility": "5bbe7c4185d15c476faa590abf8439f6d499f73705640f322f9e0a4a76c3697d",
       "3-2-direct-transport-with-a-pin": "09534cfc1c46aaa9d24040c81c1c15fc033547cdc754ffe2af79d434c2438cea",
       "3-3-gateway-pinning-as-an-alternative": "16808079d4375a740410778d0f2bfb76e75e40eb94e2a759800c0c5c899dd461",
-      "3-4-transport-facts-of-a-production-binding": "f64091546a42fb959b4e84da2c99a253d2ae47c46db1d8ca1980c68e32060c28",
+      "3-4-transport-facts-of-a-production-binding": "73d91a618776e9a426f1cd90bdbd4ab34a570c94126c00f2a9617d467539aabc",
       "3-5-cost-reconciliation": "f7431b8147b49cd03178d2b2c13c785bab2423ac5a4e69fdff1cd001814abf7b",
       "3-6-evidence-and-requalification": "4269aff4e6befd01c4ca4b1052ee7a52f42283e45f804df1dfb557664f463fca",
       "3-7-qualification-stages": "a163903b7717eda9d692eefdf825cc3b8ddab4ff1e0fa187141e94297571b3d7",
       "3-8-additions-from-the-tracking-issue-c3": "aec12888b4e2725e0d9132bb76d31a24b7d3754803be148e7c16185192c8a149",
-      "3-behavior": "4002f6811a260c9ba9104c5dc20797d50e510a9388e060f40ae5b0782388250f",
+      "3-behavior": "cfaea8d6bef940d1d8dd436cc98f291afff09b30cd14fb94ce0f50d8e8ff94fb",
       "4-out-of-scope": "faec5ae3c40f8d5a9c745c348c9220a55d9e7664134a1e287c82c2111276cc6d",
       "5-observable-negative-cases": "00645f414bbb6d33f75c7c0f1263498affd4a273a3c53e58738fb16a7557b71b",
       "acceptance": "53163609007396044fec0758fbd3de903f011bf93b07a8b0b586d1f0e459bd0c",
-      "implementation-record": "d431d82226de986bd31a1f5e55e6b2735087a26cedb5ca49778d711720e9810e",
+      "implementation-record": "72ff39f778ce9fb13ee67545ec0b638187cb3cf5c4a1695db6c5e3ae94cc0486",
       "questions-settled-at-approval": "7cfd0ad23442f3f169ce4463950b039ca3207d42c3a8f5b96627f7dde973844f",
       "verification": "873fb073566951f457661aed3ce95a86990b294fe78a2c6141758d2ca38cc0e3"
     },
@@ -136,6 +136,6 @@
     "summary": "The separately reviewable spec 012 amendment that backlog item RUSTEV-010 and spec 012 R-3 require before production use: a Jev binding is production-eligible only when its transport pins a model version and every answered exchange proves the served identity against that pin. Defines the qualification of TypeSafe's direct API with a pinned version, the evidence under which Gateway pinning could be accepted instead, and the transport, TLS, timeout, connection, privacy and cost-reconciliation facts a production binding records. Development evidence with `served: unknown` is never relabeled as production evidence. Approved (A-21) with the additions of tracking issue #76 child C3 (section 3.8). Approval authorizes implementation of the no-network stage; live stages stay inside R-29's testing cap, and no deployment is authorized.\n",
     "title": "Production transport and served identity for the Jev adapter (amends 012)"
   },
-  "shardHash": "c1c1c5eaa9e02e5bb2d4ff09a076ce1cc7e61da5838aa77dc3a179fe1c8eea68",
+  "shardHash": "6bfc68d0fceeea0db189adef1cc404a08c9ed12106a0f9a18dcb47bce3e602a4",
   "specVersion": "1.11.0"
 }
