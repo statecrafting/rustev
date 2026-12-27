@@ -2562,7 +2562,7 @@ fn extend_reasons_v2(
             }
             StepInfo::Ranking => {
                 let body = &def.steps.iter().find(|s| &s.id == id).unwrap().body;
-                let updated = ranking::reasons(body, &details[id], reasons);
+                let updated = ranking::reasons(body, &details[id], infos, reasons);
                 reasons.insert(key, updated);
                 continue;
             }
@@ -2900,7 +2900,7 @@ fn possible_reasons(
             }
             (StepInfo::Ranking, detail) => {
                 let body = &def.steps.iter().find(|s| &s.id == id).unwrap().body;
-                r = ranking::reasons(body, detail, &out);
+                r = ranking::reasons(body, detail, infos, &out);
             }
             (StepInfo::Generate, _) => {}
             (StepInfo::Extract, _) => {

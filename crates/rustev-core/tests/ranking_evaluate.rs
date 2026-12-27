@@ -349,3 +349,62 @@ fn permutations_change_with_seed_and_survive_backend_swap() {
     assert_ne!(observed[0].0, observed[1].0);
     assert_ne!(observed[0].1, observed[1].1);
 }
+
+/// Spec 039, 3.5.3: an id the candidate step cut by `k`, or excluded, is
+/// `outside_pool`; an id it never read is `unknown_id`.
+#[test]
+fn an_id_the_candidate_step_left_out_is_outside_the_pool() {
+    use rustev_contract::ranking_result::DropReason;
+    let (d, b) = fixture();
+    let mut d = serde_json::to_value(&d).unwrap();
+    d["inputs"][0]["type"]["list"]["item"]["record"]["fields"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({"name":"n","type":{"nullable":{"type":"integer"}}}));
+    d["steps"].as_array_mut().unwrap().insert(
+        1,
+        serde_json::json!({"id":"short","body":{"exact":{"op":"top_k","version":1,"args":{
+            "list":"input:items","id_field":"id","among":"step:pool",
+            "key":{"ref":"item:n"},"direction":"ascending","k":2}}}}),
+    );
+    d["steps"][2]["body"]["rank"]["candidates"] = serde_json::json!("step:short");
+    let c = compile(&serde_json::from_value(d).unwrap(), &[b], &[]).unwrap();
+    let mut snap = snapshot();
+    snap.entries[0].value = serde_json::json!([
+        {"id":"a","n":1},{"id":"b","n":2},{"id":"cut","n":3},{"id":"unkeyed"}
+    ]);
+    let mut ev = Evaluation::start(&c, &snap, common::ts(common::NOW)).unwrap();
+    let r = ev.pending().remove(0);
+    let ids = ["cut", "b", "unkeyed", "other", "a"]
+        .map(String::from)
+        .to_vec();
+    let scores = RankingScores::None;
+    ev.supply(
+        &r.step,
+        &r.instance,
+        Supplied::Output(RawOutput::Ranking { ids, scores }),
+    )
+    .unwrap();
+    let (_, evidence) = ev.finish("left-out").unwrap();
+    let step = evidence.steps.iter().find(|s| s.step == "ranked").unwrap();
+    let ranking = step.ranking.as_ref().unwrap().ranking.as_ref().unwrap();
+    let dropped: Vec<_> = ranking
+        .dropped
+        .iter()
+        .map(|d| (d.id.as_str(), &d.reason))
+        .collect();
+    assert_eq!(
+        dropped,
+        [
+            ("cut", &DropReason::OutsidePool),
+            ("unkeyed", &DropReason::OutsidePool),
+            ("other", &DropReason::UnknownId),
+        ]
+    );
+    let kept: Vec<&str> = ranking
+        .entries
+        .iter()
+        .map(|e| e.candidate.as_str())
+        .collect();
+    assert_eq!(kept, ["b", "a"]);
+}

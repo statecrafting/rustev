@@ -80,7 +80,23 @@ impl Evaluation<'_> {
         let pool = value.ids().ok_or_else(invalid)?;
         let excluded = match value {
             Value::Filtered(f) => f.excluded.into_iter().map(|e| e.id).collect(),
-            Value::Shortlist(s) => s.excluded.into_iter().map(|e| e.id).collect(),
+            Value::Shortlist(s) => {
+                let mut out: Vec<String> = s.excluded.into_iter().map(|e| e.id).collect();
+                // `top_k@1` records how many eligible ids it cut, not which:
+                // they are the ids it read and neither kept nor excluded.
+                if let Some(StepInfo::Exact {
+                    args: OpArgs::TopK(a),
+                    ..
+                }) = r
+                    .candidates
+                    .strip_prefix("step:")
+                    .and_then(|id| self.compiled.info.steps.get(id))
+                {
+                    let read = self.ranking_ref(&a.among)?.ids().ok_or_else(invalid)?;
+                    out.extend(read.into_iter().filter(|id| !pool.contains(id)));
+                }
+                out
+            }
             _ => vec![],
         };
         let tie = match &r.tie_break {
