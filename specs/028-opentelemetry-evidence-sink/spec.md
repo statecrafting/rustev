@@ -1292,6 +1292,14 @@ three outcomes of `rustev.judgment/2` had no test: `needs_input` and an
 is exported by its variant name only. Tests now hold both statements. No span,
 document, metric or default changes.
 
+**2026-12-26, test only (no claim of this spec changes).** Tests now hold the
+order of classes under mixed lineage and the classes of the catalogue (3.3); the
+anchor and the trace state (3.4.4); retries, fallbacks and the step's window, a
+provider without an exchange record, and parameter kinds (3.5); metrics and log
+templates (3.6); the join's time to live (3.7); batches of whole trees, the
+defaults and each limit (3.8, 3.9.4); a tee whose primary fails (3.9.1); every
+endpoint variable; and the cut of an oversized line (3.10).
+
 ## Decisions at approval
 
 Each open point of #70 and of the work order, with the answer this spec
