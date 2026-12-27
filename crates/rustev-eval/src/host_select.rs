@@ -504,12 +504,12 @@ pub fn evaluate_selection(
         let e = &c.evidence;
         let precondition = base_ok
             .clone()
-            .and_then(|()| comparable(base, e))
             .and_then(|()| {
                 reassemble(&e.inputs, e.report, e.cases)
                     .map(|_| ())
                     .map_err(|e| e.to_string())
-            });
+            })
+            .and_then(|()| comparable(base, e));
         let mut reason = precondition.err();
         let mut clauses = vec![ClauseResult {
             clause: "preconditions".into(),

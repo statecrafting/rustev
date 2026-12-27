@@ -662,6 +662,15 @@ holds by construction and by test: no existing document, schema,
 identity or plan changed, and every existing eval, CLI, spec 029 and
 plan golden passes unchanged.
 
+**2026-12-27, code follows the text of 3.7.4 and section 5 (no claim of this
+spec changes).** A candidate whose documents do not read back, or whose run or
+case counts differ from its report, is `unknown` (`reconcile`), and the other
+candidates keep their verdicts. A missing or invalid `repeat.json` is refused as
+before. Tests also hold each member two runs, or a candidate and its baseline,
+must share, the limit of 64 runs, and the coverage minimums at equality. Tests:
+`crates/rustev-cli/tests/host_sets.rs` and `host_repeat.rs`, `host_run.rs` and
+`host_select.rs` under `crates/rustev-eval/tests/`.
+
 ## Decisions at approval
 
 Decided in this text, with the reason beside each: separate host schema

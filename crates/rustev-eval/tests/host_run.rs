@@ -5,6 +5,7 @@ mod host_support;
 
 use host_support::{HostRunDocs, RunSpec, config, digest};
 use rustev_contract::Document;
+use rustev_contract::eval_report::MetricValue;
 use rustev_eval::eval_cases::CaseMeasure;
 use rustev_eval::host_run::{
     self, COST_NOT_DECLARED, HostError, HostOutcome, HostRun, HostRunInputs, bind, measure, metric,
@@ -301,6 +302,10 @@ fn views_must_list_the_answered_cases_in_record_order() {
         "host-binding"
     );
     assert_eq!(
+        with_views(|v| v.cases[0].case_view.id = "other".into()).code,
+        "host-binding"
+    );
+    assert_eq!(
         with_views(|v| v.cases[0].proposal_view.action = "other".into()).code,
         "host-binding"
     );
@@ -404,6 +409,39 @@ fn measures_follow_3_3() {
     assert!(String::from_utf8_lossy(&bytes).contains("\"assertion\":\"host\""));
     assert_eq!(host_run::HostCases::parse(&bytes).unwrap(), m.cases);
     assert_eq!(case("c6").outcome, HostOutcome::Failed("timeout".into()));
+}
+
+#[test]
+fn a_declared_scorer_without_a_document_leaves_its_metric_unknown() {
+    let c = config();
+    let mut d = docs();
+    assert_eq!(d.scores.pop().unwrap().scorer.id, "judge");
+    d.record = host_support::record(&RunSpec::new(0), &d.views, &d.scores);
+    let m = measure(&c, &d.inputs()).unwrap();
+    for case in &m.cases.cases {
+        assert_eq!(
+            case.measures[metric::SCORED_RATE],
+            CaseMeasure::Count { num: 0, den: 1 },
+            "{}",
+            case.case
+        );
+    }
+    let value = |name: &str| {
+        let m = m.metrics.iter().find(|m| m.name == name);
+        m.unwrap().value.clone().unwrap()
+    };
+    let judged = value("model/rubric/judged_good");
+    assert!(
+        matches!(&judged, MetricValue::Unknown { reason } if reason.contains("scores-missing: 4")),
+        "{judged:?}"
+    );
+    let measured =
+        |c: &host_run::HostCaseMeasures| c.measures.contains_key("model/rubric/judged_good");
+    assert!(!m.cases.cases.iter().any(measured));
+    assert!(matches!(
+        value("rubric/brevity"),
+        MetricValue::Measured { .. }
+    ));
 }
 
 #[test]

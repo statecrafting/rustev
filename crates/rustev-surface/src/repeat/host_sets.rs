@@ -288,6 +288,53 @@ struct ImportFiles {
 impl ImportFiles {
     fn read(s: &Session<'_>, dir: &str) -> Result<ImportFiles, Done> {
         let report: HostRepeatReport = s.doc(&s.reads.join(dir, "repeat.json"))?;
+        Self::documents(s, dir, report)
+    }
+
+    /// A candidate's import output. One whose documents no longer read back
+    /// is a candidate that does not re-assemble: it is returned without its
+    /// runs, so the library makes it `unknown` (`reconcile`) and the other
+    /// candidates keep their verdicts (section 5). Its report is still
+    /// needed, since the selection names its digest and host identities
+    /// (3.7.3), and a file the host cannot read stays an I/O failure.
+    fn candidate(s: &Session<'_>, dir: &str, base: &ImportFiles) -> Result<ImportFiles, Done> {
+        let report: HostRepeatReport = s.doc(&s.reads.join(dir, "repeat.json"))?;
+        let done = match Self::documents(s, dir, report.clone()) {
+            Ok(files) => return Ok(files),
+            Err(done) => done,
+        };
+        let mut changed = done.code == crate::out::code::INVALID_INPUT;
+        let runs = (0..report.runs.len())
+            .flat_map(|r| ["host-run", "cases"].map(|k| format!("run-{r}.{k}.json")));
+        for name in ["config.json".into(), "repeat-config.json".into()]
+            .into_iter()
+            .chain(runs)
+        {
+            changed |= s
+                .reads
+                .entry_kind(&s.reads.join(dir, &name))
+                .map_err(|e| Done::io(&s.command, e))?
+                == EntryKind::Missing;
+        }
+        if !changed {
+            return Err(done);
+        }
+        Ok(ImportFiles {
+            repeat: base.repeat.clone(),
+            config: base.config.clone(),
+            report,
+            records: vec![],
+            views: vec![],
+            scores: vec![],
+            cases: vec![],
+        })
+    }
+
+    fn documents(
+        s: &Session<'_>,
+        dir: &str,
+        report: HostRepeatReport,
+    ) -> Result<ImportFiles, Done> {
         if !(1..=64).contains(&report.runs.len()) {
             return Err(s.invalid(dir, "expected 1 to 64 runs"));
         }
@@ -511,7 +558,7 @@ pub(super) fn select(command: &str, reads: &dyn Host, p: &SelectArgs<'_>) -> Opt
         )?;
         let sets: Vec<ImportFiles> = dirs
             .iter()
-            .map(|(_, d)| ImportFiles::read(&s, d))
+            .map(|(_, d)| ImportFiles::candidate(&s, d, &base))
             .collect::<Result<_, _>>()?;
         let base_runs = base.runs();
         let runs: Vec<Vec<HostRunInputs<'_>>> = sets.iter().map(ImportFiles::runs).collect();

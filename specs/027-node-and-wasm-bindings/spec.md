@@ -1373,6 +1373,10 @@ reads a bundle that parses and fails its structural checks as that case's
 Tests: `test/negative.test.mjs`, and the crate's unit tests for the two that
 no host call can bring about by itself.
 
+**2026-12-27, host set documents (spec 061).** `repeat/host_sets.rs` reads each
+candidate's documents so that one that does not read back is `unknown`
+(`reconcile`), as spec 061 3.7.4 states; no claim of this spec changes.
+
 ## Decisions at approval
 
 1. **npm package names and scope** (left to the implementer by #56; decided

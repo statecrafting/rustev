@@ -6,6 +6,7 @@ mod host_support;
 use host_support::{HostRunDocs, RunSpec, config, repeat_config, set_docs};
 use rustev_contract::Document;
 use rustev_contract::eval_report::Split;
+use rustev_contract::scope::Handle;
 use rustev_eval::baseline::Reproducibility;
 use rustev_eval::config::EvaluatorConfig;
 use rustev_eval::host_repeat::{HostSet, HostSetInputs};
@@ -271,6 +272,198 @@ fn reproducibility_at_and_beyond_the_band() {
         reproducibility(&b, &v2.set.report, &rc),
         Reproducibility::Unknown { .. }
     ));
+    // Nor is one that differs in any other member of 3.7.2.
+    let digest =
+        |ch: char| rustev_contract::ids::ContentDigest::parse(&host_support::digest(ch)).unwrap();
+    type Edit<'a> = &'a dyn Fn(&mut rustev_eval::host_repeat::HostRepeatReport);
+    let edits: [(&str, Edit<'_>); 7] = [
+        ("system", &|r| r.host.system = Handle::new("other").unwrap()),
+        ("flow", &|r| r.host.flow = Handle::new("other").unwrap()),
+        ("dataset id", &|r| {
+            r.dataset.id = Handle::new("other").unwrap();
+        }),
+        ("dataset digest", &|r| r.dataset.digest = digest('1')),
+        ("split", &|r| r.split = Split::Training),
+        ("evaluator configuration", &|r| {
+            r.evaluator_config =
+                rustev_contract::ids::EvaluatorConfigId::parse(&host_support::digest('1')).unwrap();
+        }),
+        ("repeat configuration", &|r| r.repeat_config = digest('1')),
+    ];
+    for (member, edit) in edits {
+        let mut r = base.set.report.clone();
+        edit(&mut r);
+        assert!(
+            matches!(
+                reproducibility(&b, &r, &rc),
+                Reproducibility::Unknown { .. }
+            ),
+            "{member}"
+        );
+    }
+}
+
+/// A set built from edited run documents.
+fn edited(c: &EvaluatorConfig, rc: &RepeatConfig, edit: impl Fn(&mut HostRunDocs)) -> Set {
+    let mut docs = set_docs(c, &candidate(|s| s.latency_base = 500));
+    docs.iter_mut().for_each(edit);
+    Set {
+        set: host_support::import(c, rc, &docs).unwrap(),
+        runs: docs.len(),
+        docs,
+    }
+}
+
+#[test]
+fn candidates_must_agree_with_the_baseline_on_every_member() {
+    let (c, rc) = (config(), repeat_config());
+    let mut v = host_support::config_json();
+    v["label_interpretation"] = json!("SYNTHETIC other");
+    let c2 = EvaluatorConfig::parse(&serde_json::to_vec(&v).unwrap()).unwrap();
+    let mut v = host_support::repeat_config_json();
+    v["bootstrap"]["seed"] = json!("62");
+    let rc2 = RepeatConfig::parse(&serde_json::to_vec(&v).unwrap()).unwrap();
+    let digest = rustev_contract::ids::ContentDigest::parse(&host_support::digest('1')).unwrap();
+    let base = Set::new(&c, &rc, &base_specs());
+    let runs = base.inputs();
+    let b = evidence(&base, &runs, &c, &rc);
+    let baseline = record("base", &b, 0).unwrap();
+    let training = Set::new(
+        &c,
+        &rc,
+        &candidate(|s| {
+            s.latency_base = 500;
+            s.split = Split::Training;
+        }),
+    );
+    let rows: [(&str, Set, &EvaluatorConfig, &RepeatConfig, Option<&str>); 8] = [
+        (
+            "flow",
+            edited(&c, &rc, |d| {
+                d.record.host.flow = Handle::new("other").unwrap()
+            }),
+            &c,
+            &rc,
+            None,
+        ),
+        (
+            "system",
+            edited(&c, &rc, |d| {
+                d.record.host.system = Handle::new("other").unwrap()
+            }),
+            &c,
+            &rc,
+            Some("host system mismatch"),
+        ),
+        (
+            "dataset-id",
+            edited(&c, &rc, |d| {
+                d.record.dataset.id = Handle::new("other").unwrap()
+            }),
+            &c,
+            &rc,
+            Some("dataset or split mismatch"),
+        ),
+        (
+            "dataset-digest",
+            edited(&c, &rc, |d| d.record.dataset.digest = digest.clone()),
+            &c,
+            &rc,
+            Some("dataset or split mismatch"),
+        ),
+        (
+            "split",
+            training,
+            &c,
+            &rc,
+            Some("dataset or split mismatch"),
+        ),
+        (
+            "evaluator",
+            edited(&c2, &rc, |_| {}),
+            &c2,
+            &rc,
+            Some("evaluator configuration mismatch"),
+        ),
+        (
+            "repeat",
+            edited(&c, &rc2, |_| {}),
+            &c,
+            &rc2,
+            Some("repeat configuration mismatch"),
+        ),
+        (
+            "cases",
+            edited(&c, &rc, |d| d.record.cases.swap(4, 5)),
+            &c,
+            &rc,
+            Some("case lists or order differ"),
+        ),
+    ];
+    for (name, set, c, rc, reason) in &rows {
+        let runs = set.inputs();
+        let named = [NamedHostCandidate {
+            name,
+            evidence: evidence(set, &runs, c, rc),
+        }];
+        let sel = evaluate_selection(&gate(&gate_json()), &baseline, &b, &named).unwrap();
+        match reason {
+            None => assert_eq!(*verdict(&sel, name), Verdict::Qualifies, "{sel:?}"),
+            Some(r) => assert_eq!(unknown_reason(&sel, name), *r, "{name}"),
+        }
+    }
+}
+
+#[test]
+fn coverage_minimums_hold_on_both_sides_at_equality() {
+    let (c, rc) = (config(), repeat_config());
+    // Every case set scores c1 to c3 of six, except the narrower one.
+    let full = Set::new(&c, &rc, &base_specs());
+    let faster = Set::new(&c, &rc, &candidate(|s| s.latency_base = 500));
+    let narrower = Set::new(
+        &c,
+        &rc,
+        &base_specs()
+            .into_iter()
+            .map(|s| RunSpec {
+                extra_failed: vec!["c3"],
+                ..s
+            })
+            .collect::<Vec<_>>(),
+    );
+    let failing = |base: &Set, comparable: &str, labeled: &str| -> Vec<String> {
+        let mut v = gate_json();
+        v["min_comparable_coverage"] = json!(comparable);
+        v["min_labeled_coverage"] = json!(labeled);
+        let sel = select(&gate(&v), base, &[("faster", &faster)]);
+        sel.candidates[0]
+            .clauses
+            .iter()
+            .filter(|r| {
+                r.clause.contains("coverage") && matches!(r.result, ClauseOutcome::Fail { .. })
+            })
+            .map(|r| r.clause.clone())
+            .collect()
+    };
+    let runs = |side: &str, kind: &str| -> Vec<String> {
+        (0..3)
+            .map(|r| format!("{side}.runs[{r}].{kind}_coverage"))
+            .collect()
+    };
+    assert_eq!(failing(&full, "0.8", "0.5"), Vec::<String>::new());
+    assert_eq!(
+        failing(&full, "0.8", "0.500000001"),
+        [runs("baseline", "labeled"), runs("candidate", "labeled")].concat()
+    );
+    // The baseline alone misses a minimum its candidate meets.
+    assert_eq!(
+        failing(&narrower, "0.5", "0.5"),
+        runs("baseline", "labeled")
+    );
+    assert_eq!(
+        failing(&narrower, "0.8", "0.3"),
+        runs("baseline", "comparable")
+    );
 }
 
 #[test]

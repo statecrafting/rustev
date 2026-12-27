@@ -264,6 +264,60 @@ fn runs_that_differ_are_mixed_runs() {
 }
 
 #[test]
+fn every_member_the_runs_share_is_compared() {
+    let c = config();
+    let other = |ch: char| host_support::digest(ch);
+    type Edit<'a> = (&'a str, Box<dyn Fn(&mut host_support::HostRunDocs) + 'a>);
+    let edits: Vec<Edit<'_>> = vec![
+        (
+            "system",
+            Box::new(|d| d.record.host.system = Handle::new("other").unwrap()),
+        ),
+        (
+            "flow",
+            Box::new(|d| d.record.host.flow = Handle::new("other").unwrap()),
+        ),
+        ("case order", Box::new(|d| d.record.cases.swap(4, 5))),
+        (
+            "subgroups",
+            Box::new(|d| d.record.cases[4].subgroups = vec!["north".into()]),
+        ),
+        (
+            "views dataset",
+            Box::new(|d| {
+                d.views.dataset = rustev_contract::ids::DatasetId::parse(&other('1')).unwrap();
+                rebind(d);
+            }),
+        ),
+        (
+            "views plan",
+            Box::new(|d| {
+                d.views.plan = rustev_contract::ids::PlanId::parse(&other('1')).unwrap();
+                rebind(d);
+            }),
+        ),
+    ];
+    for (member, edit) in &edits {
+        let mut docs = set_docs(&c, &three_runs());
+        edit(&mut docs[1]);
+        let e = import(&c, &repeat_config(), &docs).unwrap_err();
+        assert_eq!((e.code, e.run), ("mixed-runs", Some(1)), "{member}: {e}");
+    }
+    // The split is the run's and its views'.
+    let mut specs = three_runs();
+    specs[1].split = Split::Training;
+    let e = import(&c, &repeat_config(), &set_docs(&c, &specs)).unwrap_err();
+    assert_eq!((e.code, e.run), ("mixed-runs", Some(1)), "split: {e}");
+}
+
+/// The run's scores and record again, over its edited views.
+fn rebind(d: &mut host_support::HostRunDocs) {
+    let spec = three_runs().swap_remove(1);
+    d.scores = host_support::scores(&config(), &d.views, &spec);
+    d.record = host_support::record(&spec, &d.views, &d.scores);
+}
+
+#[test]
 fn a_repeated_run_handle_is_duplicate_run() {
     let c = config();
     let mut specs = three_runs();
@@ -304,6 +358,11 @@ fn run_counts_and_stability_metrics_are_checked() {
             .code,
         "repeat-config"
     );
+    // At most 64 runs (3.2.1).
+    assert_eq!(rustev_eval::repeat_stats::MAX_RUNS, 64);
+    let specs: Vec<RunSpec> = (0..65).map(|_| RunSpec::new(0)).collect();
+    let e = import(&c, &repeat_config(), &set_docs(&c, &specs)).unwrap_err();
+    assert_eq!(e.code, "repeat-config");
     // A per-run refusal names its run.
     let mut docs = set_docs(&c, &three_runs());
     docs[1].record.dataset.cases = 7;
