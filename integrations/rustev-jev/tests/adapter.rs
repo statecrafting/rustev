@@ -491,6 +491,38 @@ async fn a_pinned_direct_transport_checks_the_reported_version() {
     assert_loopback_only();
 }
 
+/// 3.6.2: a direct answer that names no model has an `unknown` served
+/// identity; the requested version stays only in the request.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_direct_answer_without_a_model_has_an_unknown_served_identity() {
+    let mut body = fixture("synthetic-direct-pinned-version-200.json")["response_body"].clone();
+    body.as_object_mut().unwrap().remove("model").unwrap();
+    let g = gateway(move |_| ok_json(&body)).await;
+    let (b, sink) = adapter(&g.url(), JevBinding::direct("jev-1.13.0"));
+    let r = call(
+        &b,
+        "d/s//1",
+        &boolean_projection(),
+        5_000,
+        &CancelSignal::new(),
+    )
+    .await;
+    assert!(r.result.is_ok(), "{r:?}");
+    let rec = &sink.until_records(1).await[0];
+    assert_eq!(rec.served, ServedIdentity::unknown());
+    assert_eq!(rec.requested_model.as_deref(), Some("jev-1.13.0"));
+    assert_loopback_only();
+}
+
+/// 3.2: the direct transport has no default endpoint; the host gives one.
+#[test]
+fn the_direct_transport_needs_an_endpoint_from_the_host() {
+    let mut c = config("http://127.0.0.1:1", JevBinding::direct("jev-1.13.0"));
+    c.endpoint = None;
+    let r = JevBackend::new(c, Arc::new(KeepExchanges::default()), None);
+    assert!(matches!(r, Err(SetupError::NoEndpoint)));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cancellation_before_and_after_sending() {
     // Before any byte: stopped, observed{0}, nothing sent.

@@ -279,3 +279,36 @@ fn charges_are_observed_else_estimated_else_unknown() {
         .reported;
     assert_eq!(exchange_charge(&r, &cost), Charge::Observed { units: 1 });
 }
+
+/// 3.3.3: the state is the projection's `instance` and `values`.
+#[test]
+fn the_state_holds_the_projections_instance_and_values() {
+    let mut p: Json = serde_json::from_slice(&boolean_projection()).unwrap();
+    p["instance"] = json!({"candidate": "c-7"});
+    let bytes = rustev_contract::canonical::canonical_value_bytes(&p).unwrap();
+    for b in [JevBinding::gateway(), JevBinding::direct("jev-1.13.0")] {
+        let s = step_request(&b, &bytes).unwrap();
+        let body: Json =
+            serde_json::from_slice(&request_body(&b, &s.state, &[&s.question])).unwrap();
+        assert_eq!(
+            body["state"],
+            json!({"instance": {"candidate": "c-7"}, "values": message()})
+        );
+    }
+}
+
+/// 3.6.4: the estimate is taken from the projection and the option
+/// descriptions the request carries.
+#[test]
+fn the_estimate_includes_the_option_descriptions() {
+    let cost = CostConfig::default();
+    let p = choice_projection();
+    let base = estimate_units(&JevBinding::gateway(), &cost, &p);
+    let mut b = JevBinding::gateway();
+    b.option_descriptions.insert(
+        "travel.item_kind".into(),
+        [("hotel".to_string(), "h".repeat(2_005))].into(),
+    );
+    // 2,000 bytes beyond the 5 of the label: 1,000 tokens at 42 units.
+    assert_eq!(estimate_units(&b, &cost, &p), base + 1_000 * 42);
+}

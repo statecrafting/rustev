@@ -475,6 +475,24 @@ mod tests {
         assert_eq!(back.artifact().unwrap(), b.artifact().unwrap());
     }
 
+    /// The transport table of 3.2: the endpoint base and the evaluate path.
+    #[test]
+    fn each_transport_has_the_endpoint_and_path_of_the_table() {
+        let gateway = Some("https://ai-gateway.vercel.sh");
+        for (transport, endpoint, path) in [
+            (Transport::Gateway, gateway, "/v1/evaluate"),
+            (
+                Transport::GatewayTypesafeBase,
+                gateway,
+                "/typesafe/v1/evaluate",
+            ),
+            (Transport::Direct, None, "/v1/systemone"),
+        ] {
+            assert_eq!(transport.default_endpoint(), endpoint, "{transport:?}");
+            assert_eq!(transport.path(), path, "{transport:?}");
+        }
+    }
+
     #[test]
     fn every_identity_member_changes_the_artifact() {
         let base = JevBinding::gateway();
