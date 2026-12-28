@@ -16,13 +16,18 @@ use serde_json::{Value as Json, json};
 // `sha2` is a normal dependency of the CLI, so its tests can use it.
 use sha2::{Digest, Sha256};
 
+/// A file as it was seen: its bytes, or `None` when it could not be read. A
+/// test may hold a file the CLI must refuse to open; only pinning a golden
+/// over such an input is an error.
+type Content = Option<Vec<u8>>;
+
 /// One invocation, as it was seen.
 struct Seen {
     dir: PathBuf,
     args: Vec<String>,
-    inputs: BTreeMap<String, Vec<u8>>,
+    inputs: BTreeMap<String, Content>,
     /// Every file in the directory before the invocation.
-    present: BTreeMap<String, Vec<u8>>,
+    present: BTreeMap<String, Content>,
     stdout: Vec<u8>,
     code: i32,
     /// The files the invocation wrote, read as soon as it ended, so a file
@@ -51,7 +56,7 @@ fn hex(b: &[u8]) -> String {
 }
 
 /// Every regular file under `path` (or `path` itself), relative to `dir`.
-fn files(dir: &Path, path: &Path, out: &mut BTreeMap<String, Vec<u8>>) {
+fn files(dir: &Path, path: &Path, out: &mut BTreeMap<String, Content>) {
     if path.is_dir() {
         let mut entries: Vec<_> = std::fs::read_dir(path)
             .unwrap()
@@ -67,7 +72,12 @@ fn files(dir: &Path, path: &Path, out: &mut BTreeMap<String, Vec<u8>>) {
             .unwrap()
             .to_string_lossy()
             .into_owned();
-        out.insert(rel, std::fs::read(path).unwrap());
+        let content = match std::fs::read(path) {
+            Ok(b) => Some(b),
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => None,
+            Err(e) => panic!("{}: {e}", path.display()),
+        };
+        out.insert(rel, content);
     }
 }
 
@@ -143,7 +153,8 @@ pub fn after(stdout: &[u8], code: i32) {
                 .into_iter()
                 // Written: new, or changed, against the whole directory as it
                 // was before, not only the inputs the arguments name.
-                .filter(|(name, bytes)| s.present.get(name) != Some(bytes))
+                .filter(|(name, content)| s.present.get(name) != Some(content))
+                .filter_map(|(name, content)| Some((name, content?)))
                 .collect();
         }
     });
@@ -196,7 +207,10 @@ pub fn golden(name: &str, bytes: &[u8]) {
             .clone();
         let fixtures = format!("tools/rustev-conformance/fixtures/cli/{id}");
         let mut inputs = vec![];
-        for (rel, b) in &seen.inputs {
+        for (rel, content) in &seen.inputs {
+            let b = content
+                .as_ref()
+                .unwrap_or_else(|| panic!("golden {name}: its input {rel} cannot be read"));
             let p = root().join(&fixtures).join(rel);
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(&p, b).unwrap();
@@ -223,7 +237,7 @@ pub fn golden(name: &str, bytes: &[u8]) {
             let Some(name) = seen.args.get(i + 1) else {
                 continue;
             };
-            let Some(bytes) = seen.inputs.get(name) else {
+            let Some(Some(bytes)) = seen.inputs.get(name) else {
                 continue;
             };
             // The descriptor is written next to the fixtures under this
@@ -262,7 +276,12 @@ pub fn golden(name: &str, bytes: &[u8]) {
         // CLI and the native binding; the WebAssembly package gains nothing
         // (3.5).
         let extraction_documents = name.starts_with("extraction-documents.");
-        let mut surfaces = if repeat || parameterized || extraction_documents {
+        // Spec 065: only the CLI prints the `notice` of a void candidate; the
+        // binding gains no surface (3.5).
+        let void_notice = name.starts_with("integrity-void.");
+        let mut surfaces = if void_notice {
+            json!(["cli"])
+        } else if repeat || parameterized || extraction_documents {
             json!(["cli", "native"])
         } else if pure {
             json!(["cli", "native", "wasm"])
