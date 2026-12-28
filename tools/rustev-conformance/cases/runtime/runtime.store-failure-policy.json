@@ -5,17 +5,17 @@
     {
       "name": "store-closed-independent.plan.json",
       "path": "tools/rustev-conformance/fixtures/store/store-closed-independent.plan.json",
-      "sha256": "b6fd0dff3bc0bfc3af0c499bf85d359a30e85ead68915e9256595e122278511a"
+      "sha256": "5851e1c3a69dee72c9699c79443e108178846b9cf32b3d512503ba87621dc263"
     },
     {
       "name": "store-closed.plan.json",
       "path": "tools/rustev-conformance/fixtures/store/store-closed.plan.json",
-      "sha256": "9a5d005de40fea78645a48174c29a87e5a195886c5428683321cacb9ee01aa65"
+      "sha256": "b71f2deb1de7003c76cea24c9c6ceb3ab5eb98d06e10dcfcd15803d16926d1f6"
     },
     {
       "name": "store.plan.json",
       "path": "tools/rustev-conformance/fixtures/store/store.plan.json",
-      "sha256": "6a050129505444782fc207f293f00ffffbecdd9d714e05d287f22abd858b9ae5"
+      "sha256": "107575c510df1c712fc8c8e0c5d63fdce3e604ef36e42729e1181312907c835f"
     },
     {
       "name": "support.snapshot.json",
@@ -54,7 +54,7 @@
       "file": "closed.record.json",
       "golden": "tools/rustev-conformance/expected/runtime/runtime.store-failure-policy/closed.record.json",
       "normalize": [],
-      "sha256": "772d02d50066eda8a94bf4e70f085a30a49c7fdacb334ac631a75878c0e6128d"
+      "sha256": "3a2552be663d06abac51f15521e5a28ecf8e5489c74275d89379089f76a2c294"
     },
     {
       "file": "closed.result.json",
@@ -66,7 +66,7 @@
       "file": "independent.record.json",
       "golden": "tools/rustev-conformance/expected/runtime/runtime.store-failure-policy/independent.record.json",
       "normalize": [],
-      "sha256": "e11da7fdf2bfb0588df9493f89d4c883e1620ccaf21c55f9ab2a4a0c8c407a00"
+      "sha256": "aef3bc1e60f817d02537398258cb75a059258aa4879bcb6b7261705fe06d1781"
     },
     {
       "file": "independent.result.json",
@@ -78,7 +78,7 @@
       "file": "open.record.json",
       "golden": "tools/rustev-conformance/expected/runtime/runtime.store-failure-policy/open.record.json",
       "normalize": [],
-      "sha256": "4043cc20e0d014736f65a2cddbd819f641c33b5739865f47b36917d6d1a2c149"
+      "sha256": "2264086e99d4d57caf01a24d383dc36944882a7683aa9db8b73cc2b04aa035fe"
     },
     {
       "file": "open.result.json",
@@ -90,7 +90,7 @@
       "file": "write.record.json",
       "golden": "tools/rustev-conformance/expected/runtime/runtime.store-failure-policy/write.record.json",
       "normalize": [],
-      "sha256": "a6de8b847407f037abeef137093e292f22d81ea573bfa88601abd13aa08d1f80"
+      "sha256": "f1d8cc87ae5d41972c2d53d39c1b1af2134559a2fd4e3ead1798fc0002e4aa99"
     },
     {
       "file": "write.result.json",

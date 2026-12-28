@@ -30,7 +30,7 @@
     {
       "name": "actionable.plan.json",
       "path": "tools/rustev-conformance/fixtures/cli/actionable.run-propose/actionable.plan.json",
-      "sha256": "36960a2a754df72cf0e13b61b0b935df121c3ec62c0e3ffb250d3a0493bd719f"
+      "sha256": "5b95e4799a327650adb2a86f6f7bddec0b1028a92b8d474fc4713ad4c76dc05b"
     },
     {
       "name": "propose.snapshot.json",
@@ -54,7 +54,7 @@
       "normalize": [
         "receipt"
       ],
-      "sha256": "39fd7b88db405dfd2863a39048b98e05a1fc5119a221ce35e56e81e9a576921c",
+      "sha256": "effcafb9614c4024db9fd5298c872688556ad055851e32bd4f964bce9cb1a780",
       "stream": "stdout"
     }
   ],

@@ -821,6 +821,21 @@ which the 0.9.1 changelog states for each reference plan): anything keyed by a
 PlanId, such as evaluation baselines, ledgers and cache keys, must be
 re-derived with 0.9.1 when upgrading.
 
+**The 0.9.2 version move (2026-12-28).** The owner opened the 0.9.2 cycle on
+2026-12-27 and kept that number on 2026-12-28 (A-109), so the release after
+0.9.1 (tagged at `v0.9.1`) is a patch. It carries the corrections merged since
+0.9.1. It also carries public additions that spec 021 3.2 would otherwise put in a minor release: the telemetry of
+specs 081 and 082, the published schema of spec 034's templates, and the Node
+binding's `SinkCall`, `ContextCall` and `GenerationFailed`. A-109 records that
+exception. Every release-set crate and npm package moves from `0.9.1` to
+`0.9.2` in lockstep, in the same sites as the 0.9.1 move, and the fixtures are
+regenerated as there; the 24 frozen test inputs keep their PlanId. The move
+itself changes no behavior. For consumers, every PlanId changes from 0.9.1 to
+0.9.2, even for an unchanged definition (031 3.6.4): anything keyed by a
+PlanId, such as evaluation baselines, ledgers and cache keys, must be
+re-derived with 0.9.2 when upgrading. This move is the first one reviewed under
+spec 083.
+
 ## Open questions for the owner
 
 Settled at ratification (A-61): the `release` Environment has no

@@ -23,7 +23,7 @@
     {
       "name": "support.plan.json",
       "path": "tools/rustev-conformance/fixtures/cli/support.show/support.plan.json",
-      "sha256": "9190a0ed497c262088b311c6422f6e74cd09e8a33bb0f9ea7c9c38cf5697f358"
+      "sha256": "67dd55878857960f913e114ef60a023c90126fa217327dbfe51d6ba865001833"
     },
     {
       "name": "support.rules.json",
@@ -40,7 +40,7 @@
     {
       "golden": "crates/rustev-cli/tests/golden/support.show.json",
       "normalize": [],
-      "sha256": "12573aa1b9530f0b47f1234b0ff4b1639ccc8ebac30200c5b6956ee55d1a0fc0",
+      "sha256": "7fe0984efc9bc58a778d1d22e8af5021ffda3cb3b0955df109b466a3602e8cd6",
       "stream": "stdout"
     }
   ],

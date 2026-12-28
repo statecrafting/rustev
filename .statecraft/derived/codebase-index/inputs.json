@@ -34,13 +34,13 @@
       "contentHash": "00fc4bc3652be971b40541810788cfa3aa630d973d4cfac70b4eee10f75600c9"
     },
     "Cargo.toml": {
-      "contentHash": "14b26b31fb8438a22d813b09fb269109785f30a57476a009a540fbf9f144198b"
+      "contentHash": "6cff65112d670f2b75bf82e91bc95ad35a8d45337ded3158668679a6506e9107"
     },
     "Makefile": {
       "contentHash": "ac6680e5f798cae191590d3b051ae126d2bdcd42bc7067d5b0344392b388ba67"
     },
     "README.md": {
-      "contentHash": "b835c0068429fc62ab79306cb27be87f5511a55914944a4e3c85d6670bc99481"
+      "contentHash": "388c97f636db4fcdff5ea925373603252b4798fa19a0845786cba8ee1f54964e"
     },
     "backends/rustev-backend-rules/LICENSE": {
       "contentHash": "4c61361bb9199fac45f88e2eba0a7bc61d1a744e3b603315e5b84c8af846af87"
@@ -70,7 +70,7 @@
       "contentHash": "94ba0acf233d9d4f05bdabc69b50880028d4cc320218036652f9c5082abf84b0"
     },
     "docs/decisions/00-founding-decisions.md": {
-      "contentHash": "dde299f65b579700e407f1d403ac3756e1a3939e49f6e6f3a79b06dd36206103"
+      "contentHash": "6e78d6e5ce6a9fea7839b66472fdb79e54313470d6ac8f2ec3db834e04b177f9"
     },
     "docs/design/001-decision-engine-architecture.md": {
       "contentHash": "a0ed37cb903408a734f31724cc3f5647ee9bd402dd34f6831131966bad08c3ab"

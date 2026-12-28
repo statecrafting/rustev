@@ -15,7 +15,7 @@
     {
       "name": "capture-rules-first.plan.json",
       "path": "tools/rustev-conformance/fixtures/capture/capture-rules-first.plan.json",
-      "sha256": "017cb92321396420a838f7c3e908b341b094487b5a62e7f13d627387d99d1e4d"
+      "sha256": "771f002d4c7d685e810fd5c1c9e6238e3482fa09cf2fbcf612799084991e7e79"
     }
   ],
   "mirrors": "crates/rustev-runtime/tests/extraction.rs",
@@ -24,19 +24,19 @@
       "file": "embedded.bundle.json",
       "golden": "tools/rustev-conformance/expected/runtime/runtime.rules-first-partial/embedded.bundle.json",
       "normalize": [],
-      "sha256": "f0f847db52968b7f3483f4d46dea68b02b0cf3fb56a50c67ec459efd86041de1"
+      "sha256": "36f694a25e9d477f598248d5c677fa0333e50ccb3ba0d7feadbb49391d8fa3dc"
     },
     {
       "file": "embedded.record.json",
       "golden": "tools/rustev-conformance/expected/runtime/runtime.rules-first-partial/embedded.record.json",
       "normalize": [],
-      "sha256": "0923d7a184e5e5cd47d877b646a4a2fb9dd21aaf8d709e8db9c6f085722bd7a2"
+      "sha256": "8d795650dfc1ab5b2c71ac19417db0b1985d3ccf3565f9c68bbfbc9cf25575ff"
     },
     {
       "file": "embedded.replay.json",
       "golden": "tools/rustev-conformance/expected/runtime/runtime.rules-first-partial/embedded.replay.json",
       "normalize": [],
-      "sha256": "b2a51b2d791e30940378929b37fba857159b4e253954b1abef310cce9f424f50"
+      "sha256": "be7443f793c5bea29c96c9eb1e2ce8a01e642d600426f14ff9e36f8a7c5792bb"
     },
     {
       "file": "embedded.result.json",
