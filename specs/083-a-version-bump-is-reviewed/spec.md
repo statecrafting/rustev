@@ -48,9 +48,10 @@ obligations:
 # 083: A version bump is reviewed (amends 058)
 
 Approved: ratified by the owner on 2026-12-25 (A-106), accepting every
-recommendation the draft wrote. Both increments are built (see the
-implementation record). The spec stays `in-progress` until the first version
-bump after increment 2 shows its last acceptance item.
+recommendation the draft wrote. Both increments are built, and the first
+version bump after increment 2 has shown the last acceptance item. The spec
+stays `in-progress` for what the implementation record of 2026-12-28 lists as
+open.
 The approved text of 058 is not edited; this spec records what it adds to its
 3.8, step 1.
 
@@ -298,6 +299,29 @@ implementation, which is a statecraft-cli change.
   The reviewer was not called.
 - **Open:** the acceptance item for increment 2 needs a real version bump.
   3.3 stays the method for any bump of which the review leaves nothing out.
+
+**2026-12-28. The first bump after increment 2: 0.9.1 to 0.9.2 (#777).**
+
+- **The review** is run 52212654446, on the exact head
+  `bb41e6521d137e862e62cba2501bf93fdc44fb35` with the base
+  `664a9d8ba2a75d0bb19272c51b24921bf886616a`. Its evidence record names the
+  tool at blob `d86af5e1f71bb41b3f35345e920b420dc6d93dc3`, which is the base's
+  copy, and the counts of the 432 changed files: 388 `mechanical`, 2 `timing`,
+  36 `authored`, 6 `read`. The mechanical files were left out.
+- **The verdict** is `findings`, with one finding of severity low, on a sentence
+  of spec 058. The owner's exception admitted it.
+- **The tool's own output** for the same two commits is on the pull request: the
+  same counts, no error and no note.
+- **The acceptance item for increment 2** is shown by this: a review verdict on
+  the bump's exact head names what was left out.
+- **Open, both in the setup profile** (3.4, item 8):
+  1. The evidence record has no member for the notes. They reach the reviewer
+     as data, but the record of a bump that has some would not say so. This
+     bump had none.
+  2. The review comment and the summary of the check `statecraft-ai-review` do
+     not carry the blob or the counts. They are in the evidence record, which
+     is the run's artifact, kept until 2027-03-28, and the full text of that
+     check.
 
 ## Verification
 
