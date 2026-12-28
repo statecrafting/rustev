@@ -1388,6 +1388,13 @@ that passes while a context source is fetching ends the call with
 waited for the source without a limit. No type in `index.d.ts` changes. Test:
 `test/negative.test.mjs`.
 
+**2026-12-28, test tooling only (no claim of this spec changes).** `make
+conformance-harvest` (3.12.2) runs to its end again and leaves a clean tree
+unchanged. A file that a CLI test makes unreadable is recorded as unreadable;
+pinning a golden over such an input stops the harvest with its name. The case
+`integrity-void.stdout` stays on the CLI alone, because only the CLI prints the
+notice of a void candidate (spec 065, 3.5).
+
 ## Decisions at approval
 
 1. **npm package names and scope** (left to the implementer by #56; decided

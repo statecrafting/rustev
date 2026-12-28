@@ -822,8 +822,9 @@ PlanId, such as evaluation baselines, ledgers and cache keys, must be
 re-derived with 0.9.1 when upgrading.
 
 **The 0.9.2 version move (2026-12-28).** The owner opened the 0.9.2 cycle on
-2026-12-27 and kept that number on 2026-12-28 (A-109), so the release after
-0.9.1 (tagged at `v0.9.1`) is a patch. It carries the corrections merged since
+2026-12-27 and kept that number on 2026-12-28 (A-109 in
+`docs/decisions/00-founding-decisions.md`), so the release after 0.9.1 (tagged
+at `v0.9.1`) is a patch. It carries the corrections merged since
 0.9.1. It also carries public additions that spec 021 3.2 would otherwise put in a minor release: the telemetry of
 specs 081 and 082, the published schema of spec 034's templates, and the Node
 binding's `SinkCall`, `ContextCall` and `GenerationFailed`. A-109 records that
