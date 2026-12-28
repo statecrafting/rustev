@@ -5,14 +5,14 @@
       "baseUrl": "https://synthetic.rekor.example.invalid",
       "hashAlgorithm": "SHA2_256",
       "publicKey": {
-        "rawBytes": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEYLykfJKHU5Cgtxnrf3Sg+9/BOiqgYR6r3H7he95+f/tDaGZkuhcRjUg6BvmaWDDKkOrBVaBEm2hMZpN9eGiKgQ==",
+        "rawBytes": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEwBWZWgoQgcFObuF7X1uPotjG5PJZKJI99orXHHbIS3PCGso/PsboZUIM5IsUTWsJ+ub1fKMt5MEljxa/dH8z0A==",
         "keyDetails": "PKIX_ECDSA_P256_SHA_256",
         "validFor": {
           "start": "2020-01-01T00:00:00Z"
         }
       },
       "logId": {
-        "keyId": "E4Yxt9PGvtTz+wkz45OsmxZbcfQ5cR+AgDtivDlHMqc="
+        "keyId": "zaVdUtQLRDSX22MWbNDrIWPm9I2hnERRAzDK+fTtlc8="
       }
     }
   ],
@@ -21,14 +21,14 @@
       "baseUrl": "https://synthetic.ct.example.invalid",
       "hashAlgorithm": "SHA2_256",
       "publicKey": {
-        "rawBytes": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEvA2qrMN1WwbhWQjmzBJcfhatxIP38fKTN9A74JzXwx1XHmQWM9lOJ7JpvRjyIH91GywSgd3bucTmgWy5URphbQ==",
+        "rawBytes": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEjy6vB94/mzHMGklBu17M/9DcJXMBqowmQ/dXHXWE0UvtchZs1X1nwvQU3B19LyQWa8UoOwBnKbFio+5CECwk5Q==",
         "keyDetails": "PKIX_ECDSA_P256_SHA_256",
         "validFor": {
           "start": "2020-01-01T00:00:00Z"
         }
       },
       "logId": {
-        "keyId": "XO9z1OQckOwpkST0Mx6Q4y++9I/sflxTrFWv6mKuQNQ="
+        "keyId": "Jy++vsIo67JX9joTExGtpBB2GvzjYa9RuuY0mhokONM="
       }
     }
   ],
@@ -41,7 +41,7 @@
       "certChain": {
         "certificates": [
           {
-            "rawBytes": "MIIBiDCCAS6gAwIBAgIUKSrOG0/aUvNbzUY6vtBO+gSyXVQwCgYIKoZIzj0EAwIwIjEgMB4GA1UEAwwXU3ludGhldGljIFJ1c3RldiBGdWxjaW8wHhcNMjYxMjI0MjAwNTE4WhcNMzYxMjIxMjAwNTE4WjAiMSAwHgYDVQQDDBdTeW50aGV0aWMgUnVzdGV2IEZ1bGNpbzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABIKIslSjV1cCP2Ong0LkAKlanVMnpGZolyZ3i2vIChX4nRpERlKQaoflphUWAk958OcU9HVPigBCnBpS8prLSWmjQjBAMB0GA1UdDgQWBBRICgkLbdhwvpEa2iFNT7ytYwUM4jAPBgNVHRMBAf8EBTADAQH/MA4GA1UdDwEB/wQEAwIBBjAKBggqhkjOPQQDAgNIADBFAiEAtvIrLW+HMWj1A50gsK7m1ExqmT1G8uJbt0wlsH+Tb2ECIAUSf30EL5l8cVMObBLXYHIBrAp42hkjexkZvanN6fCl"
+            "rawBytes": "MIIBiTCCAS6gAwIBAgIUA81teM+7vhZhW9XYm9z/t1LbfJEwCgYIKoZIzj0EAwIwIjEgMB4GA1UEAwwXU3ludGhldGljIFJ1c3RldiBGdWxjaW8wHhcNMjYxMjI3MjI1MDI3WhcNMzYxMjI0MjI1MDI3WjAiMSAwHgYDVQQDDBdTeW50aGV0aWMgUnVzdGV2IEZ1bGNpbzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABH9JeLm+Uvshh99kzt8jKR2rMIp4HbLhnSH9zNl1uYpX3peI8cpPther78/Ly/b06CmwAUAvqbEEDA1sYRc3S5yjQjBAMB0GA1UdDgQWBBS4iIKSbhVQYpjZoLtC9lwYF9LBtzAPBgNVHRMBAf8EBTADAQH/MA4GA1UdDwEB/wQEAwIBBjAKBggqhkjOPQQDAgNJADBGAiEArvEpiQJCRERD+9zhmvb2uEkjU4cO561RguNeuULHO7oCIQDblndPI5CMJuFLbf7M5mADnELRSBB9OqVw8trS8Z+1AA=="
           }
         ]
       },
