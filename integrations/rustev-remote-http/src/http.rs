@@ -51,7 +51,8 @@ impl fmt::Debug for Secret {
 }
 
 /// A form this long is replaced wherever it stands. A shorter one is
-/// replaced only as a whole word, so that ordinary text keeps its words.
+/// replaced only as a whole word, so that ordinary text keeps its words, and
+/// as a whole member name only when it is no possible field name.
 const ANYWHERE_BYTES: usize = 16;
 /// A form shorter than this is replaced only as a whole quoted or whole
 /// text value.
@@ -377,9 +378,12 @@ fn stands_alone(text: &[u8], at: usize, end: usize, form: &Form) -> bool {
         return true;
     }
     let (before, after) = (&text[..at], &text[end..]);
-    // A number, `true` or a member name of the body is its structure.
-    if is_bare(text, at, end) || is_name(before, after) {
+    // A number or `true` of the body is its structure.
+    if is_bare(text, at, end) {
         return false;
+    }
+    if is_name(before, after) {
+        return form.len >= WORD_BYTES && !may_be_field(form);
     }
     let quote_or_end = |b: Option<&u8>| matches!(b, None | Some(b'"' | b'\\'));
     if form.len < WORD_BYTES {
@@ -411,6 +415,13 @@ fn is_bare(text: &[u8], at: usize, end: usize) -> bool {
             neighbours(&text[..at], &text[end..]),
             (Some(b':' | b',' | b'['), Some(b',' | b']' | b'}'))
         )
+}
+
+/// Whether a member name with this form may be one the wire format defines:
+/// letters and `_` only.
+fn may_be_field(form: &Form) -> bool {
+    let letter = |c: &char| c.is_ascii_alphabetic() || *c == '_';
+    form.text.iter().all(letter)
 }
 
 /// A whole JSON member name.
@@ -1245,6 +1256,36 @@ mod tests {
             redacted(&r, r#"{"a":"not a number","v":"a"}"#),
             r#"{"a":"not a number","v":"<redacted>"}"#
         );
+    }
+
+    #[test]
+    fn a_member_name_is_replaced_unless_it_may_be_a_field_of_the_wire() {
+        let name = |v: &str| {
+            redacted(
+                &Redactor::default().credential(v),
+                &format!(r#"{{"{v}": {{"n":1}}}}"#),
+            )
+        };
+        for v in [
+            "user-1234",
+            "12345",
+            "a.b@c",
+            "jos\u{e9}",
+            "SYNTHETIC_0123456789",
+        ] {
+            assert_eq!(name(v), r#"{"<redacted>": {"n":1}}"#, "{v}");
+        }
+        for v in ["usage", "input_tokens", "q0"] {
+            assert_eq!(name(v), format!(r#"{{"{v}": {{"n":1}}}}"#));
+        }
+        let (p, digest) = reference(b"user-1234");
+        let r = Redactor::default().principal(Some(&p));
+        for echo in ["user-1234", &p.reference, &p.reference.to_uppercase()] {
+            assert_eq!(
+                redacted(&r, &format!(r#"{{"{echo}" : 1}}"#)),
+                format!(r#"{{"{digest}" : 1}}"#)
+            );
+        }
     }
 
     #[test]
