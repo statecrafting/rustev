@@ -1232,6 +1232,14 @@ request budget for each kind of request (3.1.2, 3.10.3), an unresolved source
 concurrency (3.12), and streaming: undeclared, superseded, retried and
 bounded (3.13).
 
+**2026-12-27, code (wording of 3.1.1, 3.1.2, 3.9.2, 3.10.3 and 3.10.4 to follow
+by amendment).** The item ids of a list are unique. Under `truncate_visible` no
+projection over `max_projection_bytes` is sent. A notice names an undeclared
+member only when the name has the form and length of a field name. A skipped
+step has the reason its unresolved source has. Tests: `generation_eval.rs` and
+`generation_compile.rs` in `crates/rustev-core/tests/`, and
+`crates/rustev-runtime/tests/generation.rs`.
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child

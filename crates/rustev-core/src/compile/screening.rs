@@ -20,6 +20,17 @@ pub(crate) struct Field {
     max_items: u64,
 }
 
+/// A lowered screening step whose field a model step's request can hold.
+#[derive(Debug, Clone)]
+pub(crate) struct ScreenedText {
+    /// The lowered step's id.
+    pub step: String,
+    /// The input the field belongs to, as a reference.
+    pub input: String,
+    /// The entry's `on_unavailable` is `fail_open`.
+    pub fail_open: bool,
+}
+
 fn invalid(entry: &str, detail: impl Into<String>) -> Refusal {
     Refusal {
         category: Category::InvalidScreening,
@@ -650,13 +661,16 @@ fn reads_input(
     })
 }
 
+/// Adds the edges of spec 035 3.5.2 and returns, per model step, the screened
+/// fields its request can hold.
 pub(super) fn dependencies(
     def: &Definition,
     fields: &[Field],
     decoded: &BTreeMap<String, OpArgs>,
     deps: &mut BTreeMap<String, Vec<String>>,
-) {
+) -> BTreeMap<String, Vec<ScreenedText>> {
     let original = deps.clone();
+    let mut screened: BTreeMap<String, Vec<ScreenedText>> = BTreeMap::new();
     for s in &def.steps {
         let text = match &s.body {
             StepBody::Semantic(d) => model_text(def, decoded, d),
@@ -672,8 +686,19 @@ pub(super) fn dependencies(
                     && def.screening.as_ref().unwrap().entries[other.entry].on_block
                         == OnBlock::DropItem
             });
-            if text.contains(&f.reference)
-                || (drop_list && reads_input(&s.id, &f.input, &original, &mut BTreeSet::new()))
+            let holds = text.contains(&f.reference);
+            if holds {
+                let entry = &def.screening.as_ref().unwrap().entries[f.entry];
+                screened
+                    .entry(s.id.clone())
+                    .or_default()
+                    .push(ScreenedText {
+                        step: f.step.clone(),
+                        input: format!("input:{}", f.input),
+                        fail_open: entry.on_unavailable == OnUnavailable::FailOpen,
+                    });
+            }
+            if holds || (drop_list && reads_input(&s.id, &f.input, &original, &mut BTreeSet::new()))
             {
                 let r = format!("step:{}", f.step);
                 let edges = deps.get_mut(&s.id).unwrap();
@@ -683,6 +708,7 @@ pub(super) fn dependencies(
             }
         }
     }
+    screened
 }
 
 /// Whether `b` can serve `d`; for a lowered screening step (`field`), also

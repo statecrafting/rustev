@@ -156,6 +156,16 @@ impl Evaluation<'_> {
     }
 
     pub(super) fn start_extract(&mut self, id: &str) {
+        if self.unscreened(id).is_some() {
+            self.complete_extract(
+                id,
+                None,
+                ExtractionRequestOutcome::Withheld {
+                    reason: AbsenceReason::SourceUnavailable,
+                },
+            );
+            return;
+        }
         let mut unavailable = BTreeSet::new();
         let mut blocked = false;
         for r in &self.extract_binding(id).projection {

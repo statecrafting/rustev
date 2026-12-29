@@ -80,8 +80,20 @@ pub(crate) fn supply_page(
 pub(crate) fn fill_missing(
     ev: &mut Evaluation<'_>,
     entries: &[AcquisitionSupply],
+    run: &RunRecord,
     missing: &mut Vec<MissingAcquisition>,
 ) -> Result<(), Incomparable> {
+    // The run supplied no result for these pages, so none can be missing.
+    // Once another page is missing the evaluation may differ from the run and
+    // need them: they are then missing too, and it goes on to a judgment.
+    let not_supplied = |step: &str, tier: u32, page: u32| {
+        run.acquisitions.iter().flatten().any(|r| {
+            r.step == step
+                && r.tier == tier
+                && r.page == page
+                && r.result == AcquisitionResult::NotSupplied
+        })
+    };
     loop {
         // Once a page is missing, a later request may differ from the captured
         // one: its page has no matching entry either (spec 036, 3.15.4). With
@@ -92,7 +104,7 @@ pub(crate) fn fill_missing(
                     && e.tier == p.tier_index
                     && e.page == p.page_index
                     && (missing.is_empty() || e.request == p.request_id)
-            })
+            }) && !(missing.is_empty() && not_supplied(&p.step, p.tier_index, p.page_index))
         });
         let Some(p) = absent else {
             return Ok(());

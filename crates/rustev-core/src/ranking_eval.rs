@@ -76,6 +76,9 @@ impl Evaluation<'_> {
         ) {
             return Err(u);
         }
+        if let Some(u) = self.unscreened(id) {
+            return Err(u);
+        }
         let value = self.ranking_ref(&r.candidates)?;
         let pool = value.ids().ok_or_else(invalid)?;
         let excluded = match value {

@@ -697,6 +697,56 @@ fn selection_generation_reads_are_refused_at_compile_time() {
     }
 }
 
+/// Spec 037 3.3.2 and 3.3.3: item data never enters the instructions, so a
+/// parameter binds to a literal or an exact `input:`, `step:` or `proposal:`
+/// value and never through the step's bind, whatever the value's type.
+#[test]
+fn a_template_parameter_never_binds_to_item_data() {
+    let kind = json!({"enum":{"options":["warm","plain"]}});
+    let (mut d, mut p, b) = fixture();
+    d.limits.max_semantic_requests = 8;
+    input(&mut d, "style", kind.clone(), false);
+    input(
+        &mut d,
+        "candidates",
+        json!({"list":{"item":{"record":{"fields":[{"name":"id","type":{"text":{"max_bytes":8}}},{"name":"kind","type":kind},{"name":"count","type":"integer"}]}},"max_items":4}}),
+        false,
+    );
+    input(
+        &mut d,
+        "ids",
+        json!({"list":{"item":{"text":{"max_bytes":8}},"max_items":4}}),
+        false,
+    );
+    d.policy.rules[0].then = serde_json::from_value(json!({"propose":{"action":"recommend","params":[{"name":"selected","value":{"ref":"input:ids"}},{"name":"style","value":{"ref":"input:style"}}]}})).unwrap();
+    edit(&mut d, |g| {
+        g["for_each"] = json!({"over":"proposal:selected","bind":"item","items":{"list":{"list":"input:candidates","id_field":"id"}},"max_items":{"literal":4}});
+        g["projection"] = json!(["bind:item/kind"]);
+    });
+    for (ty, reference, accepted) in [
+        (&kind, "input:style", true),
+        (&kind, "proposal:style", true),
+        (&kind, "bind:item/kind", false),
+        (&json!("integer"), "bind:item/count", false),
+    ] {
+        let mut d = d.clone();
+        p.instructions = "{{param.style}}".into();
+        p.params = serde_json::from_value(json!([{"name":"style","type":ty}])).unwrap();
+        edit(&mut d, |g| {
+            g["template"]["digest"] = json!(p.id().unwrap());
+            g["template"]["params"] = json!({"style": reference});
+        });
+        let got = run(&d, &p, &b);
+        if accepted {
+            assert!(got.is_ok(), "{reference}: {got:?}");
+        } else {
+            let e = got.unwrap_err();
+            assert_eq!(e.category, C::Template, "{reference}: {e}");
+            assert_eq!(e.detail, "template parameter style binds to item data");
+        }
+    }
+}
+
 /// Spec 044, increment 5 part e: a decision-result cache over a generation
 /// step compiles, its step outside the closure with no volatile source
 /// (3.6.2), and is part of `PlanId`.

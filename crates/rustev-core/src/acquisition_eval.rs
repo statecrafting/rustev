@@ -52,6 +52,13 @@ impl Evaluation<'_> {
             .collect()
     }
 
+    /// Drop every acquisition still waiting for a page: it has no result, so
+    /// it leaves no evidence, and no later page is accepted for it.
+    pub(super) fn withdraw_acquisitions(&mut self) {
+        self.acquisitions.retain(|_, s| s.pending.is_none());
+        self.widenings.retain(|_, s| s.pending.is_none());
+    }
+
     pub(super) fn acquisition_evidence(&self) -> Option<Vec<AcquisitionEvidence>> {
         let records: Vec<_> = self
             .compiled

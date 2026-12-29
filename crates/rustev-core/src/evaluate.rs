@@ -368,8 +368,25 @@ impl ModelNode {
 pub(crate) struct GenerationScreening {
     nodes: BTreeMap<String, ModelNode>,
     skip: bool,
+    /// Generation steps with a source that was never screened.
+    unscreened: BTreeMap<String, Unresolved>,
+    /// Why each input or step without a value has none.
+    unresolved: BTreeMap<String, Unresolved>,
 }
 impl GenerationScreening {
+    pub(crate) fn unscreened(&self, step: &str) -> Option<&Unresolved> {
+        self.unscreened.get(step)
+    }
+    /// The reason a generation step gives for a read that has no value: its
+    /// source's own reason (spec 037, 3.10.4). `missing` names the reference.
+    pub(crate) fn source_reason(&self, reference: &str) -> Option<Unresolved> {
+        match self.unresolved.get(&crate::expr::base_ref_v2(reference))? {
+            Unresolved::MissingEvidence { .. } => {
+                Some(Unresolved::missing([reference.to_string()]))
+            }
+            u => Some(u.clone()),
+        }
+    }
     pub(crate) fn reason(
         &self,
         g: &rustev_contract::generation::Generate,
@@ -1432,7 +1449,9 @@ impl<'c> Evaluation<'c> {
         if self.screen_refusals.is_empty() {
             self.advance();
         } else {
+            // Decided: nothing further is requested (spec 035, 3.7.3).
             self.pending.clear();
+            self.withdraw_acquisitions();
         }
         Ok(())
     }
@@ -1579,6 +1598,25 @@ impl<'c> Evaluation<'c> {
                 .iter()
                 .any(|s| reference == format!("step:{}", s.step))
         })
+    }
+
+    /// Why a field this model step's request can hold was never screened: the
+    /// reason of its screening step when that step is unresolved as a whole
+    /// although the field's input has a value, as when the list's items have
+    /// no usable ids. The entry then has no verdict and no consequence, so the
+    /// reader is unresolved with the same reason (spec 035, 3.6.1). An input
+    /// without a value holds no text, and its own reason reaches its readers.
+    fn unscreened(&self, id: &str) -> Option<Unresolved> {
+        self.compiled
+            .info
+            .screened_text
+            .get(id)?
+            .iter()
+            .filter(|s| self.status(&s.input).is_ok())
+            .find_map(|s| match self.semantic.get(&s.step) {
+                Some(SemState::Unresolved(u)) => Some(u.clone()),
+                _ => None,
+            })
     }
 
     fn record_screen(&mut self, step: &str, key: &[String], value: &Result<SemValue, Unresolved>) {
@@ -2434,6 +2472,9 @@ impl<'c> Evaluation<'c> {
         ) {
             return SemState::Unresolved(u);
         }
+        if let Some(u) = self.unscreened(id) {
+            return SemState::Unresolved(u);
+        }
         let Some(StepInfo::Semantic {
             decl,
             binding: Some(binding),
@@ -2930,6 +2971,32 @@ impl<'c> Evaluation<'c> {
                 .screening
                 .values()
                 .any(|e| e.consequence == ScreenConsequence::SkipGeneration),
+            unscreened: self
+                .compiled
+                .info
+                .generation
+                .keys()
+                .filter_map(|id| Some((id.clone(), self.unscreened(id)?)))
+                .collect(),
+            unresolved: self
+                .compiled
+                .plan
+                .definition
+                .inputs
+                .iter()
+                .map(|i| format!("input:{}", i.name))
+                .chain(
+                    self.compiled
+                        .info
+                        .step_ids
+                        .iter()
+                        .map(|id| format!("step:{id}")),
+                )
+                .filter_map(|r| {
+                    let u = self.status(&r).err()?;
+                    Some((r, u))
+                })
+                .collect(),
         };
         let compiled = self.compiled;
         let issued = self.issued;

@@ -99,6 +99,7 @@ impl<'c> GenerationEvaluation<'c> {
         if compiled.info.generation.is_empty() {
             return Ok(stage);
         }
+        let max_projection_bytes = compiled.plan.definition.limits.max_projection_bytes;
         let mut roots = BTreeMap::from([
             ("input".into(), Value::Record(inputs)),
             ("step".into(), Value::Record(exact)),
@@ -143,7 +144,11 @@ impl<'c> GenerationEvaluation<'c> {
                     reason: GenerationSkipReason::OutcomeNotMatched,
                 };
             } else {
-                match make_items(&step.id, g, checked, &roots, &lineage) {
+                let items = match screening.unscreened(&step.id) {
+                    Some(u) => Err(u.clone()),
+                    None => make_items(&step.id, g, checked, &roots, &lineage, &screening),
+                };
+                match items {
                     Ok(mut items) => {
                         for item in &mut items {
                             if item.pending.is_some()
@@ -156,8 +161,14 @@ impl<'c> GenerationEvaluation<'c> {
                             {
                                 complete(item, reason);
                             }
-                            if item.pending.is_some() {
-                                if stage.remaining == 0 {
+                            if let Some(request) = &item.pending {
+                                let projection =
+                                    canonical_bytes(&request.document.projection).map_err(bad)?;
+                                // Spec 037 3.1.2 and 3.10.3: neither limit is
+                                // passed under `truncate_visible`.
+                                if projection.len() as u64 > max_projection_bytes
+                                    || stage.remaining == 0
+                                {
                                     complete(item, TextReason::BudgetExhausted);
                                 } else {
                                     stage.remaining -= 1;
@@ -486,17 +497,7 @@ impl<'c> GenerationEvaluation<'c> {
             && let Some(item) = self.find(step, instance)
             && let RawOutput::TextRecord(fields) = raw
         {
-            let notices: Vec<_> = fields
-                .keys()
-                .filter(|n| !item.declaration.output.fields.iter().any(|f| &f.name == *n))
-                .map(|name| TextNotice {
-                    kind: TextNoticeKind::OwnershipViolation,
-                    step: step.into(),
-                    instance: item.result.id.clone(),
-                    field: name.clone(),
-                })
-                .collect();
-            for notice in notices {
+            for notice in ownership_violations(item, fields) {
                 if !self.notices.contains(&notice) {
                     self.notices.push(notice);
                 }
@@ -566,17 +567,7 @@ impl<'c> GenerationEvaluation<'c> {
         };
         if record_check(item, &raw).is_err() {
             if let RawOutput::TextRecord(fields) = &raw {
-                for name in fields
-                    .keys()
-                    .filter(|n| !item.declaration.output.fields.iter().any(|f| &f.name == *n))
-                {
-                    self.notices.push(TextNotice {
-                        kind: TextNoticeKind::OwnershipViolation,
-                        step: step.into(),
-                        instance: item.result.id.clone(),
-                        field: name.clone(),
-                    });
-                }
+                self.notices.extend(ownership_violations(item, fields));
             }
             complete(item, TextReason::InvalidOutput);
             return Ok(());
@@ -644,9 +635,21 @@ impl<'c> GenerationEvaluation<'c> {
                         document.instance = item.result.id.clone();
                         document.repair = RepairRequest::None;
                         document.output.fields = vec![field.clone()];
-                        if self.remaining == 0 {
-                            unavailable_screens
-                                .push((document.step.clone(), document.instance.clone()));
+                        let limits = &self.compiled.plan.definition.limits;
+                        let resource = if projection.len() as u64 > limits.max_projection_bytes {
+                            Some("projection_bytes")
+                        } else if self.remaining == 0 {
+                            Some("max_semantic_requests")
+                        } else {
+                            self.remaining -= 1;
+                            None
+                        };
+                        if let Some(resource) = resource {
+                            unavailable_screens.push((
+                                document.step.clone(),
+                                document.instance.clone(),
+                                resource,
+                            ));
                         }
                         item.screens.push(GenerationRequest {
                             backend_id: b.backend_id.clone(),
@@ -654,7 +657,6 @@ impl<'c> GenerationEvaluation<'c> {
                             document,
                             screen_projection: Some(projection),
                         });
-                        self.remaining = self.remaining.saturating_sub(1);
                     }
                 }
                 Err(reason) => invalid.push(RepairField {
@@ -692,12 +694,12 @@ impl<'c> GenerationEvaluation<'c> {
         } else {
             complete(item, TextReason::InvalidOutput);
         }
-        for (step, instance) in unavailable_screens {
+        for (step, instance, resource) in unavailable_screens {
             self.supply_screen(
                 &step,
                 &instance,
                 Supplied::Failed(Unresolved::BudgetExhausted {
-                    resource: "max_semantic_requests".into(),
+                    resource: resource.into(),
                 }),
             )?;
         }
@@ -861,6 +863,31 @@ fn failure_reason(u: &Unresolved, attempts: u32) -> Result<TextReason, Generatio
         Unresolved::BackendUnavailable { .. } => TextReason::BackendUnavailable,
         _ => return Err(bad("not a runtime failure")),
     })
+}
+/// Recorded for an undeclared member whose name is not a valid field name.
+/// `(` cannot occur in a field name (spec 037, 3.2), so it never reads as one.
+const UNDECLARED_MEMBER: &str = "(undeclared)";
+
+/// One notice per undeclared member (spec 037, 3.9.2). Only a name of the form
+/// and length of a declared field name is recorded; the others share a marker.
+fn ownership_violations(item: &Item, fields: &BTreeMap<String, TextValue>) -> Vec<TextNotice> {
+    let declared = &item.declaration.output.fields;
+    fields
+        .keys()
+        .filter(|n| !declared.iter().any(|f| &f.name == *n))
+        .map(|n| match crate::generation::name(n) {
+            true => n.as_str(),
+            false => UNDECLARED_MEMBER,
+        })
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .map(|name| TextNotice {
+            kind: TextNoticeKind::OwnershipViolation,
+            step: item.step.clone(),
+            instance: item.result.id.clone(),
+            field: name.into(),
+        })
+        .collect()
 }
 fn record_check(item: &Item, raw: &RawOutput) -> Result<(), Unresolved> {
     let RawOutput::TextRecord(fields) = raw else {
@@ -1119,16 +1146,23 @@ fn make_items(
     checked: &Checked,
     roots: &BTreeMap<String, Value>,
     lineage: &BTreeMap<String, Lineage>,
+    sources: &crate::evaluate::GenerationScreening,
 ) -> Result<Vec<Item>, Unresolved> {
     let invalid = || Unresolved::invalid([], "generation source cannot be rendered");
+    let own_reason = |r: &str, u| sources.source_reason(r).unwrap_or(u);
     let instances = match &g.for_each {
         ModelForEach::None => vec![vec![]],
-        ModelForEach::List(f) => reference(&f.over, roots)?
-            .ids()
-            .ok_or_else(invalid)?
-            .into_iter()
-            .map(|id| vec![id])
-            .collect(),
+        ModelForEach::List(f) => {
+            let ids = reference(&f.over, roots)
+                .map_err(|u| own_reason(&f.over, u))?
+                .ids()
+                .ok_or_else(invalid)?;
+            // An id names one item in every request, record and result.
+            if ids.iter().collect::<BTreeSet<_>>().len() != ids.len() {
+                return Err(Unresolved::invalid([f.over.clone()], "duplicate id"));
+            }
+            ids.into_iter().map(|id| vec![id]).collect()
+        }
     };
     let mut items = Vec::new();
     for (index, instance) in instances.into_iter().enumerate() {
@@ -1138,7 +1172,9 @@ fn make_items(
             let value = match &f.items {
                 ItemSource::None => Value::Text(item_id.clone()),
                 ItemSource::List { list, id_field } => {
-                    let Value::List(values) = reference(list, &roots)? else {
+                    let Value::List(values) =
+                        reference(list, &roots).map_err(|u| own_reason(list, u))?
+                    else {
                         return Err(invalid());
                     };
                     values.iter().find(|v| matches!(v, Value::Record(m) if matches!(m.get(id_field), Some(Value::Text(s) | Value::Enum(s)) if s == item_id))).cloned().ok_or_else(invalid)?
@@ -1149,7 +1185,9 @@ fn make_items(
         let mut params = BTreeMap::new();
         for (name, binding) in &g.template.params {
             let value = match binding {
-                TemplateBinding::Reference(r) => reference(r, &roots)?.clone(),
+                TemplateBinding::Reference(r) => {
+                    reference(r, &roots).map_err(|u| own_reason(r, u))?.clone()
+                }
                 TemplateBinding::Literal { literal } => Value::from_literal(literal),
                 TemplateBinding::Parameter(_) => return Err(invalid()),
             };
@@ -1174,7 +1212,17 @@ fn make_items(
             let (value, truncated, paths) = match backstop {
                 BackstopField::Text(_) => {
                     let template = checked.backstops.get(name).ok_or_else(invalid)?;
-                    let rendered = template.render(&values).map_err(|_| invalid())?;
+                    let rendered = template.render(&values).map_err(|_| {
+                        template
+                            .references()
+                            .iter()
+                            .find_map(|p| {
+                                let mut path = p.split('.');
+                                let source = format!("{}:{}", path.next()?, path.next()?);
+                                sources.source_reason(&source)
+                            })
+                            .unwrap_or_else(invalid)
+                    })?;
                     (
                         TextValue::Text(rendered.text),
                         rendered.truncated,
@@ -1199,7 +1247,7 @@ fn make_items(
         }
         let mut context = BTreeMap::new();
         for r in &g.carry {
-            let value = reference(r, &roots)?;
+            let value = reference(r, &roots).map_err(|u| own_reason(r, u))?;
             let source = if r.starts_with("bind:") {
                 match &g.for_each {
                     ModelForEach::List(f) => match &f.items {
@@ -1238,7 +1286,10 @@ fn make_items(
         let projection = g
             .projection
             .iter()
-            .map(|r| Ok((r.clone(), reference(r, &roots)?.to_json())))
+            .map(|r| {
+                let value = reference(r, &roots).map_err(|u| own_reason(r, u))?;
+                Ok((r.clone(), value.to_json()))
+            })
             .collect::<Result<_, Unresolved>>()?;
         let Language::Literal(language) = &g.language else {
             return Err(invalid());

@@ -89,9 +89,17 @@ impl Queue {
     pub fn supply(
         &mut self,
         cx: &DecisionCtx<'_, '_>,
-        out: Outcome,
+        mut out: Outcome,
         capture: Option<&mut crate::capture::Capturing<'_>>,
     ) -> bool {
+        // A screening refusal has decided: the page is recorded with its
+        // attempts and never supplied, and the decision is not cancelled
+        // (spec 035, 3.7.3).
+        let refused = cx.screening_refused();
+        if refused {
+            out.record.result = AcquisitionResult::NotSupplied;
+            out.bytes = None;
+        }
         if let Some(c) = capture {
             c.record_page(&out.record, out.bytes.as_deref());
         }
@@ -115,7 +123,7 @@ impl Queue {
         if let Some(slot) = self.seen.get(&(r.step.clone(), r.tier, r.page)) {
             self.records[*slot] = Some(out.record);
         }
-        cancelled || cx.cancel.is_raised()
+        !refused && (cancelled || cx.cancel.is_raised())
     }
 }
 

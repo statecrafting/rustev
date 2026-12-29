@@ -948,6 +948,45 @@ async fn existing_backends_use_the_default_streaming_seam() {
     assert!(stream.recv().await.is_none());
 }
 
+/// Spec 037 3.1.2 and 3.10.4: a repeated item id and a projection over its
+/// limit reach no backend, cost nothing and leave a record that parses again.
+#[tokio::test]
+async fn a_refused_generation_source_or_projection_dispatches_nothing() {
+    for (ids, limit) in [(json!(["a", "a"]), 4096), (json!(["a", "b"]), 8)] {
+        let (rt, p, b, _) = setup_with(
+            None,
+            |_| answer(),
+            false,
+            |d| {
+                d.inputs.push(serde_json::from_value(json!({"name":"ids","type":{"list":{"item":{"text":{"max_bytes":8}},"max_items":4}},"provenance":["system-of-record"],"freshness":"not_required"})).unwrap());
+                d.policy.on_unresolved.push(serde_json::from_value(json!({"target":"input:ids","reasons":"any","action":{"escalate":{"reason":"missing"}}})).unwrap());
+                d.policy.rules[0].then = serde_json::from_value(json!({"propose":{"action":"recommend","params":[{"name":"selected","value":{"ref":"input:ids"}}]}})).unwrap();
+                d.limits.max_semantic_requests = 8;
+                d.limits.max_projection_bytes = limit;
+                d.limits.on_excess = ExcessPolicy::TruncateVisible;
+                let StepBody::Generate(g) = &mut d.steps[0].body else {
+                    panic!()
+                };
+                g.for_each = serde_json::from_value(json!({"over":"proposal:selected","bind":"item","items":"none","max_items":{"literal":4}})).unwrap();
+                g.projection = vec!["input:ids".into()];
+            },
+            Arc::new(Sink),
+        );
+        let mut r = req("refused");
+        let source = ProvenanceClass::SystemOfRecord;
+        r.snapshot = snapshot(vec![entry("ids", ids, source, 0)]);
+        let d = rt.decide(&p, r, &CancelSignal::new()).await.unwrap();
+        assert!(b.dispatched().is_empty());
+        assert!(d.record.requests.is_empty());
+        assert_eq!(d.record.cost.observed, 0);
+        let bytes = d.record.record_canonical().unwrap();
+        assert_eq!(RunRecord::parse(&bytes).unwrap(), *d.record);
+        let text = d.text_result.unwrap();
+        assert_eq!(text.counts.generated, 0);
+        assert_eq!(TextResult::parse(&text.canonical().unwrap()).unwrap(), text);
+    }
+}
+
 #[tokio::test]
 async fn stream_wakes_allow_inline_recv_polling() {
     use std::future::Future;
