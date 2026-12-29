@@ -1800,6 +1800,10 @@ Tests: `integrations/rustev-serve/tests/handlers.rs`,
 is reserved (3.5.1), and the service exits 3 after any failed delivery (3.14).
 Text only; the code did so.
 
+**2026-12-27, code (no requirement of this spec changes).** The refusal of a
+local embedding configuration that does not parse names the place and the kind
+of the error (spec 002, 3.2.6).
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child

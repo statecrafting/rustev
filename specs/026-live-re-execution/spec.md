@@ -444,6 +444,15 @@ sink text is cut to the document's bounds, and each bound of the document (3.6);
 that a case that cannot be verified is not compared; and that each side keeps
 its own attempts and cost, with each change its own member (3.8).
 
+**2026-12-27, code (wording of 3.1, 3.3 and section 5 to follow by
+amendment).** A live re-execution is admitted only for a plan whose every
+external attempt it puts to the host. A plan with a generation or extraction
+step or with input screening, and an acquiring plan without a spend gate and a
+posture for each source, is refused before admission, with nothing presented to
+the host, reserved or sent. Tests: `generation.rs`, `extraction.rs`,
+`screening.rs` and `acquisition.rs` in `crates/rustev-runtime/tests/`, and
+`crates/rustev-live/tests/run.rs`.
+
 ## Questions settled by R-34
 
 The owner accepted each recommendation below when approving this spec.

@@ -54,8 +54,12 @@ pub struct LocalEmbedConfig {
 /// Parse a local backend configuration file: a JSON object from binding
 /// name to [`LocalEmbedConfig`].
 pub fn parse(bytes: &[u8]) -> Result<BTreeMap<String, LocalEmbedConfig>, String> {
-    let local: BTreeMap<String, LocalEmbedConfig> =
-        serde_json::from_slice(bytes).map_err(|e| format!("local-embed configuration: {e}"))?;
+    let local: BTreeMap<String, LocalEmbedConfig> = serde_json::from_slice(bytes).map_err(|e| {
+        format!(
+            "local-embed configuration: {}",
+            rustev_contract::bounded::refusal_text(&e)
+        )
+    })?;
     if local.len() > MAX_BACKENDS {
         return Err(format!(
             "local-embed configuration: more than {MAX_BACKENDS} backends"

@@ -148,15 +148,18 @@ test('an empty list of documents is as none supplied', async t => {
 test('the first malformed input in the declared order is the one reported', async t => {
   // 3.4.3; the sources of 063 3.5.2 are read after the calibrations.
   const e = await engine(t);
-  // Each malformed document holds one unknown member, which its refusal names.
+  // Each malformed document holds one unknown member of its own length. Its
+  // refusal states the place where the member ends (spec 002, 3.2.6) and never
+  // the member's name, so the place says which document was refused.
   const order = ['definition', 'descriptors', 'calibrations', 'sources', 'extractRules', 'templates', 'execution']
-    .map(field => {
-      const bad = { [`unknown_${field}`]: 0 };
-      return [field, ['definition', 'execution'].includes(field) ? bad : [bad], `unknown_${field}`];
+    .map((field, i) => {
+      const name = 'u'.repeat(20 + 10 * i);
+      const bad = { [name]: 0 };
+      return [field, ['definition', 'execution'].includes(field) ? bad : [bad], `at line 1 column ${name.length + 3}`];
     });
   for (let i = 0; i < order.length; i++) {
     const a = args(Object.fromEntries(order.slice(i).reverse()));
-    const first = err => err instanceof rustev.InvalidDocument && String(err.detail).includes(order[i][2]);
+    const first = err => err instanceof rustev.InvalidDocument && String(err.detail).endsWith(order[i][2]) && !String(err.detail).includes('uuuu');
     assert.throws(() => e.compileSync(a), first, order[i][0]);
     await assert.rejects(e.compile(a), first, order[i][0]);
   }

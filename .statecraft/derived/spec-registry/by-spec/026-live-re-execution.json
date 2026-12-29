@@ -101,7 +101,7 @@
       }
     ],
     "sectionDigests": {
-      "026-live-re-execution-with-fresh-observations": "80c9ec093437bb0b47e1e7b3c154034e7c2e05ecc1066b92c273c2c372d01c2b",
+      "026-live-re-execution-with-fresh-observations": "705aff194a3eddfdf53d993cba13db3fe5011ef2be879af69c8e48c4e068c261",
       "1-purpose": "363d9d4481444224b11d0843994b667f3a52c728d959b383eed10745030cdf1a",
       "2-territory-and-compatibility": "ca360b26f97bfa542e91971bc98cd7328cbb6ecfb49f94da9f6ae88e4bce76c7",
       "3-1-separate-live-entry-point": "a2710c973a30ebe1445eaf1a077934fdeaba52cbe7fe8660f11c788da4038b70",
@@ -116,7 +116,7 @@
       "4-out-of-scope": "6d9084026d70abe36e9d8053fdae36ae48034935869b70e69237e8118b6b82e9",
       "5-observable-negative-cases": "5283e337677ed1b62c98afabbdd6e3397613af6a5b8e8531c8a02a8cfd8c846e",
       "acceptance": "92aba7dea59e0261c10a3f60baedcd83d3f114050ec08cb8728f2ac521182c9a",
-      "implementation-record": "d716f45209a8e9bcfa45c8872592fd29ad967925980db423031350284ec6e2aa",
+      "implementation-record": "c7b9840a7f25b4d149f64d4dadb2066220a1b4962add09c5a7eec05698fc7fd1",
       "questions-settled-by-r-34": "0520fb5dca7894ad50df926b17aa85d20d025ee640c3ee00e39333f35fce3f79",
       "verification": "0d07ce9dcf8cef5b08d2fdd62b94360f1cb6bb6db21bc3519c4dd53c5c031e5b"
     },
@@ -145,6 +145,6 @@
     "summary": "A separately invoked live re-execution path that creates a new decision from a newly identified snapshot, obtains fresh host authorization for every dispatch, applies new deadlines and budgets, and records new backend, cancellation, cost, retention, and delivery observations. It may compare the new proposal with a retained historical proposal, but never reuses a historical decision identity, supplies retained backend outputs as fresh, rewrites a replay bundle, or lets offline replay contact a backend.\n",
     "title": "Live re-execution with fresh observations"
   },
-  "shardHash": "23f8c6073ba793b4f43209504029620fea9019188e6913684772b1cd08b3fd69",
+  "shardHash": "9c97f748cb62ffec926c940e23dea6060dd9c9f153702be6e0b79675a4c86f4b",
   "specVersion": "1.11.0"
 }

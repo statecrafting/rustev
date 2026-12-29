@@ -291,20 +291,30 @@ pub enum PolicyError {
     DuplicateContentEvent { field: String },
 }
 
+/// `field` as a refusal names it: its catalogue name, or that it has none.
+/// The part a policy adds to a template name is the policy's own text.
+fn known(field: &str) -> String {
+    match trace_fields::lookup(field) {
+        Some(e) => format!("{:?}", e.name),
+        None => "an entry".into(),
+    }
+}
+
 impl fmt::Display for PolicyError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             PolicyError::Parse(e) => write!(f, "redaction policy: {e}"),
-            PolicyError::UnknownField { field } => {
-                write!(f, "fields: {field:?} is not a catalogue field")
+            PolicyError::UnknownField { .. } => {
+                f.write_str("fields: an entry names no catalogue field")
             }
             PolicyError::DuplicateField { field } => {
-                write!(f, "fields: {field:?} is named more than once")
+                write!(f, "fields: {} is named more than once", known(field))
             }
             PolicyError::FixedField { field } => {
                 write!(
                     f,
-                    "fields: {field:?} is a fixed field and cannot be overridden"
+                    "fields: {} is a fixed field and cannot be overridden",
+                    known(field)
                 )
             }
             PolicyError::ClassGrant { class, action } => write!(
@@ -312,6 +322,10 @@ impl fmt::Display for PolicyError {
                 "classes: {class} is a deny class; {action} must be granted per field, never class-wide"
             ),
             PolicyError::TruncateBytes { entry, bytes } => {
+                let entry = match entry.split_once('.') {
+                    Some(("fields", field)) => format!("fields: {}", known(field)),
+                    _ => entry.clone(),
+                };
                 write!(f, "{entry}: truncate bytes {bytes} outside 1..=4096")
             }
             PolicyError::TooManyFields { count } => {
@@ -320,11 +334,16 @@ impl fmt::Display for PolicyError {
             PolicyError::NotContentField { field } => {
                 write!(
                     f,
-                    "content_events: {field:?} is not a catalogue content field"
+                    "content_events: {} is not a catalogue content field",
+                    known(field)
                 )
             }
             PolicyError::DuplicateContentEvent { field } => {
-                write!(f, "content_events: {field:?} is named more than once")
+                write!(
+                    f,
+                    "content_events: {} is named more than once",
+                    known(field)
+                )
             }
         }
     }

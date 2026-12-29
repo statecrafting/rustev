@@ -84,8 +84,9 @@ impl fmt::Display for DocumentError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             DocumentError::Parse(e) => write!(f, "{e}"),
-            DocumentError::Schema { expected, found } => {
-                write!(f, "schema {found:?} where {expected:?} is required")
+            // `found` is the document's own text.
+            DocumentError::Schema { expected, .. } => {
+                write!(f, "the schema is not {expected:?}")
             }
         }
     }

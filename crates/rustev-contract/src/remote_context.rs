@@ -573,7 +573,7 @@ pub struct PageBytes(Box<serde_json::value::RawValue>);
 impl PageBytes {
     pub fn new(bytes: &[u8]) -> Result<Self, DocumentError> {
         let raw: Box<serde_json::value::RawValue> =
-            serde_json::from_slice(bytes).map_err(|e| invalid(e.to_string()))?;
+            serde_json::from_slice(bytes).map_err(|e| invalid(crate::bounded::refusal_text(&e)))?;
         Self::object(raw).map_err(invalid)
     }
     fn object(raw: Box<serde_json::value::RawValue>) -> Result<Self, &'static str> {

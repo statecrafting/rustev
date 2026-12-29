@@ -1627,3 +1627,75 @@ async fn items_start_in_list_order_within_the_step_concurrency() {
         assert_eq!(text.text_origin, TextOrigin::Generated);
     }
 }
+
+/// Spec 026, 3.3: the host is asked about every external attempt. The
+/// generation stage asks nobody, so a plan with a generation step is refused
+/// before admission by every live entry point, with a screener or without,
+/// and also beside a semantic step. The plan still decides.
+#[tokio::test]
+async fn a_live_re_execution_refuses_a_generation_step_before_admission() {
+    let screened = |d: &mut Definition| {
+        let StepBody::Generate(g) = &mut d.steps[0].body else {
+            panic!()
+        };
+        g.screen.output = ScreenOutput::Screener {
+            backend: g.backend.clone(),
+        };
+    };
+    let reply = |c: &Call| match c.task() {
+        "rustev.screen/1" => Answer::Output(
+            RawOutput::Screen {
+                blocked: false,
+                categories: vec![],
+                units: rustev_contract::output::ScreenUnits::NotReported,
+            },
+            Charge::Observed { units: 1 },
+        ),
+        "support.frustration" => ok("support.frustration", 1),
+        _ => answer(),
+    };
+    let policy = execution(CostPolicy::Hard { max_units: 10 }, vec![]);
+    let mixed = {
+        let (mut d, p, mut b) = fixture();
+        let whole = common::support_routing();
+        d.inputs = whole.inputs.clone();
+        let semantic = whole.steps.iter().find(|s| s.id == "frustration");
+        d.steps.insert(0, semantic.unwrap().clone());
+        d.limits.max_semantic_requests = 8;
+        b.operations.extend(common::linear_head().operations);
+        start_runtime(
+            (d, p, b),
+            None,
+            reply,
+            false,
+            Arc::new(Sink),
+            config(4, 4, 4),
+            1,
+        )
+    };
+    let mut support = req("live-1");
+    support.snapshot = support_snapshot("pro", &[2, 5], 0);
+    support.evaluation_time = ts(NOW);
+    for (name, (rt, plan, backend, _), request) in [
+        ("plain", setup(None, reply, false), req("live-1")),
+        ("policy", setup(Some(&policy), reply, false), req("live-1")),
+        (
+            "screened",
+            setup_with(None, reply, false, screened, Arc::new(Sink)),
+            req("live-1"),
+        ),
+        ("mixed", mixed, support),
+    ] {
+        for refusal in live_refusals(&rt, &plan, request.clone()).await {
+            assert!(refused_step(&refusal, "item_text"), "{name}: {refusal:?}");
+        }
+        assert!(backend.dispatched().is_empty(), "{name}");
+        let g = rt.gauges();
+        assert_eq!((g.in_flight, g.queued, g.abandoned), (0, 0, 0), "{name}");
+        // The decision id was not taken, and `decide` runs the plan.
+        rt.decide(&plan, request, &CancelSignal::new())
+            .await
+            .unwrap();
+        assert!(!backend.dispatched().is_empty(), "{name}");
+    }
+}

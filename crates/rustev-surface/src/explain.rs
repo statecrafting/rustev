@@ -1,6 +1,7 @@
 //! Pure explanation command shared by the bindings (spec 040, 3.15.2).
 use std::collections::BTreeMap;
 
+use rustev_contract::bounded::refusal_text;
 use rustev_contract::{
     Document,
     explanation::{Query, RefusalCode},
@@ -99,12 +100,13 @@ pub fn explain(
     args: &Value,
     resolver: Option<&dyn Resolver>,
 ) -> Result<Explained, ExplainError> {
-    let a: Input = serde_json::from_value(args["evidence"].clone()).map_err(invalid)?;
+    let a: Input =
+        serde_json::from_value(args["evidence"].clone()).map_err(|e| invalid(refusal_text(&e)))?;
     let q = &args["query"];
     let b = if q.get("diff").is_some() {
         Some(
             serde_json::from_value::<DiffQuery>(q.clone())
-                .map_err(|e| error(RefusalCode::InvalidQuery, "query", e))?
+                .map_err(|e| error(RefusalCode::InvalidQuery, "query", refusal_text(&e)))?
                 .diff
                 .other,
         )
@@ -127,7 +129,7 @@ pub fn explain(
                 .cloned()
                 .ok_or_else(|| invalid("scope is required"))?,
         )
-        .map_err(invalid)?;
+        .map_err(|e| invalid(refusal_text(&e)))?;
         let ms = options
             .get("nowMs")
             .and_then(Value::as_f64)
@@ -161,7 +163,7 @@ pub fn explain(
         explain::explain_diff(&ae, &b.evidence(files, config.as_ref(), resolver)?, &opts)?
     } else {
         let query: Query = serde_json::from_value(q.clone())
-            .map_err(|e| error(RefusalCode::InvalidQuery, "query", e))?;
+            .map_err(|e| error(RefusalCode::InvalidQuery, "query", refusal_text(&e)))?;
         explain::explain(&ae, &query, &opts)?
     };
     Ok(Explained {

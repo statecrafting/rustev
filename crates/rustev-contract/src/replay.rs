@@ -229,7 +229,7 @@ pub enum BundleError {
 impl fmt::Display for BundleError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            BundleError::Schema(s) => write!(f, "bundle schema {s:?}"),
+            BundleError::Schema(_) => f.write_str("the bundle schema is not supported"),
             BundleError::DecisionId => f.write_str("a decision id is 1 to 256 bytes"),
             BundleError::Lifetime { location, problem } => {
                 write!(f, "lifetime of {location}: {problem:?}")

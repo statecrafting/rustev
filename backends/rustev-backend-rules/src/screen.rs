@@ -185,7 +185,11 @@ pub enum ScreenProgramErrorKind {
 
 impl fmt::Display for ScreenProgramError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}: {:?}", self.at, self.kind)
+        match &self.kind {
+            // Its text repeats nothing of the refused bytes.
+            ScreenProgramErrorKind::Document(e) => write!(f, "{}: {e}", self.at),
+            kind => write!(f, "{}: {kind:?}", self.at),
+        }
     }
 }
 

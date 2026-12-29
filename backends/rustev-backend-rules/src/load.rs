@@ -46,7 +46,8 @@ impl fmt::Display for LoadError {
             LoadError::Schema { found } => {
                 let [a, b] = ACCEPTED_SCHEMAS;
                 match found {
-                    Some(s) => write!(f, "schema {s:?} is neither {a:?} nor {b:?}"),
+                    // The name is the document's own text.
+                    Some(_) => write!(f, "the schema is neither {a:?} nor {b:?}"),
                     None => write!(f, "no schema; expected {a:?} or {b:?}"),
                 }
             }

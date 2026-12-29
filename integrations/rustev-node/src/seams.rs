@@ -379,8 +379,10 @@ impl HostBackend {
         let descriptor =
             BackendDescriptor::parse(&s.descriptor).map_err(|e| invalid(e.to_string()))?;
         Ok(HostBackend {
-            cost_model: serde_json::from_str(&s.cost_model).map_err(|e| invalid(e.to_string()))?,
-            cost_bound: serde_json::from_str(&s.cost_bound).map_err(|e| invalid(e.to_string()))?,
+            cost_model: serde_json::from_str(&s.cost_model)
+                .map_err(|e| invalid(rustev_contract::bounded::refusal_text(&e)))?,
+            cost_bound: serde_json::from_str(&s.cost_bound)
+                .map_err(|e| invalid(rustev_contract::bounded::refusal_text(&e)))?,
             max_concurrency: s.max_concurrency as usize,
             capacity: capacity("backend.queueCapacity", s.queue_capacity)?,
             stats: Arc::new(SeamStats {
@@ -697,8 +699,13 @@ pub struct HostScorer {
 
 impl HostScorer {
     pub fn new(s: ScorerSeam) -> Result<HostScorer> {
-        let descriptor: ScorerDescriptor = serde_json::from_slice(&s.descriptor)
-            .map_err(|e| fail("InvalidDocument", "invalid_document", e.to_string()))?;
+        let descriptor: ScorerDescriptor = serde_json::from_slice(&s.descriptor).map_err(|e| {
+            fail(
+                "InvalidDocument",
+                "invalid_document",
+                rustev_contract::bounded::refusal_text(&e),
+            )
+        })?;
         Ok(HostScorer {
             max_concurrency: capacity("scorer.maxConcurrency", s.max_concurrency)?,
             capacity: capacity("scorer.queueCapacity", s.queue_capacity)?,

@@ -279,10 +279,6 @@ fn bounds<T>(msg: impl Into<String>) -> Result<T, BoundsError> {
     Err(BoundsError(msg.into()))
 }
 
-fn short(s: &str) -> String {
-    s.chars().take(64).collect()
-}
-
 fn sized(what: &str, s: &str, min: usize, max: usize) -> Result<(), BoundsError> {
     if s.len() < min || s.len() > max {
         return bounds(format!(
@@ -297,7 +293,7 @@ fn unique<'a>(what: &str, items: impl Iterator<Item = &'a str>) -> Result<(), Bo
     let mut seen = BTreeSet::new();
     for s in items {
         if !seen.insert(s) {
-            return bounds(format!("duplicate {what} {:?}", short(s)));
+            return bounds(format!("duplicate {what}"));
         }
     }
     Ok(())

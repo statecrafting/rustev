@@ -25,16 +25,21 @@ const until = async f => {
   const end = Date.now() + 30000;
   while (!f()) { assert.ok(Date.now() < end, 'condition timed out'); await new Promise(setImmediate); }
 };
-async function fixture(t, { model = 'bounded', infer, cap = 1000, journalPath, parallel = 3, queueCapacity = 8, costUnit = 'nano_usd' } = {}) {
+async function fixture(t, { model = 'bounded', infer, cap = 1000, journalPath, parallel = 3, queueCapacity = 8, costUnit = 'nano_usd', generation } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'rustev-node-live-'));
   const path = n => join(dir, n);
   const write = (n, value) => { mkdirSync(dirname(path(n)), { recursive: true }); writeFileSync(path(n), Buffer.isBuffer(value) ? value : canonical(value)); };
-  const descriptor = JSON.parse(fx('synthetic-linear-head.descriptor.json'));
-  write('candidates/a/plan.json', fx('support.plan.json'));
-  for (const n of ['synthetic-linear-head', 'synthetic-label-only', 'synthetic-linear-head-replica', 'synthetic-other-head']) {
-    write(`candidates/a/descriptors/${n}.json`, fx(`${n}.descriptor.json`));
+  const descriptor = generation?.descriptor ?? JSON.parse(fx('synthetic-linear-head.descriptor.json'));
+  if (generation) {
+    write('candidates/a/plan.json', generation.plan);
+    write('candidates/a/descriptors/generation.json', descriptor);
+  } else {
+    write('candidates/a/plan.json', fx('support.plan.json'));
+    for (const n of ['synthetic-linear-head', 'synthetic-label-only', 'synthetic-linear-head-replica', 'synthetic-other-head']) {
+      write(`candidates/a/descriptors/${n}.json`, fx(`${n}.descriptor.json`));
+    }
+    write('candidates/a/calibrations/topic.json', fx('topic.calibration.json'));
   }
-  write('candidates/a/calibrations/topic.json', fx('topic.calibration.json'));
   const snapshot = JSON.parse(fx('support.snapshot.json'));
   const probe = structuredClone(snapshot);
   probe.entries[0].value = 'SYNTHETIC probe';
@@ -59,10 +64,10 @@ async function fixture(t, { model = 'bounded', infer, cap = 1000, journalPath, p
             ], gates: [], temperature_grid: [] });
   write('repeat.json', { schema: 'rustev.repeat-config/1', bootstrap: { method: 'percentile-cluster/1', prng: 'xoshiro256starstar-splitmix64/1', level: '0.95', resamples: 1000, seed: '1' }, noise: { rule: 'interval_width', floor: '0', overrides: {} }, slices: [], stability_metrics: ['coverage'], top_k: null });
   write('dataset.json', { schema: 'rustev.dataset/1', name: 'SYNTHETIC live', provenance: { synthetic: { generator: 'SYNTHETIC tests' } }, adapter: { name: 'test', version: '1' }, cases: [{ id: 'one', source: 'one', snapshot: digest(snapshot), split: 'training', label: 'missing', subgroups: [] }] });
-  write('live.json', { schema: 'rustev.live-config/1', budget: 'testing', run_cap_units: cap, repeats: 1, evaluation_time: { fixed: { ms: NOW } }, bindings: [{ identity: { backend_id: descriptor.backend_id, artifact: descriptor.artifact }, cost_unit: costUnit, max_in_flight: 1, min_interval_ms: 0, case_deadline_ms: 1000, rate_limit_pause_max_ms: 0 }], acquisitions: {}, probe: { calls: 1, interval_ms: 0, snapshot: path('probe.json'), digest: digest(probe), provenance: 'synthetic' }, authorize: [{ backend_id: descriptor.backend_id, artifact: descriptor.artifact, operations: ['classify', 'proposition', 'rubric'], max_exposure_units: 100 }] });
+  write('live.json', { schema: 'rustev.live-config/1', budget: 'testing', run_cap_units: cap, repeats: 1, evaluation_time: { fixed: { ms: NOW } }, bindings: [{ identity: { backend_id: descriptor.backend_id, artifact: descriptor.artifact }, cost_unit: costUnit, max_in_flight: 1, min_interval_ms: 0, case_deadline_ms: 1000, rate_limit_pause_max_ms: 0 }], acquisitions: {}, probe: { calls: 1, interval_ms: 0, snapshot: path('probe.json'), digest: digest(probe), provenance: 'synthetic' }, authorize: [{ backend_id: descriptor.backend_id, artifact: descriptor.artifact, operations: generation ? ['generate'] : ['classify', 'proposition', 'rubric'], max_exposure_units: 100 }] });
   const calls = [];
   const journals = new Map();
-  const e = await rustev.Engine.create({ clock: 'manual', runtime: { maxInFlight: 2, maxQueued: 0, maxParallelRequests: parallel, sinkTimeoutMs: 1000 }, sink: { queueCapacity: 8, deliver: async () => 'ack' }, backends: [{ descriptor, costModel: model, costBound: model === 'unknown' ? 'unknown' : { [model]: model === 'bounded' ? { max_units: 5 } : { units: 5 } }, maxConcurrency: 8, queueCapacity, infer: async c => {
+  const e = await rustev.Engine.create({ clock: 'manual', runtime: { maxInFlight: 2, maxQueued: 0, maxParallelRequests: parallel, sinkTimeoutMs: 1000 }, sink: { queueCapacity: 8, acceptsRun3: Boolean(generation), deliver: async () => 'ack' }, backends: [{ descriptor, costModel: model, costBound: model === 'unknown' ? 'unknown' : { [model]: model === 'bounded' ? { max_units: 5 } : { units: 5 } }, maxConcurrency: 8, queueCapacity, infer: async c => {
     const decisionId = decodeURIComponent(c.attemptId.split('/')[0]);
     const lines = readFileSync(journals.get(decisionId.split('/')[1]) ?? journalPath ?? path('journal'), 'utf8');
     c = { ...c, decisionId };
@@ -133,6 +138,13 @@ test('estimated probe-only and failed probe send no dataset case', async t => {
   assert.ok(g.calls.every(c => c.attemptId.includes('.probe')));
   const failed = json(g.path('out/live-run.json'));
   assert.ok(failed.journal_after.liability > 0, 'plain thrown errors retain unknown charge as liability');
+});
+test('a plan with a generation step is refused before the journal and any call', async t => {
+  const capture = n => JSON.parse(readFileSync(join(pkg, '../../tools/rustev-conformance/fixtures/capture', n)));
+  const f = await fixture(t, { generation: { plan: capture('capture-generation.plan.json'), descriptor: capture('capture-generation.descriptor.json') } });
+  const r = await f.e.liveRun(f.a); expect(r, 'invalid_input', 4);
+  assert.match(Buffer.from(r.out).toString(), /item_text.*live-config/);
+  assert.equal(f.calls.length, 0); assert.ok(!existsSync(f.a.journal)); assert.ok(!existsSync(f.a.out));
 });
 test('unknown cost, missing journal, locked journal and cap are outcomes', async t => {
   const f = await fixture(t, { model: 'unknown' });

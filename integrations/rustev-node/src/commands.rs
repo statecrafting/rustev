@@ -87,8 +87,12 @@ impl Resolver for Store<'_> {
 }
 
 pub(crate) fn replay_config(a: &Json) -> Result<ReplayConfig> {
-    let scope: Scope =
-        serde_json::from_value(a["scope"].clone()).map_err(|e| usage(format!("scope: {e}")))?;
+    let scope: Scope = serde_json::from_value(a["scope"].clone()).map_err(|e| {
+        usage(format!(
+            "scope: {}",
+            rustev_contract::bounded::refusal_text(&e)
+        ))
+    })?;
     let now = ms(a, "nowMs")?.ok_or_else(|| usage("nowMs is required"))?;
     let now = i64::try_from(now)
         .ok()

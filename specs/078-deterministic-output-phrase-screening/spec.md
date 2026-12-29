@@ -616,6 +616,10 @@ are checked at every byte and at their lengths, and a refusal names the
 rule, pattern and atom (3.2). Only the whole screen projection is answered,
 and a text of exactly `max_text_bytes` is screened (3.3.1).
 
+**2026-12-27, code (no requirement of this spec changes).** The refusal of a
+screen program that does not parse, and of the other documents this backend
+loads, names the place and the kind of the error (spec 002, 3.2.6).
+
 ## Decisions at ratification
 
 The owner ratified this spec on 2026-12-16 (A-97), accepting each

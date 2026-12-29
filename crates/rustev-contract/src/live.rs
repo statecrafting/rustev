@@ -616,15 +616,13 @@ pub enum LiveDocError {
 impl fmt::Display for LiveDocError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            LiveDocError::Schema(s) => write!(f, "schema {s:?} is not rustev.live-reexecution/1"),
+            LiveDocError::Schema(_) => f.write_str("the schema is not rustev.live-reexecution/1"),
             LiveDocError::DecisionId => {
                 f.write_str("the decision id is not a new decision id of 1 to 256 bytes")
             }
             LiveDocError::TooMany { what, count } => write!(f, "{count} {what} is too many"),
             LiveDocError::TextTooLong { what } => write!(f, "{what} exceeds 256 bytes"),
-            LiveDocError::Attribution { attempt_id } => {
-                write!(f, "attempt {attempt_id:?} is not the new decision's")
-            }
+            LiveDocError::Attribution { .. } => f.write_str("an attempt is not the new decision's"),
         }
     }
 }

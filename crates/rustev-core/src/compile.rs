@@ -878,8 +878,7 @@ fn compile_generation(
             C::Parse,
             "definition",
             format!(
-                "schema {:?} is neither {} nor {}",
-                def.schema,
+                "the schema is neither {} nor {}",
                 schema::DEFINITION,
                 schema::DEFINITION_V2
             ),

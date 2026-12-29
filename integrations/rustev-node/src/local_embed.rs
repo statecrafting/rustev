@@ -126,7 +126,8 @@ async fn open(config: serde_json::Value) -> Result<LocalEmbedHandle> {
             serde_json::json!({ "field": "localEmbed", "detail": detail }),
         )
     };
-    let c: Config = serde_json::from_value(config).map_err(|e| invalid(e.to_string()))?;
+    let c: Config = serde_json::from_value(config)
+        .map_err(|e| invalid(rustev_contract::bounded::refusal_text(&e)))?;
     let expected_artifact =
         ArtifactId::parse(&c.expected_artifact).map_err(|e| invalid(e.to_string()))?;
     let config = EmbedConfig {

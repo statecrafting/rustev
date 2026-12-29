@@ -576,6 +576,12 @@ before this change under the same compiler version reports `Diverged` for it;
 after a version change the plan is `compiler-changed`, as for any decision.
 Tests: `tests/evaluation.rs` and `tests/regressions.rs`.
 
+**2026-12-27, code (wording of 3.2.6 to follow by amendment).** A parse refusal
+names the place and the kind of the error, in the words of the reader and not of
+the document. One rule serves every document parser; `bounded::refusal_text`
+holds it for hosts that parse with `serde_json` themselves. Tests:
+`tests/refusal_text.rs`.
+
 ## Decision history
 
 - 2026-09-23: approved by the owner with bounded corrections (A-02 in

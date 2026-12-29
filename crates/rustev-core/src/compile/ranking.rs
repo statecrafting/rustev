@@ -53,7 +53,7 @@ pub(super) fn structure(
             return refuse(
                 Category::InvalidDefinition,
                 format!("step:{}", s.id),
-                e.to_string(),
+                rustev_contract::bounded::refusal_text(&e),
             );
         }
         if let StepBody::Rank(r) = &s.body {
@@ -570,7 +570,11 @@ pub(super) fn parse_refusal(
     // `Backfill::From` is an untagged variant, so serde replaces its
     // `exclude_selected must be true` with a generic untagged-enum message.
     let untagged = "untagged enum Backfill";
-    if !structural.iter().any(|text| message.contains(text)) && !message.contains(untagged) {
+    // The message leaves out the variant the document wrote.
+    if !structural.iter().any(|text| message.contains(text))
+        && !message.contains(untagged)
+        && !message.contains("unknown variant")
+    {
         return None;
     }
     let raw: serde_json::Value = serde_json::from_slice(bytes).ok()?;
@@ -585,7 +589,7 @@ pub(super) fn parse_refusal(
             let detail = if body["select"]["backfill"]["exclude_selected"] == false {
                 "exclude_selected must be true".to_string()
             } else if structural.iter().any(|text| e.to_string().contains(text)) {
-                e.to_string()
+                rustev_contract::bounded::refusal_text(&e)
             } else {
                 return None;
             };

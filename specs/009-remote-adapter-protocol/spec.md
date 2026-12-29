@@ -673,6 +673,10 @@ spec stays `complete`. No document, schema or public type changes;
 `taxonomy::charge_for` now returns a reported `unknown` unchanged. Tests:
 `tests/remote_rules.rs`.
 
+**2026-12-27, code (no requirement of this spec changes).** The refusal of a
+malformed answer names its kind and place (spec 002, 3.2.6). Test:
+`integrations/rustev-remote-http/tests/conformance.rs`.
+
 ## Verification
 
 Run by `make verify` (009 is in `VERIFIED_SPECS`).

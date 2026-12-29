@@ -755,3 +755,51 @@ fn rules_flag_accepts_a_screen_program_and_names_both_schemas_on_refusal() {
     let text = j.to_string();
     assert!(text.contains("rustev.rules/1") && text.contains("rustev.screen-rules/1"));
 }
+
+/// A document that does not parse is refused by place and kind of error; its
+/// own text is not repeated on either stream.
+#[test]
+fn a_document_that_does_not_parse_is_refused_without_its_text() {
+    const MARK: &str = "SYNTHETIC-MARK";
+    let s = Scratch::new("plan-refusal-text");
+    reference_inputs(&s);
+    for bad in [
+        format!(r#"{{"{MARK}":1}}"#),
+        format!(r#"{{"schema":"{MARK}"}}"#),
+        format!(r#"{{"{MARK}":1,"{MARK}":2}}"#),
+        format!(r#""{MARK}""#),
+    ] {
+        s.write("bad.json", bad.as_bytes());
+        for args in [
+            with(
+                &["plan", "check", "--definition", "bad.json"],
+                &SUPPORT_DEPS,
+            ),
+            vec![
+                "plan",
+                "check",
+                "--definition",
+                "support.definition.json",
+                "--rules",
+                "bad.json",
+                "--calibration",
+                "topic.calibration.json",
+            ],
+            vec![
+                "plan",
+                "check",
+                "--definition",
+                "support.definition.json",
+                "--rules",
+                "support.rules.json",
+                "--calibration",
+                "bad.json",
+            ],
+        ] {
+            let r = s.rustev(&args);
+            let out = String::from_utf8_lossy(&r.stdout).into_owned();
+            assert_ne!(r.code, 0, "{out}");
+            assert!(!out.contains(MARK), "{args:?}: {out}");
+        }
+    }
+}

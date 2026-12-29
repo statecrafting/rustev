@@ -456,3 +456,33 @@ async fn a_shared_batch_refusal_never_supplies_later_members() {
     assert_eq!(e.screening.as_ref().unwrap().len(), 2);
     assert_record(&d);
 }
+
+/// Spec 026, 3.3: a live re-execution has no operation to put to the host for
+/// a screening step, so every live entry point refuses a plan that screens
+/// its inputs before admission. The plan still decides.
+#[tokio::test(flavor = "current_thread")]
+async fn a_live_re_execution_refuses_input_screening_before_admission() {
+    for list in [false, true] {
+        let descriptor = descriptor(true);
+        let backend = Scripted::new(descriptor.clone(), |_| {
+            answer(false, ScreenUnits::NotReported)
+        });
+        let rig = rig(config(1, 0, 10), &[(backend.clone(), 10)]);
+        let compiled =
+            compile_with(&definition(list), &[descriptor], &[], &policy(false, false)).unwrap();
+        let step = compiled.plan.screening.as_ref().unwrap().steps[0]
+            .step
+            .clone();
+        let plan = rig.rt.prepare(compiled).unwrap();
+        let request = req("live-1", list, "text");
+        for refusal in live_refusals(&rig.rt, &plan, request.clone()).await {
+            assert!(refused_step(&refusal, &step), "{refusal:?}");
+        }
+        assert!(backend.dispatched().is_empty());
+        rig.rt
+            .decide(&plan, request, &CancelSignal::new())
+            .await
+            .unwrap();
+        assert!(!backend.dispatched().is_empty());
+    }
+}

@@ -15,11 +15,8 @@ pub struct IdError {
 
 impl fmt::Display for IdError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "not an identity (`sha256:` and 64 lowercase hex digits): {:?}",
-            self.value
-        )
+        // `value` is the caller's or a document's own text.
+        f.write_str("not an identity (`sha256:` and 64 lowercase hex digits)")
     }
 }
 

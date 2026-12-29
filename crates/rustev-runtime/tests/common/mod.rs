@@ -234,3 +234,91 @@ pub fn support_profiled(policy: &ExecutionPolicy, profile: &str) -> Compiled {
     )
     .unwrap()
 }
+
+/// A live host and spend gate that must never be asked: each question fails
+/// the test.
+pub struct Untouched;
+
+impl rustev_runtime::LiveAuthorizer for Untouched {
+    fn authorize(
+        &self,
+        r: &rustev_contract::live::AuthorizationRequest,
+    ) -> Result<Option<rustev_runtime::DispatchAnswer>, String> {
+        panic!("the host was asked about {}", r.attempt_id)
+    }
+    fn authorize_acquisition(
+        &self,
+        r: &rustev_runtime::AcquisitionAuthorizationRequest,
+    ) -> Result<Option<rustev_runtime::DispatchAnswer>, String> {
+        panic!("the host was asked about {}", r.attempt.attempt_id)
+    }
+}
+
+impl rustev_runtime::SpendGate for Untouched {
+    fn reserve(
+        &self,
+        a: &rustev_runtime::SpendAttempt,
+    ) -> Result<rustev_runtime::SpendTicket, rustev_runtime::SpendRefusal> {
+        panic!("the gate was asked about {}", a.attempt_id)
+    }
+    fn settle(&self, _: rustev_runtime::SpendTicket, _: &Charge) {
+        panic!("no ticket")
+    }
+    fn release(&self, _: rustev_runtime::SpendTicket) {
+        panic!("no ticket")
+    }
+}
+
+/// Run `req` live against [`Untouched`] through each of the three entry
+/// points, and return each refusal.
+pub async fn live_refusals(
+    rt: &Runtime,
+    plan: &PreparedPlan,
+    req: DecisionRequest,
+) -> Vec<rustev_runtime::LiveRefusal> {
+    use rustev_contract::scope::{Handle as Id, Scope};
+    let id = |v: &str| Id::new(v).unwrap();
+    let live = || rustev_runtime::LiveRequest {
+        decision_id: req.decision_id.clone(),
+        snapshot: req.snapshot.clone(),
+        expected_snapshot_id: None,
+        evaluation_time: req.evaluation_time,
+        deadline_ms: None,
+        principal_handle: req.principal_handle.clone(),
+        subject: id("subject-1"),
+        scope: Scope::principal(id("tenant-a"), id("rev-2"), id("scope-p")),
+        capture: None,
+        historical: None,
+    };
+    let spend = rustev_runtime::LiveSpend {
+        gate: &Untouched,
+        bindings: &[],
+    };
+    let cancel = CancelSignal::new();
+    vec![
+        rt.reexecute_live(plan, live(), &Untouched, &cancel)
+            .await
+            .expect_err("reexecute_live"),
+        rt.reexecute_live_with_gate(plan, live(), &Untouched, &cancel, spend)
+            .await
+            .expect_err("reexecute_live_with_gate"),
+        rt.reexecute_live_with_sources(
+            plan,
+            live(),
+            &Untouched,
+            &cancel,
+            spend,
+            rustev_runtime::LiveSources::default(),
+        )
+        .await
+        .map(drop)
+        .expect_err("reexecute_live_with_sources"),
+    ]
+}
+
+/// The refusal of a plan whose steps a live re-execution does not run.
+pub fn refused_step(r: &rustev_runtime::LiveRefusal, step: &str) -> bool {
+    matches!(r, rustev_runtime::LiveRefusal::Rejected(
+        rustev_runtime::Rejection::InvalidRequest(detail)
+    ) if detail.contains(step) && detail.contains("live"))
+}

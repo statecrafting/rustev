@@ -189,7 +189,7 @@ pub(crate) fn structure(def: &Definition) -> Result<(), Refusal> {
         }
         // Typed callers receive the same local bounds as document callers.
         serde_json::from_value::<Generate>(serde_json::to_value(g).unwrap())
-            .map_err(|e| error(C::Parse, &s.id, e))?;
+            .map_err(|e| error(C::Parse, &s.id, rustev_contract::bounded::refusal_text(&e)))?;
         if let GenerateWhen::Actions(actions) = &g.when {
             for a in actions {
                 if !def
