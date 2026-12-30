@@ -461,7 +461,13 @@ fn judge(
         FetchResult::Snapshot(s) if s.entries.iter().any(|e| !wanted.contains(&e.field)) => {
             malformed("an unrequested field")
         }
-        FetchResult::Snapshot(s) => Ok(s),
+        FetchResult::Snapshot(mut s) => {
+            // The run record keeps each entry's source.
+            for e in &mut s.entries {
+                redactor.name(&mut e.source);
+            }
+            Ok(s)
+        }
     };
     (result, digest)
 }

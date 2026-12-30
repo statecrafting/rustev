@@ -211,14 +211,14 @@
       }
     ],
     "sectionDigests": {
-      "042-decision-service-sidecar-and-remote-context-and-sink-protocols-amends-010": "87847efb6b84273094ff1af124a8bc44188d687865d853a743938292c398331b",
+      "042-decision-service-sidecar-and-remote-context-and-sink-protocols-amends-010": "95aa757b1a5218e4e06b1016a456ba68bd81b4f28c3750e0ad032fc996b2effe",
       "1-purpose": "ff7983dfa100f7656f25eca5742c5a2871bed14513bce1a1b61748760a6b2840",
       "2-1-binding-principles-of-76": "fb78e4bf06930e7788cf73a75e3943a4e9ebe77673de71b2eec54f5ce6127896",
       "2-2-relation-to-spec-010-and-the-binding-record-gate": "686daeca68b7adec5084445de04ac9aa275c36c9fc1ca680756c6ba5a97c0059",
       "2-territory": "a59a7ed3e4b3d0153468ae4aea3ee9ce659105a496b4bcc398ac6dcdbe50b45f",
       "3-1-service-surfaces-and-listeners": "3d74fe3627f58811a712c7606f94cdc5529cacd3eb1d385de1f1995475b7ea7d",
-      "3-10-the-remote-context-protocol": "102d0a79ad1bc2da461b2dad483b6ae0fac3df4447cfc038ae61e1ff44d71f6e",
-      "3-11-the-remote-sink-protocol": "f8d376923164a362264db620b81b61ec1848898689c8d80f0a37cbbf181d0a80",
+      "3-10-the-remote-context-protocol": "6ad4c0a19594c754bda47fe9f6e9d3b42cc27982ac9aec67df49394cb2364a0a",
+      "3-11-the-remote-sink-protocol": "2f2cdd41bc298d2a9af167d417f1a4c9bc7769aa2201f19dd39b32a54549efa0",
       "3-12-bounded-callback-seams": "b53b6489bda525e0e8a6abf68c524dc49be0e4d001fbea0ece9d47255160ac12",
       "3-13-health-readiness-and-metrics": "f05910adef7c1a415c399ed5772e3ae88ddffd2f7ddff212b668fa498db2664c",
       "3-14-graceful-shutdown": "123fa9b363a76f173a02a952ce2d65c72b19cb645db4884565874eb2ea87856d",
@@ -235,12 +235,12 @@
       "3-7-streaming": "2cfc6b70ba56f244eb09f035cfc2d079d20f7932b64295c7eb0d1aec77f1da8c",
       "3-8-replay-evaluation-and-explanation": "c5ca6af59f7a5498a19b3f73f4114ba6ccf9a1ac1a720699327d7a7bf5215117",
       "3-9-the-grpc-transport": "42824be56a3bd655595daa90226bbfc3c9674f116bedab1e8647be92e1d7f411",
-      "3-behavior": "b4fad9288f34046b9db7f1bb857be898d4f5e426b5f09a651be29a65a37da5ca",
+      "3-behavior": "34be99728b0bb199986fd81fb4823d0a99f2811c20fb6435fe5fbc9796807502",
       "4-out-of-scope": "7d2fd43ef8fa068cfc83ca548c3fac36fe35089f12c6d9a30003ec4d56bee396",
       "5-observable-negative-cases": "be500f52594ab095245a7296593c5d21e1526fec8f2ec80c7edf0e33fe3d835e",
       "acceptance": "cf6a6046487b594adf5d88d0cdb5e5fd8cc7e0b249ec1546afaff2f765667458",
       "decisions-at-approval": "b2cc55ca8f777ed1ccf05f15c22b44845b99c34e7792a010e727b7dd1ff2fe04",
-      "implementation-record": "de698db7ce38c81807e8df0562be9cdd7d8781475402b5a52931914adf6548ed",
+      "implementation-record": "2a64c15fb2e8b5aad20e9f20c725b04b9a4243cb19643bb0bc2b7f79742f5f8f",
       "verification": "0a75bf7b4443e8a178a5e74bfc3009053ed6c1f9d5a7aed7395cee55575f71cd"
     },
     "sectionHeadings": [
@@ -281,6 +281,6 @@
     "summary": "An amendment of approved spec 010 (R-16), for #76 child A2 (#57). Makes the `rustev-serve` service API concrete as `rustev.serve/1`: plan registration by content identity from plain or signed plan bundles, decisions, cancellation, lookup, server-sent event streaming, offline replay, evaluation and explanation, health, readiness and OpenMetrics, served over HTTP/1.1 and HTTP/2 with JSON and over gRPC from one handler layer, on TCP and Unix domain socket listeners. Defines two new transport-neutral callback protocols with an HTTP binding, `rustev.remote-context/1` (describe, fetch, acquire, cancel and invalidation by push or poll) and `rustev.remote-sink/1` (describe and deliver with receipts), behind bounded queues with deadlines, cancellation and typed refusals when full. Adds no plan construct: every `PlanId`, run record and judgment byte is unchanged. Approved (A-39) under the 2026-10-16 delivery work order; implementation is complete (2026-11-03), after the owner approved `rustev-serve`'s spec 010 section 3.4 binding record (R-44).\n",
     "title": "Decision service sidecar and remote context and sink protocols (amends 010)"
   },
-  "shardHash": "55aaf1ef4e6a38c4d2cd4bd1922d4189934f957dab83b79ef80bc2ab4c0d8318",
+  "shardHash": "ec82045a1e6bcc832abbe3a39af2838027f946a69d7f78ff2bec6000d5f3bc2b",
   "specVersion": "1.11.0"
 }

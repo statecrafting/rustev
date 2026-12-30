@@ -123,9 +123,18 @@ impl Redactor {
     }
 
     /// Replace the values in `text`.
-    pub(crate) fn text(&self, text: &mut String) {
+    pub fn text(&self, text: &mut String) {
         if let Some(b) = self.replaced(text.as_bytes(), |_| true) {
             *text = String::from_utf8_lossy(&b).into_owned();
+        }
+    }
+
+    /// Replace the values in a name an accepted answer supplies. As in an
+    /// output, only a form of [`ANYWHERE_BYTES`] or more counts, so that a
+    /// name the host declared keeps its words.
+    pub(crate) fn name(&self, name: &mut String) {
+        if let Some(b) = self.replaced(name.as_bytes(), |f| f.len >= ANYWHERE_BYTES) {
+            *name = String::from_utf8_lossy(&b).into_owned();
         }
     }
 

@@ -19,7 +19,7 @@ use rustev_remote_http::callback_server::{
     CallbackConfig, CallbackHandle, CallbackServer, HostedContext,
 };
 use rustev_remote_http::context_client::{ContextClientConfig, ExchangeSink, RemoteContextClient};
-use rustev_remote_http::http::{Endpoint, HttpTransport};
+use rustev_remote_http::http::{Endpoint, HttpTransport, Secret};
 
 const SNAPSHOT: &[u8] = include_bytes!("../../rustev-otel/tests/fixtures/support.snapshot.json");
 
@@ -327,4 +327,96 @@ async fn a_failure_detail_holds_the_reference_only_as_its_digest() {
             .unwrap_err();
         assert!(error.ends_with(&want), "{error}");
     }
+}
+
+/// Answers the fixture snapshot with `0` as every entry's source.
+struct Names(String);
+
+impl ContextSource for Names {
+    fn fetch<'a>(
+        &'a self,
+        fields: &'a [String],
+        _: &'a CallContext,
+    ) -> BoxFuture<'a, Result<Snapshot, String>> {
+        Box::pin(async {
+            let mut s = Snapshot::parse(SNAPSHOT).unwrap();
+            s.entries.retain(|e| fields.contains(&e.field));
+            for e in &mut s.entries {
+                e.source = self.0.clone();
+            }
+            Ok(s)
+        })
+    }
+}
+
+#[tokio::test]
+async fn an_accepted_snapshot_names_no_credential_or_reference_as_its_source() {
+    const KEY: &str = "SYNTHETIC-CONTEXT-KEY-0123";
+    const REFERENCE: &str = "tenant-7/user-0123456789";
+    let digest =
+        rustev_contract::remote::WirePrincipal::encode(REFERENCE.as_bytes(), "m1", "tenant")
+            .unwrap()
+            .evidence()
+            .digest;
+    let hex: String = REFERENCE.bytes().map(|b| format!("{b:02X}")).collect();
+    for (source, want) in [
+        (KEY.to_string(), "<redacted>".to_string()),
+        (format!("crm:{KEY}/a"), "crm:<redacted>/a".to_string()),
+        (format!("crm for {REFERENCE}"), format!("crm for {digest}")),
+        (hex, digest.clone()),
+        ("crm".to_string(), "crm".to_string()),
+    ] {
+        let server = CallbackServer::new(CallbackConfig::default());
+        server
+            .host_context(
+                "support",
+                HostedContext {
+                    source: Arc::new(Names(source)),
+                    fields: vec![field("ticket.message")],
+                },
+            )
+            .unwrap();
+        let handle = server.serve_loopback().await.unwrap();
+        let transport = HttpTransport::new(
+            Endpoint::parse(&handle.url()).unwrap(),
+            None,
+            Some(Secret::new(KEY)),
+            None,
+        )
+        .unwrap();
+        let client = RemoteContextClient::connect(transport, config("support", 1, 1), None)
+            .await
+            .unwrap();
+        let mut call = cx("d1", 2_000);
+        call.principal_handle = REFERENCE.as_bytes().to_vec();
+        let snapshot = client
+            .fetch(&fields(&["ticket.message"]), &call)
+            .await
+            .unwrap();
+        assert_eq!(snapshot.entries.len(), 1);
+        assert_eq!(snapshot.entries[0].source, want);
+    }
+}
+
+#[tokio::test]
+async fn a_short_reference_does_not_change_the_name_of_a_source() {
+    let server = CallbackServer::new(CallbackConfig::default());
+    server
+        .host_context(
+            "support",
+            HostedContext {
+                source: Arc::new(Names("user-7".into())),
+                fields: vec![field("ticket.message")],
+            },
+        )
+        .unwrap();
+    let handle = server.serve_loopback().await.unwrap();
+    let (client, _) = connect(&handle.url(), config("support", 1, 1))
+        .await
+        .unwrap();
+    let snapshot = client
+        .fetch(&fields(&["ticket.message"]), &cx("d1", 2_000))
+        .await
+        .unwrap();
+    assert_eq!(snapshot.entries[0].source, "user-7");
 }

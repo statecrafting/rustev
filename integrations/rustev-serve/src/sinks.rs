@@ -2,7 +2,7 @@
 use crate::{
     Host, Service,
     budget::Budget,
-    http::{Endpoint, HttpTransport, Secret},
+    http::{Endpoint, HttpTransport, Redactor, Secret},
     wire::SentTracker,
 };
 use rustev_contract::{
@@ -101,7 +101,12 @@ impl RemoteSink {
         if reply.status != 200 {
             return Err("remote_error; may_have_received: true".into());
         }
-        receipt(&reply.body, &request.record_digest, &self.description)
+        receipt(
+            &reply.body,
+            &request.record_digest,
+            &self.description,
+            &self.transport.redactor(),
+        )
     }
 }
 /// The HTTP transport of a configured endpoint, with its bearer credential
@@ -166,14 +171,17 @@ fn receipt(
     bytes: &[u8],
     digest: &rustev_contract::ids::ContentDigest,
     description: &DescribeResponse,
+    redactor: &Redactor,
 ) -> Result<String, String> {
     let malformed = || "malformed_response; may_have_received: true".to_owned();
     let response = DeliverResponse::parse(bytes).map_err(|_| malformed())?;
     response.validate_digest(digest).map_err(|_| malformed())?;
     match response.result {
-        DeliveryResult::Accepted { durability, .. }
+        DeliveryResult::Accepted { mut durability, .. }
             if description.durability_states.contains(&durability) =>
         {
+            // A receipt reaches the run's caller; the state is the sink's text.
+            redactor.text(&mut durability);
             Ok(format!("remote-sink:{durability}:{digest}"))
         }
         DeliveryResult::Duplicate { .. } => Ok(format!("remote-sink:duplicate:{digest}")),
@@ -428,15 +436,42 @@ mod tests {
             .record_canonical()
             .unwrap();
             assert_eq!(
-                receipt(&response, &digest, &description()).is_ok(),
+                receipt(&response, &digest, &description(), &Redactor::default()).is_ok(),
                 expected
             );
         }
         assert!(
-            receipt(b"{}", &digest, &description())
+            receipt(b"{}", &digest, &description(), &Redactor::default())
                 .unwrap_err()
                 .contains("may_have_received: true")
         );
+    }
+    #[test]
+    fn a_receipt_holds_no_credential_a_sink_named_as_its_state() {
+        let digest = ContentDigest::parse(&format!("sha256:{}", "a".repeat(64))).unwrap();
+        let redactor = Redactor::default().credential("SYNTHETIC-SINK-KEY-0123456789");
+        for (state, want) in [
+            ("SYNTHETIC-SINK-KEY-0123456789", "<redacted>"),
+            ("kept_SYNTHETIC-SINK-KEY-0123456789_x", "kept_<redacted>_x"),
+            ("stored", "stored"),
+        ] {
+            let mut described = description();
+            described.durability_states = vec![state.into()];
+            let response = DeliverResponse {
+                schema: DELIVER.into(),
+                result: DeliveryResult::Accepted {
+                    durability: state.into(),
+                    external_id: "x".into(),
+                    accepted_digest: digest.clone(),
+                },
+            }
+            .record_canonical()
+            .unwrap();
+            assert_eq!(
+                receipt(&response, &digest, &described, &redactor),
+                Ok(format!("remote-sink:{want}:{digest}"))
+            );
+        }
     }
     #[test]
     fn transport_failure_preserves_uncertainty_without_endpoint_diagnostics() {
