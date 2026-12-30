@@ -454,9 +454,12 @@ impl<'a> ReplayEvaluation<'a> {
             Self::Generation(g) => g.request_document(step, instance, target, scope),
         }
     }
-    fn accepts(&self, step: &str, instance: &[String], output: &RawOutput) -> bool {
+    fn accepts(&self, step: &str, instance: &[String], target: u32, output: &RawOutput) -> bool {
         match self {
-            Self::Decision(ev) => matches!(ev.check_output(step, instance, output), Ok(Ok(()))),
+            Self::Decision(ev) => matches!(
+                ev.check_output_from(step, instance, target, output),
+                Ok(Ok(()))
+            ),
             Self::Generation(g) => matches!(g.check_output(step, instance, output), Ok(Ok(()))),
         }
     }
@@ -469,7 +472,12 @@ impl<'a> ReplayEvaluation<'a> {
         decision: &str,
     ) -> bool {
         match self {
-            Self::Decision(ev) => ev.supply(step, instance, value).is_ok(),
+            Self::Decision(ev) => {
+                if let RequestResult::Output { target } = q.result {
+                    ev.note_target(step, target);
+                }
+                ev.supply(step, instance, value).is_ok()
+            }
             Self::Generation(g) => {
                 // reproduce_inner rejects a missing supplied_from as NotInRun
                 // before calling supply with this same immutable record.
@@ -733,7 +741,7 @@ fn reproduce_inner(
                     return bad(Inconsistency::OutputBinding);
                 }
                 // The run supplied it, so the same core accepts it.
-                if !ev.accepts(&entry.step, &entry.instance, &o.output) {
+                if !ev.accepts(&entry.step, &entry.instance, entry.target, &o.output) {
                     return bad(Inconsistency::OutputRefused);
                 }
                 (

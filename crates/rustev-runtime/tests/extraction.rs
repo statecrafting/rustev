@@ -238,6 +238,126 @@ async fn retries_and_runtime_fallback_use_the_same_attempt_trace() {
     assert_eq!(r.result, RequestResult::Output { target: 1 });
 }
 
+/// 3.6.2 and 3.10.3: `option_logprobs` is the answering target's. Replay
+/// judges the retained output as the run did.
+#[tokio::test]
+async fn a_fallback_targets_own_logprob_capability_judges_its_output() {
+    for (primary_lp, target_lp) in [(true, true), (false, true), (true, false), (false, false)] {
+        for with_logprobs in [true, false] {
+            let at = format!("primary {primary_lp}, target {target_lp}, sent {with_logprobs}");
+            let with = |id: &str, lp: bool| {
+                let mut b = descriptor();
+                b.backend_id = id.into();
+                let OutputKind::TypedRecord {
+                    option_logprobs, ..
+                } = &mut b.operations[0].output
+                else {
+                    panic!()
+                };
+                *option_logprobs = lp;
+                b
+            };
+            let (primary, target) = (with("a-primary", primary_lp), with("z-target", target_lp));
+            let down = Scripted::new(primary.clone(), |_| {
+                Answer::Fail(
+                    AdapterFailure::Transient,
+                    "down".into(),
+                    Charge::Observed { units: 1 },
+                )
+            });
+            let mut sent = output();
+            if !with_logprobs {
+                let RawOutput::TypedRecord { logprobs, .. } = &mut sent else {
+                    panic!()
+                };
+                logprobs.clear();
+            }
+            let answers = Scripted::new(target.clone(), move |_| {
+                Answer::Output(sent.clone(), Charge::Observed { units: 1 })
+            });
+            let (rt, _) = runtime(&[down, answers], 1);
+            let mut d = definition();
+            extract(&mut d).backend.binding =
+                rustev_contract::definition::BindingChoice::Backend("a-primary".into());
+            let plan = rt
+                .prepare(compiled(
+                    &d,
+                    &[primary, target],
+                    Some(&policy(2, &["z-target"])),
+                ))
+                .unwrap();
+            let captured = rt
+                .decide_with_capture(
+                    &plan,
+                    req(),
+                    &CancelSignal::new(),
+                    &CaptureConfig {
+                        scope: Scope::tenant_only(
+                            ScopeHandle::new("tenant").unwrap(),
+                            ScopeHandle::new("rev").unwrap(),
+                        ),
+                        max_bytes: 65536,
+                    },
+                )
+                .await
+                .unwrap();
+            let live = captured.result.unwrap();
+            let x = &evidence(&live).extraction.as_ref().unwrap()[0];
+            // Only logprobs a target did not declare are a fault.
+            if with_logprobs && !target_lp {
+                assert_eq!(
+                    x.request_outcome,
+                    ExtractionRequestOutcome::Failed {
+                        reason: RequestFailure::InvalidBackendOutput
+                    },
+                    "{at}"
+                );
+                continue;
+            }
+            assert_eq!(
+                x.request_outcome,
+                ExtractionRequestOutcome::Succeeded,
+                "{at}"
+            );
+            assert_eq!(
+                live.record.requests[0].result,
+                RequestResult::Output { target: 1 }
+            );
+            let CaptureOutcome::Captured(capture) = captured.capture else {
+                panic!()
+            };
+            let mut ev = Evaluation::start(plan.compiled(), &req().snapshot, ts(NOW)).unwrap();
+            let s = &capture.supplies[0];
+            let CapturedValue::Output(o) = &s.value else {
+                panic!()
+            };
+            assert_eq!(
+                ev.check_output_from(&s.step, &s.instance, s.target, &o.output),
+                Ok(Ok(())),
+                "{at}"
+            );
+            assert!(
+                ev.check_output_from(&s.step, &s.instance, 2, &o.output)
+                    .unwrap()
+                    .is_err(),
+                "the plan has no target 2"
+            );
+            ev.note_target(&s.step, s.target);
+            ev.supply(&s.step, &s.instance, Supplied::Output(o.output.clone()))
+                .unwrap();
+            assert_eq!(
+                ev.finish("extraction")
+                    .unwrap()
+                    .1
+                    .record_canonical()
+                    .unwrap(),
+                evidence(&live).record_canonical().unwrap(),
+                "{at}"
+            );
+        }
+    }
+}
+
 #[tokio::test]
 async fn fractional_deadline_expires_pending_work_and_prevents_a_retry() {
     let b = Scripted::new(descriptor(), |_| Answer::Gate);
