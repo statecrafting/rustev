@@ -420,3 +420,53 @@ fn a_condition_reads_an_unprojected_input_of_each_exact_type() {
         }
     }
 }
+
+/// Spec 070, 3.8.3: a mass condition is a hard gate over the field it names,
+/// so it takes that field's ceiling and no other field's.
+#[test]
+fn a_mass_condition_takes_the_ceiling_of_its_field() {
+    for (field, option, refused) in [("area_code", "LHR", true), ("insufficient", "true", false)] {
+        let mut d = definition();
+        let StepBody::Extract(e) = &mut d.steps[0].body else {
+            panic!()
+        };
+        let area = e
+            .output
+            .fields
+            .iter_mut()
+            .find(|f| f.name == "area_name")
+            .unwrap();
+        area.name = "area_code".into();
+        area.ty = rustev_contract::extraction::ExtractionType::Enum {
+            vocabulary: "airports".into(),
+        };
+        d.steps[1] = serde_json::from_value(json!({"id":"area_ok","body":{"accept_model_derived":{
+            "field":"step:request_filters/area_code","min_mass":"none",
+            "on_fail":{"drop_field":{"notice":"area_dropped"}},"validate":"none"}}}))
+        .unwrap();
+        gate_with(
+            &mut d,
+            json!({"mass_at_least":{"step":format!("request_filters/{field}"),"option":option,
+                "threshold":"0.5","uncalibrated_threshold":{"declared":{"reason":"synthetic"}}}}),
+        );
+        d.policy.on_unresolved = serde_json::from_value(json!([{"target":"step:request_filters",
+            "reasons":"any","action":{"escalate":{"reason":"no distribution"}}}]))
+        .unwrap();
+        let mut rules = serde_json::to_value(program()).unwrap();
+        rules["fields"][0]["field"] = json!("area_code");
+        let r = compile_with_extraction_documents(
+            &d,
+            &[backend()],
+            &[],
+            &[],
+            None,
+            &[template()],
+            &[serde_json::from_value(rules).unwrap()],
+        );
+        if refused {
+            assert_eq!(r.unwrap_err().category, Category::UncorroboratedHint);
+        } else {
+            r.unwrap();
+        }
+    }
+}

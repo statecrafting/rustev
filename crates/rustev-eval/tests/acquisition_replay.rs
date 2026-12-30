@@ -636,11 +636,15 @@ async fn a_request_that_depends_on_a_removed_page_is_not_captured_either() {
     assert!(judgment.record_canonical().is_ok());
 }
 
-/// Blocks the text that holds "block" and answers at once.
-struct Screener(rustev_contract::descriptor::BackendDescriptor);
+/// Blocks the text that holds "block"; answers at once, or once `after` is
+/// raised.
+struct Screener {
+    descriptor: rustev_contract::descriptor::BackendDescriptor,
+    after: Option<CancelSignal>,
+}
 impl rustev_core::seams::DecisionBackend for Screener {
     fn descriptor(&self) -> &rustev_contract::descriptor::BackendDescriptor {
-        &self.0
+        &self.descriptor
     }
     fn cost_model(&self) -> rustev_contract::run::CostModel {
         rustev_contract::run::CostModel::Bounded
@@ -654,6 +658,9 @@ impl rustev_core::seams::DecisionBackend for Screener {
     ) -> BoxFuture<'a, rustev_core::seams::AttemptReport> {
         let blocked = String::from_utf8_lossy(call.projection).contains("block");
         Box::pin(async move {
+            if let Some(after) = &self.after {
+                std::future::poll_fn(|cx| after.poll_raised(cx)).await;
+            }
             rustev_core::seams::AttemptReport {
                 result: Ok(rustev_contract::output::RawOutput::Screen {
                     blocked,
@@ -667,17 +674,35 @@ impl rustev_core::seams::DecisionBackend for Screener {
         })
     }
 }
-/// Answers only after its call is cancelled.
-struct HeldSource(SourceDescriptor);
+/// Answers a request for "answered" with an empty page; for any other it
+/// raises `held` and answers only after the call is cancelled.
+struct HeldSource {
+    descriptor: SourceDescriptor,
+    held: CancelSignal,
+}
 impl AcquisitionSource for HeldSource {
     fn descriptor(&self) -> &SourceDescriptor {
-        &self.0
+        &self.descriptor
     }
     fn cost_bound(&self, _: &AcquisitionRequest) -> rustev_contract::run::CostBound {
         rustev_contract::run::CostBound::Bounded { max_units: 3 }
     }
     fn acquire<'a>(&'a self, call: AcquireCall<'a>) -> BoxFuture<'a, AcquireReport> {
+        let answered = serde_json::to_value(&call.request.fields).unwrap()
+            == json!([{"set":{"value":"answered"}}]);
         Box::pin(async move {
+            if answered {
+                return AcquireReport {
+                    result: Ok(
+                        serde_json::to_vec(&json!({"schema":"rustev.acquisition-page/1",
+                        "request":call.request_id,"as_of_ms":NOW-10,"items":[],"next":"none"}))
+                        .unwrap(),
+                    ),
+                    charge: Charge::Observed { units: 1 },
+                    cancel: CancelAck::NotRequested,
+                };
+            }
+            self.held.raise();
             std::future::poll_fn(|cx| call.cancel.poll_raised(cx)).await;
             AcquireReport {
                 result: Err((AcquisitionFailure::Permanent, "stopped".into())),
@@ -688,10 +713,12 @@ impl AcquisitionSource for HeldSource {
     }
 }
 
-/// Spec 035 3.7.2: a refusal decided while a page was open replays to the
-/// same judgment; the page was never supplied, so none is missing.
-#[tokio::test]
-async fn a_refusal_with_an_open_page_reproduces() {
+/// The bundle of a decision with the one step `step`, refused by screening
+/// while a page was open. The screener answers at once, or once a page is held.
+async fn refused_with_an_open_page(
+    step: rustev_contract::definition::StepDecl,
+    once_held: bool,
+) -> ReplayBundle {
     use rustev_contract::definition::Operation;
     use rustev_contract::descriptor::OutputKind;
     let mut d = Definition::parse(include_bytes!(
@@ -699,7 +726,7 @@ async fn a_refusal_with_an_open_page_reproduces() {
     ))
     .unwrap();
     let lookups = definition();
-    d.steps = vec![lookups.steps[4].clone()];
+    d.steps = vec![step];
     d.limits.acquisition = lookups.limits.acquisition;
     let mut screener = label_only();
     screener.backend_id = "screen".into();
@@ -729,6 +756,7 @@ async fn a_refusal_with_an_open_page_reproduces() {
             NOW,
         ),
     ]);
+    let held = CancelSignal::new();
     let rt = Runtime::builder(
         Arc::new(ManualClock::new()),
         Arc::new(Sink),
@@ -739,8 +767,20 @@ async fn a_refusal_with_an_open_page_reproduces() {
             sink: SinkPolicy::FailDecision { timeout_ms: 1000 },
         },
     )
-    .backend(Arc::new(Screener(screener)), 5)
-    .acquisition_source(Arc::new(HeldSource(source())), 1)
+    .backend(
+        Arc::new(Screener {
+            descriptor: screener,
+            after: once_held.then(|| held.clone()),
+        }),
+        5,
+    )
+    .acquisition_source(
+        Arc::new(HeldSource {
+            descriptor: source(),
+            held,
+        }),
+        1,
+    )
     .build()
     .unwrap();
     let prepared = rt.prepare(compiled.clone()).unwrap();
@@ -778,9 +818,47 @@ async fn a_refusal_with_an_open_page_reproduces() {
     .unwrap();
     assert_eq!(bundle.supplies.len(), 1);
     assert_eq!(bundle.supplies[0].step, "screen:caller_text:0");
+    bundle
+}
+
+/// Spec 035 3.7.2: a refusal decided while a page was open replays to the
+/// same judgment; the page was never supplied, so none is missing.
+#[tokio::test]
+async fn a_refusal_with_an_open_page_reproduces() {
+    let bundle = refused_with_an_open_page(definition().steps[4].clone(), false).await;
     let r = reproduced(replay(&bundle));
     assert!(matches!(
         r.judgment().outcome,
         rustev_contract::judgment::Outcome::Refused { .. }
     ));
+}
+
+/// Spec 036 3.15.4: once another page is missing, a page the run never
+/// supplied is missing too, and the replay goes on to the recorded judgment.
+#[tokio::test]
+async fn an_open_page_is_missing_once_another_page_is() {
+    let pool = json!({"id":"pool","body":{"widen":{"item":{"fields":[{"name":"id","type":"integer"}]},
+        "sources":[{"source":"catalog","operation":"search","map":{"id":"id"}}],
+        "base_request":{"q":{"lit":{"text":"answered"}}},"groups":{"query":["q"]},"protected":[],
+        "tiers":[{"name":"first","source_index":0,"request_patch":{},"when":"always","relax":[]},
+                 {"name":"second","source_index":0,"request_patch":{"q":{"lit":{"text":"held"}}},"when":"always","relax":[]}],
+        "max_tiers":2,"dedupe_key":"id","order":"tier_then_source_rank","stop":"none","on_tier_failure":"continue",
+        "limits":{"max_pages":1,"max_items":3,"max_attempts":1,"retry_on":[],"delay":"none","deadline_share":"0.2","as_of_skew_ms":100}}}});
+    let mut bundle = refused_with_an_open_page(serde_json::from_value(pool).unwrap(), true).await;
+    let recorded = reproduced(replay(&bundle)).judgment().clone();
+    assert!(matches!(
+        recorded.outcome,
+        rustev_contract::judgment::Outcome::Refused { .. }
+    ));
+    let pages = bundle.acquisition_pages.as_mut().unwrap();
+    assert_eq!(pages.iter().filter(|p| p.tier == 0).count(), 1);
+    pages.retain(|p| p.tier != 0);
+    let bundle = ReplayBundle::parse(&bundle.record_canonical().unwrap()).unwrap();
+    let r = incomparable(replay(&bundle));
+    let Incomparable::AcquisitionNotCaptured { missing, judgment } = r else {
+        panic!("{}", r.code())
+    };
+    let at: Vec<_> = missing.iter().map(|m| (m.step.as_str(), m.tier)).collect();
+    assert_eq!(at, [("pool", 0), ("pool", 1)]);
+    assert_eq!(judgment.outcome, recorded.outcome);
 }

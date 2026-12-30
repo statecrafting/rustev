@@ -3286,6 +3286,17 @@ impl<'c> Evaluation<'c> {
                                 failures.insert(base, Unresolved::invalid(fields, detail));
                             }
                         }
+                        // An absent distribution is missing evidence of the
+                        // extract step (spec 038, 3.6.6).
+                        for (_, c) in quality::policy_conds(&compiled.plan.definition) {
+                            for step in crate::extraction_compile::mass_steps(c) {
+                                if let Some(Err(u)) = self.field_masses(step) {
+                                    failures
+                                        .entry(View::base(&self, &format!("step:{step}")))
+                                        .or_insert(u);
+                                }
+                            }
+                        }
                         self.policy_failures = failures;
                     }
                     let result = policy::evaluate(&compiled.plan.definition.policy, &self);
@@ -3779,6 +3790,10 @@ impl View for Evaluation<'_> {
         } else {
             crate::expr::base_ref(r)
         }
+    }
+
+    fn field_masses(&self, step: &str) -> Option<Result<Vec<(String, f64)>, Unresolved>> {
+        self.extracted_masses(step)
     }
 
     fn provenance(&self, r: &str) -> Result<Vec<ProvenanceClass>, Unresolved> {

@@ -28,6 +28,12 @@ pub(crate) trait View {
     }
     /// `Ok(value)`, or the unresolved reason, for `input:`/`step:` refs.
     fn get(&self, r: &str) -> Result<Seen<'_>, Unresolved>;
+    /// The masses over an extracted field's options, in option order, or why
+    /// there are none (spec 038, 3.6.4 and 3.6.6); `None` when `step` names no
+    /// such field.
+    fn field_masses(&self, _step: &str) -> Option<Result<Vec<(String, f64)>, Unresolved>> {
+        None
+    }
     fn scope(&self) -> Scope<'_>;
     /// The provenance classes of a resolved `input:`/`step:` reference: an
     /// input's accepted entry's class, or a plan 3 step value's provenance
@@ -80,6 +86,22 @@ impl<V: View> Run<'_, V> {
         }
     }
 
+    /// The masses a threshold on an extracted field reads; `Ok(None)` when the
+    /// field's step is handled `as_unmet`.
+    fn field(
+        &mut self,
+        step: &str,
+        masses: Result<Vec<(String, f64)>, Unresolved>,
+    ) -> Result<Option<Vec<(String, f64)>>, Unresolved> {
+        let base = self.view.base(&format!("step:{step}"));
+        if self.unmet.contains(&base) {
+            return Ok(None);
+        }
+        self.read(&base);
+        self.view.get(&base)?;
+        masses.map(Some)
+    }
+
     fn cond(&mut self, c: &Cond) -> Result<bool, Unresolved> {
         Ok(match c {
             Cond::Always => true,
@@ -92,21 +114,27 @@ impl<V: View> Run<'_, V> {
                 option,
                 threshold,
                 ..
-            } => match self.sem(step)? {
-                Some(v) => v
-                    .mass(option)
-                    .is_some_and(|m| m >= threshold.to_f64_nearest()),
-                None => false,
-            },
+            } => {
+                let mass = match self.view.field_masses(step) {
+                    Some(m) => self.field(step, m)?.and_then(|m| {
+                        m.into_iter()
+                            .find_map(|(name, mass)| (&name == option).then_some(mass))
+                    }),
+                    None => self.sem(step)?.and_then(|v| v.mass(option)),
+                };
+                mass.is_some_and(|m| m >= threshold.to_f64_nearest())
+            }
             Cond::TopMassBelow {
                 step, threshold, ..
-            } => match self.sem(step)? {
-                Some(v) => v
-                    .top()
-                    .and_then(|(_, m)| m)
-                    .is_some_and(|m| m < threshold.to_f64_nearest()),
-                None => false,
-            },
+            } => {
+                let top = match self.view.field_masses(step) {
+                    Some(m) => self
+                        .field(step, m)?
+                        .and_then(|m| m.into_iter().map(|(_, mass)| mass).reduce(f64::max)),
+                    None => self.sem(step)?.and_then(|v| v.top()).and_then(|(_, m)| m),
+                };
+                top.is_some_and(|m| m < threshold.to_f64_nearest())
+            }
             Cond::ExpectationAtLeast { step, value } => match self.sem(step)? {
                 Some(SemValue::Ordinal(o)) => o.expectation() >= value.to_f64_nearest(),
                 _ => false,

@@ -1710,3 +1710,180 @@ fn an_unresolved_acceptance_is_addressed_to_the_host() {
         assert_eq!(action.addressed_to, Party::Host);
     }
 }
+
+/// Spec 038, 3.6.4 and 3.6.6: a policy mass condition reads the field's
+/// distribution; an absent one is `missing_evidence`, which the step's
+/// handler covers.
+#[test]
+fn policy_mass_conditions_read_an_extracted_distribution() {
+    let uncalibrated = json!({"declared":{"reason":"synthetic"}});
+    let at_least = |option: &str, threshold: &str| {
+        json!({"mass_at_least":{"step":"request_filters/insufficient","option":option,
+            "threshold":threshold,"uncalibrated_threshold":uncalibrated}})
+    };
+    let below = |threshold: &str| {
+        json!({"top_mass_below":{"step":"request_filters/insufficient",
+            "threshold":threshold,"uncalibrated_threshold":uncalibrated}})
+    };
+    // Equal log-probabilities give both options mass 0.5.
+    let even = json!({"false":0.0,"true":0.0});
+    let certain = json!({"false":0.0,"true":4.0});
+    for (when, logprobs, action, expected) in [
+        (at_least("true", "0.9"), &certain, "escalate", "matched"),
+        (at_least("false", "0.9"), &certain, "escalate", "default"),
+        (at_least("true", "0.5"), &even, "escalate", "matched"),
+        (below("0.9"), &even, "escalate", "matched"),
+        (below("0.9"), &certain, "escalate", "default"),
+        (below("0.5"), &even, "escalate", "default"),
+        // One option without a log-probability: no distribution.
+        (
+            at_least("true", "0.9"),
+            &json!({"true":0.0}),
+            "escalate",
+            "no distribution",
+        ),
+        (
+            at_least("true", "0.9"),
+            &json!({"true":0.0}),
+            "as_unmet",
+            "default",
+        ),
+    ] {
+        let mut d = definition();
+        d.steps.truncate(1);
+        let propose = |action: &str| json!({"propose":{"action":action,"params":[]}});
+        d.policy.rules = serde_json::from_value(json!([
+            {"id":"massed","when":when,"then":propose("matched")},
+            {"id":"last","when":"always","then":propose("default")}
+        ]))
+        .unwrap();
+        d.policy.adjustments.clear();
+        let action = if action == "escalate" {
+            json!({"escalate":{"reason":"no distribution"}})
+        } else {
+            json!(action)
+        };
+        d.policy.on_unresolved = serde_json::from_value(
+            json!([{"target":"step:request_filters","reasons":{"only":["missing_evidence"]},"action":action}]),
+        )
+        .unwrap();
+        let mut supplied = output(json!({"insufficient":true}));
+        let Supplied::Output(RawOutput::TypedRecord { logprobs: l, .. }) = &mut supplied else {
+            panic!()
+        };
+        *l = serde_json::from_value(
+            json!([{"field":"insufficient","item":"none","values":logprobs}]),
+        )
+        .unwrap();
+        let (j, _) = run(&d, supplied);
+        let got = match &j.outcome {
+            Outcome::Propose { action, .. } => action.as_str(),
+            Outcome::Escalate { reason } => reason.as_str(),
+            other => panic!("{when}: {other:?}"),
+        };
+        assert_eq!(got, expected, "{when} over {logprobs}");
+        // The judgment read a model-derived distribution.
+        assert_eq!(j.derivation, Derivation::MixedDerived, "{when}");
+    }
+}
+
+/// Spec 038, 3.6.6 and 3.8.4: an absent distribution is missing from the
+/// extraction, a `model-derived` source, so a propagated outcome is addressed
+/// to the host whoever supplied the text.
+#[test]
+fn an_absent_distribution_is_addressed_to_the_host() {
+    use rustev_contract::actionability::{Cause, CauseProvenance, Party};
+    for complete in [false, true] {
+        let mut d = definition();
+        screening(&mut d, "fail_closed");
+        d.inputs[0].provenance = vec![P::UserSupplied];
+        d.steps.truncate(1);
+        let propose = |action: &str| json!({"propose":{"action":action,"params":[]}});
+        d.policy.rules = serde_json::from_value(json!([
+            {"id":"massed","when":{"mass_at_least":{"step":"request_filters/insufficient",
+                "option":"true","threshold":"0.9",
+                "uncalibrated_threshold":{"declared":{"reason":"synthetic"}}}},
+             "then":propose("matched")},
+            {"id":"last","when":"always","then":propose("default")}]))
+        .unwrap();
+        d.policy.adjustments.clear();
+        d.policy.on_unresolved = serde_json::from_value(
+            json!([{"target":"step:request_filters","reasons":"any","action":"propagate"}]),
+        )
+        .unwrap();
+        d.actionability = Some(
+            serde_json::from_value(json!({"caller_controlled":["user-supplied"],
+                "remediations":[],"questions":[],"constraint_groups":[],"checks":[]}))
+            .unwrap(),
+        );
+        let c = compile(&d);
+        let mut s = snapshot();
+        s.entries[0].provenance = P::UserSupplied;
+        let mut ev = Evaluation::start(&c, &s, common::ts(common::NOW)).unwrap();
+        ev.supply("screen:message:0", &[], verdict(false)).unwrap();
+        let values = if complete {
+            json!({"false":0.0,"true":4.0})
+        } else {
+            json!({"true":0.0})
+        };
+        let raw = json!({"typed_record":{"fields":{"insufficient":true},"provider_reported":{},
+            "logprobs":[{"field":"insufficient","item":"none","values":values}]}});
+        ev.supply(
+            "request_filters",
+            &[],
+            Supplied::Output(serde_json::from_value(raw).unwrap()),
+        )
+        .unwrap();
+        let outcome = ev.finish("absent-distribution").unwrap().0.outcome;
+        if complete {
+            assert!(matches!(outcome, Outcome::Propose { action, .. } if action == "matched"));
+            continue;
+        }
+        let Outcome::UnresolvedAction { reason, action } = outcome else {
+            panic!("{outcome:?}")
+        };
+        assert_eq!(
+            reason,
+            Unresolved::MissingEvidence {
+                fields: vec!["request_filters/insufficient".into()]
+            }
+        );
+        assert_eq!(
+            action.caused_by,
+            [Cause::Input {
+                field: "request_filters/insufficient".into(),
+                provenance: CauseProvenance::Observed {
+                    class: P::ModelDerived
+                },
+            }]
+        );
+        assert_eq!(action.addressed_to, Party::Host);
+        // A remediation for the caller is refused for the same cause.
+        let mut raw = serde_json::to_value(&d).unwrap();
+        raw["actionability"]["remediations"] =
+            json!([{"code":"resend","for":"caller","params":[]}]);
+        raw["policy"]["on_unresolved"][0]["action"] =
+            json!({"propagate_with":{"remediation":"resend"}});
+        let PlanStepDetail::Extract(b) = &c
+            .plan
+            .steps
+            .iter()
+            .find(|s| s.id == "request_filters")
+            .unwrap()
+            .detail
+        else {
+            panic!()
+        };
+        let r = compile_with_extraction_documents(
+            &serde_json::from_value(raw).unwrap(),
+            &[backend(), screener()],
+            &[],
+            &[],
+            None,
+            std::slice::from_ref(&b.template),
+            &[],
+        )
+        .unwrap_err();
+        assert_eq!(r.category as u8, 17, "{r}");
+    }
+}
