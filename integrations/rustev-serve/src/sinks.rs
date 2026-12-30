@@ -247,7 +247,7 @@ impl EvidenceSink for Sinks {
                 registration_id: registration.registration_id().map_err(|e| e.to_string())?.0,
                 signer: signer(&registration.signer),
                 service_build: service.build.as_str().into(),
-                traceparent: None,
+                traceparent: service.traces.of(&record.decision_id),
             };
             if self.sinks.is_empty() {
                 return Err("no evidence sink configured".into());
@@ -334,7 +334,15 @@ async fn connect(
         service: OnceLock::new(),
         sinks: remotes,
     });
-    let mut contexts = crate::contexts::connect(&config).await?;
+    // The clients are described before the service exists; a call is made
+    // only by a running decision, when it does.
+    let attached: Arc<OnceLock<Weak<Service>>> = Arc::default();
+    let traced = attached.clone();
+    let traces: crate::context_client::TraceSource = Arc::new(move |decision| {
+        let service = traced.get().and_then(Weak::upgrade)?;
+        service.traces.of(decision)
+    });
+    let mut contexts = crate::contexts::connect_traced(&config, Some(traces)).await?;
     let service = construct(
         config,
         Host {
@@ -349,6 +357,9 @@ async fn connect(
         .service
         .set(Arc::downgrade(&service))
         .map_err(|_| "sink already attached")?;
+    attached
+        .set(Arc::downgrade(&service))
+        .map_err(|_| "contexts already attached")?;
     crate::contexts::start_reporting(&service, contexts);
     for (name, _) in &sinks.sinks {
         service.report_component_health(

@@ -223,7 +223,7 @@ pub fn principal(value: &str) -> Result<Vec<u8>, RefusalCode> {
     }
     Ok(out)
 }
-fn trace_valid(trace: &str) -> bool {
+pub(crate) fn trace_valid(trace: &str) -> bool {
     let b = trace.as_bytes();
     b.len() == 55
         && &b[..2] == b"00"
@@ -385,6 +385,7 @@ where
     if headers.get("traceparent").is_some_and(|v| !trace_valid(v)) {
         return respond(service.refuse(RefusalCode::InvalidTraceContext));
     }
+    let trace = headers.get("traceparent").cloned();
     let deadline = match headers.get("rustev-deadline-ms") {
         None => None,
         Some(v) => match v.parse::<u64>() {
@@ -478,7 +479,7 @@ where
         let id = id.to_owned();
         tokio::spawn(async move {
             let reply = service_task
-                .decide_stream(&id, principal, &bytes, deadline, Some(events))
+                .decide_traced(&id, principal, &bytes, deadline, trace, Some(events))
                 .await;
             let result = if let Ok(d) = Embedded::<ServeDecision>::parse(&reply.body) {
                 FinalResult::Decision(d)
@@ -501,7 +502,11 @@ where
         Operation::Describe => service.describe(),
         Operation::Register => service.register(id, &bytes),
         Operation::Registration => service.registration(id),
-        Operation::Decide => service.decide(id, principal, &bytes, deadline).await,
+        Operation::Decide => {
+            service
+                .decide_traced(id, principal, &bytes, deadline, trace, None)
+                .await
+        }
         Operation::Lookup => service.lookup(&principal, id),
         Operation::Cancel => service.cancel(&principal, id, wait_ms).await,
         Operation::Health => Reply {
