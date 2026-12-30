@@ -78,6 +78,10 @@ pub struct ContextClientConfig {
 /// Receives each exchange record; an error is counted, never propagated.
 pub type ExchangeSink = Arc<dyn Fn(&rc::ExchangeRecord) -> Result<(), String> + Send + Sync>;
 
+/// The `traceparent` of a running decision, by decision id (3.2.3), a valid
+/// W3C Trace Context version `00` value.
+pub type TraceSource = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+
 struct Inner {
     transport: HttpTransport,
     config: ContextClientConfig,
@@ -93,6 +97,7 @@ struct Inner {
 #[derive(Clone)]
 pub struct RemoteContextClient {
     inner: Arc<Inner>,
+    traces: Option<TraceSource>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -182,7 +187,20 @@ impl RemoteContextClient {
                 exchanges,
                 exchange_failures: AtomicU64::new(0),
             }),
+            traces: None,
         })
+    }
+
+    /// This client with `traces` asked for the `traceparent` of each fetch
+    /// and acquire request (3.10.2, 3.10.3). Without it they carry none.
+    /// Call it before [`Self::acquisition_source`].
+    pub fn with_trace_source(mut self, traces: TraceSource) -> Self {
+        self.traces = Some(traces);
+        self
+    }
+
+    fn traceparent(&self, decision: &str) -> Option<String> {
+        self.traces.as_ref().and_then(|t| t(decision))
     }
 
     /// What the endpoint described for this source.
@@ -366,7 +384,7 @@ impl RemoteContextClient {
             attempt_id: attempt_id.clone(),
             budget_ms: told,
             trace_id: cx.trace_id.clone(),
-            traceparent: None,
+            traceparent: self.traceparent(&cx.trace_id),
             principal,
             fields: fields.to_vec(),
         };
@@ -689,7 +707,7 @@ impl RemoteAcquisitionSource {
             attempt_id: call.attempt_id.into(),
             budget_ms: told,
             trace_id: call.cx.trace_id.clone(),
-            traceparent: None,
+            traceparent: self.client.traceparent(&call.cx.trace_id),
             principal,
         };
         let request_digest = request.record_digest().ok();

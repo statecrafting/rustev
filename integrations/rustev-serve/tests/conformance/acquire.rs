@@ -305,3 +305,142 @@ async fn a_source_without_a_descriptor_installs_no_acquisitions() {
         String::from_utf8_lossy(&reply.body)
     );
 }
+
+/// Forwards to `upstream` and keeps what each connection's client sent.
+async fn recording(upstream: String) -> (String, Arc<Mutex<Vec<Vec<u8>>>>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let upstream = upstream.strip_prefix("http://").unwrap().to_owned();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let sent = Arc::new(Mutex::new(vec![]));
+    let kept = sent.clone();
+    tokio::spawn(async move {
+        while let Ok((client, _)) = listener.accept().await {
+            let server = tokio::net::TcpStream::connect(&upstream).await.unwrap();
+            let (mut from_client, mut to_client) = client.into_split();
+            let (mut from_server, mut to_server) = server.into_split();
+            let kept = kept.clone();
+            let n = {
+                let mut k = kept.lock().unwrap();
+                k.push(vec![]);
+                k.len() - 1
+            };
+            tokio::spawn(async move { tokio::io::copy(&mut from_server, &mut to_client).await });
+            tokio::spawn(async move {
+                let mut chunk = [0; 4096];
+                while let Ok(read @ 1..) = from_client.read(&mut chunk).await {
+                    kept.lock().unwrap()[n].extend_from_slice(&chunk[..read]);
+                    if to_server.write_all(&chunk[..read]).await.is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+    });
+    (url, sent)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_decisions_traceparent_reaches_its_callbacks_and_nothing_else() {
+    const TRACE: &str = "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01";
+    let mut digests = std::collections::BTreeSet::new();
+    for queued in [false, true] {
+        for grpc in [false, true] {
+            for trace in [Some(TRACE), None] {
+                let at = format!("queued {queued}, grpc {grpc}, {trace:?}");
+                let served = hosted("catalog", true).await;
+                let (url, sent) = recording(served.url()).await;
+                let dir = tempdir::Dir::new();
+                let socket = dir.0.join("serve.sock");
+                let mut cfg: Json =
+                    serde_json::from_slice(&config(&[("catalog", url)]).canonical().unwrap())
+                        .unwrap();
+                cfg["listeners"][0]["transport"] =
+                    json!({"unix": {"path": socket, "mode": 384, "auth": "filesystem"}});
+                if queued {
+                    cfg["sink_policy"] = json!({"backpressure": {"max_pending": 1,
+                        "enqueue_timeout_ms": 1000, "delivery_timeout_ms": 10000}});
+                }
+                let service = crate::sinks::standalone_with_clock(
+                    ServeConfig::parse(&serde_json::to_vec(&cfg).unwrap()).unwrap(),
+                    BTreeMap::new(),
+                    Arc::new(rustev_runtime::ManualClock::new()),
+                )
+                .await
+                .unwrap();
+                let listener = service.config.listeners.as_slice()[0].clone();
+                tokio::spawn(crate::transport::listen(service.clone(), listener));
+                tokio::time::timeout(Duration::from_secs(5), async {
+                    while tokio::net::UnixStream::connect(&socket).await.is_err() {
+                        tokio::time::sleep(Duration::from_millis(5)).await;
+                    }
+                })
+                .await
+                .expect("the listener started");
+                let (plan_id, body) = plan(false);
+                assert_eq!(service.register(&plan_id, &body).status, 200);
+                let extra: Vec<_> = trace
+                    .map(|t| ("traceparent", t.to_owned()))
+                    .into_iter()
+                    .collect();
+                let (status, docs, _) = exchange(
+                    &Target::Unix(socket),
+                    grpc,
+                    Operation::Decide,
+                    &plan_id,
+                    decide_body("traced-1", 1000, "catalog"),
+                    &extra,
+                )
+                .await;
+                let answer = docs.concat();
+                assert_eq!(status, 200, "{at}: {}", String::from_utf8_lossy(&answer));
+                let decision = ServeDecision::parse(&answer).unwrap();
+                digests.insert(decision.run_record_digest.as_str().to_owned());
+                // A queued delivery settles after the answer.
+                tokio::time::timeout(Duration::from_secs(10), async {
+                    loop {
+                        let reply = service.lookup(b"conformance", "traced-1");
+                        let settled = ServeDecision::parse(&reply.body).unwrap();
+                        match settled.evidence {
+                            EvidenceDisposition::Receipt { .. } => break,
+                            EvidenceDisposition::Ticket { .. } => {
+                                tokio::time::sleep(Duration::from_millis(5)).await;
+                            }
+                            other => panic!("{at}: {other:?}"),
+                        }
+                    }
+                })
+                .await
+                .expect("the delivery settled");
+                service.shutdown(true).await;
+                let requests: Vec<String> = sent
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .map(|c| String::from_utf8(c.clone()).unwrap())
+                    .collect();
+                let count = |text: &str| -> usize {
+                    requests.iter().map(|r| r.matches(text).count()).sum()
+                };
+                for path in [
+                    "/remote-context/1/fetch",
+                    "/remote-context/1/acquire",
+                    "/remote-sink/1/deliver",
+                ] {
+                    assert_eq!(count(path), 1, "{at}: {path}");
+                }
+                // Once in each of the three requests, and nowhere else: not
+                // in the record the sink received.
+                let expected = if trace.is_some() { 3 } else { 0 };
+                assert_eq!(
+                    count(&format!("\"traceparent\":\"{TRACE}\"")),
+                    expected,
+                    "{at}"
+                );
+                assert_eq!(count(TRACE), expected, "{at}");
+                assert!(!String::from_utf8_lossy(&answer).contains(TRACE), "{at}");
+            }
+        }
+    }
+    assert_eq!(digests.len(), 1, "the trace changed the run record");
+}

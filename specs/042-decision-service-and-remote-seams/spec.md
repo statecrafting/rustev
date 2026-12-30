@@ -1814,6 +1814,19 @@ the source no principal reference. The text and the code land together, so this
 spec stays `complete`. Tests: `tests/context_client.rs` in
 `integrations/rustev-remote-http` and the unit tests of `src/sinks.rs`.
 
+**2026-12-30, code follows the text of 3.2.3, 3.10.2, 3.10.3 and 3.11.2 (no
+requirement of this spec changes).** A decision's `traceparent` was validated
+and then dropped; the service now sends it with that decision's fetch, acquire
+and deliver requests, over HTTP and gRPC. A delivery from the queue and an
+attempt shared between decisions name only the decision id. When two callers
+use one id at once with different values, such a call carries none, so no
+caller is given another's. `Service` gains `decide_traced` and
+`RemoteContextClient` gains `with_trace_source`; `decide` and `decide_stream`
+carry none, as before. Spec 028's sink is not built into the standalone
+service, so nothing is passed to it. Tests:
+`integrations/rustev-serve/src/traces.rs` and
+`integrations/rustev-serve/tests/conformance/acquire.rs`.
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child

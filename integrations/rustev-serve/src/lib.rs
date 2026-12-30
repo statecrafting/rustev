@@ -26,6 +26,7 @@ use rustev_remote_http::{callback_server, phases, taxonomy};
 pub mod contexts;
 pub mod invalidations;
 pub mod sinks;
+mod traces;
 
 pub mod grpc;
 

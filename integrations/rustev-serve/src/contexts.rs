@@ -16,7 +16,7 @@
 use crate::invalidations::Item;
 use crate::{
     Service,
-    context_client::{ContextClientConfig, RemoteContextClient},
+    context_client::{self, ContextClientConfig, RemoteContextClient},
     health::ComponentKind,
 };
 use rustev_contract::remote_context::{InvalidationKind, InvalidationScope, InvalidationSupport};
@@ -68,6 +68,14 @@ pub struct Connected {
 /// Describe every configured source. Only an unreadable credential file or
 /// an invalid address or bound is a startup error.
 pub async fn connect(config: &ServeConfig) -> Result<Connected, String> {
+    connect_traced(config, None).await
+}
+/// As [`connect`], with each fetch and acquire request carrying its
+/// decision's `traceparent` from `traces` (3.2.3).
+pub(crate) async fn connect_traced(
+    config: &ServeConfig,
+    traces: Option<context_client::TraceSource>,
+) -> Result<Connected, String> {
     let mut connected = Connected {
         sources: BTreeMap::new(),
         acquisitions: BTreeMap::new(),
@@ -88,7 +96,11 @@ pub async fn connect(config: &ServeConfig) -> Result<Connected, String> {
             },
             None,
         )
-        .await;
+        .await
+        .map(|client| match &traces {
+            Some(traces) => client.with_trace_source(traces.clone()),
+            None => client,
+        });
         let installed: Arc<dyn ContextSource> = match &client {
             Ok(c) => Arc::new(c.clone()),
             Err(_) => Arc::new(Unavailable),

@@ -142,6 +142,8 @@ pub struct Service {
     pub digest: ContentDigest,
     pub build: Handle,
     pub(crate) runtime: Runtime,
+    /// Each running decision's `traceparent` (3.2.3).
+    pub(crate) traces: Arc<crate::traces::Traces>,
     /// The descriptors of every installed acquisition source, which every
     /// registration compiles against (3.3.2, 3.4.2).
     sources: Vec<rustev_contract::source::SourceDescriptor>,
@@ -271,6 +273,7 @@ impl Service {
             digest: config.configuration_digest().map_err(|e| e.to_string())?,
             build: Handle::new(concat!("rustev-serve/", env!("CARGO_PKG_VERSION"))).unwrap(),
             runtime: builder.build().map_err(|e| format!("{e:?}"))?,
+            traces: Arc::default(),
             sources,
             clock,
             trust,
@@ -528,6 +531,28 @@ impl Service {
         deadline: Option<u64>,
         events: Option<crate::stream::Events>,
     ) -> Reply {
+        self.decide_traced(plan_id, principal, bytes, deadline, None, events)
+            .await
+    }
+    /// As [`Service::decide_stream`], with the request's `traceparent`
+    /// (3.2.3): the calls made for this decision to a configured remote sink
+    /// or context source carry it. It enters no identity, run record or
+    /// judgment.
+    pub async fn decide_traced(
+        self: &Arc<Self>,
+        plan_id: &str,
+        principal: Vec<u8>,
+        bytes: &[u8],
+        deadline: Option<u64>,
+        traceparent: Option<String>,
+        events: Option<crate::stream::Events>,
+    ) -> Reply {
+        if traceparent
+            .as_deref()
+            .is_some_and(|t| !crate::transport::trace_valid(t))
+        {
+            return self.refuse(RefusalCode::InvalidTraceContext);
+        }
         let request = match ServeDecide::parse(bytes) {
             Ok(r) => r,
             Err(_) => return self.refuse(RefusalCode::InvalidDocument),
@@ -591,17 +616,19 @@ impl Service {
         let progress = Progress { running, events };
         let (panic_key, panic_finished) = (key.clone(), finished.clone());
         tokio::spawn(async move {
-            let reply = service
-                .run(
-                    &registration,
-                    &task_key,
-                    request,
-                    principal,
-                    deadline,
-                    &cancel,
-                    &progress,
-                )
-                .await;
+            // Held by the settlement task too, when delivery is queued.
+            let held = Arc::new(service.traces.hold(&task_key.1, traceparent.clone()));
+            let run = service.run(
+                &registration,
+                &task_key,
+                request,
+                principal,
+                deadline,
+                &cancel,
+                &progress,
+                &held,
+            );
+            let reply = crate::traces::own(task_key.1.clone(), traceparent, run).await;
             let mut state = lock(&service.state);
             if ServeRefusal::parse(&reply.body).is_ok() {
                 if let Some(entry) = state.entries.remove(&task_key) {
@@ -653,6 +680,7 @@ impl Service {
         deadline: Option<u64>,
         cancel: &CancelSignal,
         progress: &Progress,
+        held: &Arc<crate::traces::Guard>,
     ) -> Reply {
         let started = self.clock.now();
         let budget = deadline.unwrap_or(u64::MAX).min(
@@ -828,7 +856,9 @@ impl Service {
             let service = self.clone();
             let key = key.clone();
             let mut settled = doc.clone();
+            let held = held.clone();
             tokio::spawn(async move {
+                let _held = held;
                 settled.evidence = match ticket.wait().await {
                     Ok(receipt) if !receipt.is_empty() && receipt.len() <= 4096 => {
                         EvidenceDisposition::Receipt {
