@@ -491,3 +491,120 @@ fn infer_answer_v2(req: &[u8], d: &BackendDescriptor) -> serde_json::Value {
     a["version"] = json!(2);
     a
 }
+
+// ---------------------------------------------------------------------------
+// What an endpoint repeats.
+
+const HANDLE: &[u8] = b"SYNTHETIC-principal";
+const TOKEN: &str = "SYNTHETIC-bearer-0123456789";
+
+/// One call whose every item answers `result`, with `note` in the extras:
+/// the report, the record and the retained bytes, with the reply's own.
+async fn repeated(
+    note: String,
+    result: serde_json::Value,
+) -> (
+    AttemptReport,
+    rustev_contract::remote::ExchangeRecord,
+    rustev_remote_http::exchange::RetainedBytes,
+    Vec<u8>,
+) {
+    let reply = Arc::new(Mutex::new(vec![]));
+    let keep = reply.clone();
+    let srv = canned_backend_v2(linear_head(), move |req| {
+        let mut a = infer_answer_v2(req, &linear_head());
+        a["extras"] = json!({"note": note.clone(), (note.clone()): "x"});
+        a["generation_id"] = json!(note.clone());
+        a["route"] = json!([note.clone()]);
+        for i in a["items"].as_array_mut().unwrap() {
+            i["result"] = result.clone();
+        }
+        let body = serde_json::to_vec(&a).unwrap();
+        *keep.lock().unwrap() = body.clone();
+        Canned::Reply(200, vec![], body)
+    })
+    .await;
+    let mut cfg = host_v2(&srv.url(), sent(Arc::new(HandleAsReference)));
+    cfg.retain_bytes = true;
+    cfg.bearer = Some(rustev_remote_http::http::Secret::new(TOKEN));
+    let (c, sink) = connect(cfg).await;
+    let r = call_as(&c, "e/1", HANDLE).await;
+    let (rec, bytes) = sink.records.lock().unwrap()[0].clone();
+    let reply = reply.lock().unwrap().clone();
+    // The digest is of the bytes received, whatever is retained.
+    assert_eq!(
+        rec.response_digest,
+        Some(rustev_remote_http::wire::digest_bytes(&reply))
+    );
+    (r, rec, bytes.unwrap(), reply)
+}
+
+fn failure(detail: String) -> serde_json::Value {
+    json!({"failure": {"code": "remote_error", "detail": detail}})
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_repeated_reference_or_credential_is_in_no_evidence() {
+    let digest = WirePrincipal::encode(HANDLE, "synthetic-map/1", "synthetic-routing")
+        .unwrap()
+        .evidence()
+        .digest;
+    let raw = String::from_utf8(HANDLE.to_vec()).unwrap();
+    for (echo, stand_in) in [
+        (hex(HANDLE), digest.as_str()),
+        (hex(HANDLE).to_uppercase(), digest.as_str()),
+        (raw, digest.as_str()),
+        (TOKEN.to_string(), "<redacted>"),
+    ] {
+        let (r, rec, bytes, _) = repeated(
+            format!("for {echo}"),
+            failure(format!("no route for {echo}")),
+        )
+        .await;
+        let detail = r.result.unwrap_err().1;
+        let record = serde_json::to_string(&rec).unwrap();
+        let response = String::from_utf8(bytes.response.unwrap()).unwrap();
+        let found = [
+            ("detail", detail.contains(&echo)),
+            ("record", record.contains(&echo)),
+            (
+                "retained request",
+                String::from_utf8_lossy(&bytes.request).contains(&echo),
+            ),
+            ("retained response", response.contains(&echo)),
+        ];
+        assert!(found.iter().all(|(_, f)| !f), "{found:?}");
+        assert_eq!(
+            detail,
+            format!("remote:remote_error: no route for {stand_in}")
+        );
+        assert_eq!(rec.provider_extras["note"], format!("for {stand_in}"));
+        assert!(response.contains(&format!("no route for {stand_in}")));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_repeated_reference_is_in_no_answer() {
+    let (r, _, _, _) = repeated(
+        "x".into(),
+        json!({"output": {"logits": {(hex(HANDLE)): 1.0}}}),
+    )
+    .await;
+    let output = format!("{:?}", r.result);
+    assert!(r.result.is_ok(), "{output}");
+    assert!(!output.contains(&hex(HANDLE)), "{output}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_response_without_the_reference_is_kept_as_received() {
+    let near = hex(b"SYNTHETIC-principa");
+    let (r, rec, bytes, reply) =
+        repeated(near.clone(), failure(format!("no route for {near}"))).await;
+    assert_eq!(bytes.response.unwrap(), reply);
+    assert_eq!(rec.provider_extras["note"], near);
+    assert_eq!(rec.generation_id.as_deref(), Some(near.as_str()));
+    assert_eq!(
+        r.result.unwrap_err().1,
+        format!("remote:remote_error: no route for {near}")
+    );
+}

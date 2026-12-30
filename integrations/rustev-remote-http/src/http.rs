@@ -22,6 +22,9 @@ use tokio::net::TcpStream;
 
 use crate::budget::Budget;
 use crate::phases::{PhaseClock, TransportPhases, phased};
+use rustev_contract::output::RawOutput;
+use rustev_contract::remote::{ExchangeRecord, MemberOutcome, WirePrincipal};
+
 use crate::pool::{ConnectionPool, KeyMaterial, Lease, Pooled};
 use crate::wire::{IoHooks, SentTracker, SharedHooks, TrackedIo};
 
@@ -45,6 +48,387 @@ impl fmt::Debug for Secret {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Secret(<redacted>)")
     }
+}
+
+/// A form this long is replaced wherever it stands. A shorter one is
+/// replaced only as a whole word, so that ordinary text keeps its words, and
+/// as a whole member name only when it is no possible field name.
+const ANYWHERE_BYTES: usize = 16;
+/// A form shorter than this is replaced only as a whole quoted or whole
+/// text value.
+const WORD_BYTES: usize = 4;
+/// The most backslashes read as one escape: JSON text nested in JSON text.
+const MAX_ESCAPE_RUN: usize = 16;
+
+/// One value as it may stand in text, and what stands in for it.
+struct Form {
+    text: Vec<char>,
+    len: usize,
+    any_case: bool,
+    credential: bool,
+    stand_in: String,
+}
+
+/// The values one exchange sends and its evidence never holds (spec 009,
+/// 3.9; spec 012, I-6; spec 020, 3.6): the credential, for which a fixed
+/// marker stands in, and the principal reference, for which its evidence
+/// digest stands in.
+///
+/// Each is found as sent and with JSON escapes; the reference as its bytes
+/// (when they are text) and as the wire's hexadecimal, in either case.
+#[doc(hidden)]
+#[derive(Default)]
+pub struct Redactor {
+    forms: Vec<Form>,
+}
+
+impl fmt::Debug for Redactor {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Redactor(<redacted>)")
+    }
+}
+
+impl Redactor {
+    /// Add a credential.
+    pub fn credential(mut self, value: &str) -> Self {
+        self.push(value, false, true, "<redacted>");
+        self
+    }
+
+    /// Add a principal reference.
+    pub(crate) fn principal(mut self, principal: Option<&WirePrincipal>) -> Self {
+        if let Some(p) = principal {
+            let digest = p.evidence().digest;
+            self.push(&p.reference, true, false, &digest);
+            if let Some(Ok(text)) = p.reference_bytes().map(String::from_utf8) {
+                self.push(&text, false, false, &digest);
+            }
+        }
+        self
+    }
+
+    fn push(&mut self, value: &str, any_case: bool, credential: bool, stand_in: &str) {
+        let mut text: Vec<char> = value.chars().collect();
+        // A run of backslashes is one unit: escaping changes its length.
+        text.dedup_by(|a, b| *a == '\\' && *b == '\\');
+        if !text.is_empty() {
+            self.forms.push(Form {
+                text,
+                len: value.len(),
+                any_case,
+                credential,
+                stand_in: stand_in.into(),
+            });
+        }
+    }
+
+    /// Replace the values in `text`.
+    pub(crate) fn text(&self, text: &mut String) {
+        if let Some(b) = self.replaced(text.as_bytes(), |_| true) {
+            *text = String::from_utf8_lossy(&b).into_owned();
+        }
+    }
+
+    /// Replace the values in a received body. A body without them keeps its
+    /// bytes.
+    pub fn body(&self, body: &mut Vec<u8>) {
+        if let Some(b) = self.replaced(body, |_| true) {
+            *body = b;
+        }
+    }
+
+    /// Replace the credential in a request the host built.
+    pub fn request(&self, body: &mut Vec<u8>) {
+        if let Some(b) = self.replaced(body, |f| f.credential) {
+            *body = b;
+        }
+    }
+
+    /// Replace the values in one exchange's evidence.
+    pub fn evidence(
+        &self,
+        record: &mut ExchangeRecord,
+        request: &mut Vec<u8>,
+        response: &mut Option<Vec<u8>>,
+    ) {
+        self.record(record);
+        self.request(request);
+        if let Some(body) = response {
+            self.body(body);
+        }
+    }
+
+    /// Replace the values in every text of `record` the remote side wrote.
+    pub fn record(&self, record: &mut ExchangeRecord) {
+        for m in &mut record.members {
+            if let MemberOutcome::Failure { detail, .. } = &mut m.outcome {
+                self.text(detail);
+            }
+        }
+        for s in record
+            .route
+            .iter_mut()
+            .chain(&mut record.retry_after)
+            .chain(&mut record.generation_id)
+            .chain(&mut record.served.identity)
+        {
+            self.text(s);
+        }
+        if let Some(cost) = &mut record.reported_cost {
+            self.text(&mut cost.amount);
+            self.text(&mut cost.currency);
+        }
+        record.usage = std::mem::take(&mut record.usage)
+            .into_iter()
+            .map(|(mut k, v)| {
+                self.text(&mut k);
+                (k, v)
+            })
+            .collect();
+        record.provider_extras = std::mem::take(&mut record.provider_extras)
+            .into_iter()
+            .map(|(mut k, mut v)| {
+                self.text(&mut k);
+                self.text(&mut v);
+                (k, v)
+            })
+            .collect();
+    }
+
+    /// Replace the values in what one attempt answered: a failure's detail,
+    /// or an output's texts, which a failure detail of the run may quote.
+    /// An output is content, so only a form of [`ANYWHERE_BYTES`] or more
+    /// counts there, and only one the request (as retained) does not hold.
+    /// An output without its shape afterwards is `malformed_response`.
+    pub fn outcome<C>(
+        &self,
+        outcome: &mut Result<RawOutput, (C, String)>,
+        request: &[u8],
+        malformed: C,
+    ) {
+        match outcome {
+            Err((_, detail)) => self.text(detail),
+            Ok(output) => match self.output(output, request) {
+                None => {}
+                Some(Ok(o)) => *output = o,
+                Some(Err(_)) => {
+                    *outcome = Err((malformed, "an answer without its shape".into()));
+                }
+            },
+        }
+    }
+
+    /// The output with the values replaced; `None` when it holds none.
+    fn output(
+        &self,
+        output: &RawOutput,
+        request: &[u8],
+    ) -> Option<Result<RawOutput, serde_json::Error>> {
+        let bytes = serde_json::to_vec(output).ok()?;
+        let forms: Vec<&Form> = self
+            .forms
+            .iter()
+            .filter(|f| {
+                f.len >= ANYWHERE_BYTES
+                    && scan(&bytes, &[f]).is_some()
+                    && scan(request, &[f]).is_none()
+            })
+            .collect();
+        if forms.is_empty() {
+            return None;
+        }
+        let mut value = serde_json::to_value(output).ok()?;
+        replace_in(&mut value, &forms);
+        Some(serde_json::from_value(value))
+    }
+
+    fn replaced(&self, text: &[u8], keep: impl Fn(&Form) -> bool) -> Option<Vec<u8>> {
+        let forms: Vec<&Form> = self.forms.iter().filter(|f| keep(f)).collect();
+        scan(text, &forms)
+    }
+}
+
+/// Replace `forms` in every string and member name of `value`.
+fn replace_in(value: &mut serde_json::Value, forms: &[&Form]) {
+    use serde_json::Value;
+    let replace = |s: &mut String| {
+        if let Some(b) = scan(s.as_bytes(), forms) {
+            *s = String::from_utf8_lossy(&b).into_owned();
+        }
+    };
+    match value {
+        Value::String(s) => replace(s),
+        Value::Array(a) => a.iter_mut().for_each(|v| replace_in(v, forms)),
+        Value::Object(o) => {
+            *o = std::mem::take(o)
+                .into_iter()
+                .map(|(mut k, mut v)| {
+                    replace(&mut k);
+                    replace_in(&mut v, forms);
+                    (k, v)
+                })
+                .collect();
+        }
+        _ => {}
+    }
+}
+
+/// `text` with every one of `forms` replaced; `None` when none is there.
+fn scan(text: &[u8], forms: &[&Form]) -> Option<Vec<u8>> {
+    let mut out: Option<Vec<u8>> = None;
+    let (mut at, mut copied) = (0, 0);
+    while at < text.len() {
+        let hit = forms.iter().find_map(|f| {
+            let end = match_at(text, at, f)?;
+            stands_alone(text, at, end, f).then_some((end, *f))
+        });
+        let Some((end, form)) = hit else {
+            at += 1;
+            continue;
+        };
+        let out = out.get_or_insert_with(Vec::new);
+        out.extend_from_slice(&text[copied..at]);
+        // A bare number of a JSON body becomes a string, so that the body
+        // still parses.
+        let quote: &[u8] = if is_bare(text, at, end) { b"\"" } else { b"" };
+        out.extend_from_slice(quote);
+        out.extend_from_slice(form.stand_in.as_bytes());
+        out.extend_from_slice(quote);
+        (at, copied) = (end, end);
+    }
+    let mut out = out?;
+    out.extend_from_slice(&text[copied..]);
+    Some(out)
+}
+
+fn escape_run(text: &[u8]) -> usize {
+    text.iter()
+        .take(MAX_ESCAPE_RUN)
+        .take_while(|b| **b == b'\\')
+        .count()
+}
+
+/// The end of `form` when it stands at `at`, each character as itself or as
+/// a JSON escape.
+fn match_at(text: &[u8], at: usize, form: &Form) -> Option<usize> {
+    match_chars(text, at, &form.text, form.any_case)
+}
+
+fn match_chars(text: &[u8], at: usize, form: &[char], any_case: bool) -> Option<usize> {
+    let mut end = at;
+    let mut utf8 = [0; 4];
+    let mut utf16 = [0; 2];
+    for (i, c) in form.iter().enumerate() {
+        let rest = &text[end..];
+        if *c == '\\' {
+            // The last backslashes of the run may begin the next escape.
+            return (1..=escape_run(rest))
+                .rev()
+                .find_map(|n| match_chars(text, end + n, &form[i + 1..], any_case));
+        }
+        let literal = c.encode_utf8(&mut utf8).as_bytes();
+        if rest
+            .get(..literal.len())
+            .is_some_and(|b| b == literal || (any_case && b.eq_ignore_ascii_case(literal)))
+        {
+            end += literal.len();
+            continue;
+        }
+        let run = escape_run(rest);
+        if run == 0 {
+            return None;
+        }
+        let short = match c {
+            '"' | '/' => *c as u8,
+            '\n' => b'n',
+            '\r' => b'r',
+            '\t' => b't',
+            '\u{8}' => b'b',
+            '\u{c}' => b'f',
+            _ => 0,
+        };
+        if short != 0 && rest.get(run) == Some(&short) {
+            end += run + 1;
+            continue;
+        }
+        for unit in c.encode_utf16(&mut utf16) {
+            let rest = &text[end..];
+            let run = escape_run(rest);
+            let hex = rest.get(run + 1..run + 5)?;
+            if run == 0 || rest[run] != b'u' {
+                return None;
+            }
+            let found = u16::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok()?;
+            let same = found == *unit
+                || (any_case
+                    && u8::try_from(found)
+                        .is_ok_and(|b| u16::from(b.to_ascii_lowercase()) == *unit));
+            if !same {
+                return None;
+            }
+            end += run + 5;
+        }
+    }
+    Some(end)
+}
+
+/// Whether a match counts at its place, by the form's length.
+fn stands_alone(text: &[u8], at: usize, end: usize, form: &Form) -> bool {
+    if form.len >= ANYWHERE_BYTES {
+        return true;
+    }
+    let (before, after) = (&text[..at], &text[end..]);
+    // A number or `true` of the body is its structure.
+    if is_bare(text, at, end) {
+        return false;
+    }
+    if is_name(before, after) {
+        return form.len >= WORD_BYTES && !may_be_field(form);
+    }
+    let quote_or_end = |b: Option<&u8>| matches!(b, None | Some(b'"' | b'\\'));
+    if form.len < WORD_BYTES {
+        return matches!(before.last(), None | Some(b'"')) && quote_or_end(after.first());
+    }
+    let word = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-') || b >= 0x80;
+    let joined = |near: Option<&u8>, next: Option<&u8>| match near {
+        Some(b'.') => next.is_some_and(|b| word(*b)),
+        Some(b) => word(*b),
+        None => false,
+    };
+    // The last character of an escape is no letter of a word.
+    let escaped = matches!(before, [.., b'\\', b'n' | b'r' | b't' | b'b' | b'f'])
+        || matches!(before, [.., b'\\', b'u', _, _, _, _]);
+    (escaped || !joined(before.last(), before.iter().nth_back(1)))
+        && !joined(after.first(), after.get(1))
+}
+
+fn neighbours<'a>(before: &'a [u8], after: &'a [u8]) -> (Option<&'a u8>, Option<&'a u8>) {
+    let solid = |b: &&u8| !b.is_ascii_whitespace();
+    (before.iter().rev().find(solid), after.iter().find(solid))
+}
+
+/// A JSON number or literal: a value outside quotes.
+fn is_bare(text: &[u8], at: usize, end: usize) -> bool {
+    let value = &text[at..end];
+    (value.iter().all(u8::is_ascii_digit) || matches!(value, b"true" | b"false" | b"null"))
+        && matches!(
+            neighbours(&text[..at], &text[end..]),
+            (Some(b':' | b',' | b'['), Some(b',' | b']' | b'}'))
+        )
+}
+
+/// Whether a member name with this form may be one the wire format defines:
+/// letters and `_` only.
+fn may_be_field(form: &Form) -> bool {
+    let letter = |c: &char| c.is_ascii_alphabetic() || *c == '_';
+    form.text.iter().all(letter)
+}
+
+/// A whole JSON member name.
+fn is_name(before: &[u8], after: &[u8]) -> bool {
+    before.last() == Some(&b'"')
+        && after.first() == Some(&b'"')
+        && matches!(neighbours(b"", &after[1..]), (_, Some(b':')))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -280,6 +664,13 @@ impl HttpTransport {
     pub fn with_phases(mut self, phases: TransportPhases) -> Self {
         self.phases = phases;
         self
+    }
+
+    /// Replaces this transport's credential in what an exchange hands out.
+    #[doc(hidden)]
+    pub fn redactor(&self) -> Redactor {
+        let value = self.bearer.as_ref().map_or("", Secret::expose);
+        Redactor::default().credential(value)
     }
 
     pub fn phases(&self) -> &TransportPhases {
@@ -782,5 +1173,149 @@ mod tests {
         )
         .unwrap();
         assert!(!format!("{t:?}").contains("SYNTHETIC-TOKEN"));
+    }
+
+    fn reference(bytes: &[u8]) -> (WirePrincipal, String) {
+        let p = WirePrincipal::encode(bytes, "synthetic-map/1", "s").unwrap();
+        let digest = p.evidence().digest;
+        (p, digest)
+    }
+
+    fn redacted(r: &Redactor, s: &str) -> String {
+        let mut body = s.as_bytes().to_vec();
+        r.body(&mut body);
+        String::from_utf8(body).unwrap()
+    }
+
+    #[test]
+    fn a_stand_in_replaces_a_value_as_sent_and_as_escaped() {
+        let r = Redactor::default().credential("SYNTHETIC/key\"0123456789");
+        for echo in [
+            r#"SYNTHETIC/key"0123456789"#,
+            r#"SYNTHETIC/key\"0123456789"#,
+            r#"SYNTHETIC\/key\"0123456789"#,
+            r#"SYNTHETIC\\/key\\\"0123456789"#,
+            r#"\u0053YNTHETIC\u002Fkey\u00220123456789"#,
+            r#"\u0053YNTHETIC\u002fkey\\u00220123456789"#,
+        ] {
+            assert_eq!(
+                redacted(&r, &format!("a {echo} b{echo}")),
+                "a <redacted> b<redacted>"
+            );
+        }
+        let (p, digest) = reference("jos\u{e9}\\\u{1f600}\n-SYNTHETIC".as_bytes());
+        let r = Redactor::default().principal(Some(&p));
+        for echo in [
+            p.reference.clone(),
+            p.reference.to_uppercase(),
+            "jos\u{e9}\\\u{1f600}\n-SYNTHETIC".to_string(),
+            r#"jos\u00E9\\\ud83d\uDE00\n-SYNTHETIC"#.to_string(),
+        ] {
+            assert_eq!(redacted(&r, &format!("[{echo}]")), format!("[{digest}]"));
+        }
+    }
+
+    #[test]
+    fn text_without_the_value_keeps_its_bytes() {
+        let (p, _) = reference(b"SYNTHETIC-principal");
+        let r = Redactor::default()
+            .credential("SYNTHETIC-key-0123456789")
+            .principal(Some(&p));
+        let mut body = b"{ \"a\" : \"SYNTHETIC-key-012345678\",\xff\\u12 \\\\\\ }\\".to_vec();
+        let before = body.clone();
+        r.body(&mut body);
+        assert_eq!(body, before);
+        // An empty credential is no value.
+        assert_eq!(redacted(&Redactor::default().credential(""), "a b"), "a b");
+    }
+
+    #[test]
+    fn a_short_value_is_replaced_only_as_a_whole_word() {
+        let r = Redactor::default().credential("type");
+        for same in [
+            r#"{"type":"a typed prototype"}"#,
+            "error.type",
+            "type_id sub-type",
+        ] {
+            assert_eq!(redacted(&r, same), same);
+        }
+        assert_eq!(
+            redacted(&r, r#"{"note":"no type.","n":"\ntype\n","v":"type"}"#),
+            r#"{"note":"no <redacted>.","n":"\n<redacted>\n","v":"<redacted>"}"#
+        );
+        // Numbers and literals of a body are its structure.
+        for (v, same) in [
+            ("12345", r#"{"n":12345,"p":0.12345}"#),
+            ("true", r#"{"ok":true}"#),
+        ] {
+            assert_eq!(redacted(&Redactor::default().credential(v), same), same);
+        }
+        // Under four bytes, only a whole value.
+        let r = Redactor::default().credential("a");
+        assert_eq!(
+            redacted(&r, r#"{"a":"not a number","v":"a"}"#),
+            r#"{"a":"not a number","v":"<redacted>"}"#
+        );
+    }
+
+    #[test]
+    fn a_member_name_is_replaced_unless_it_may_be_a_field_of_the_wire() {
+        let name = |v: &str| {
+            redacted(
+                &Redactor::default().credential(v),
+                &format!(r#"{{"{v}": {{"n":1}}}}"#),
+            )
+        };
+        for v in [
+            "user-1234",
+            "12345",
+            "a.b@c",
+            "jos\u{e9}",
+            "SYNTHETIC_0123456789",
+        ] {
+            assert_eq!(name(v), r#"{"<redacted>": {"n":1}}"#, "{v}");
+        }
+        for v in ["usage", "input_tokens", "q0"] {
+            assert_eq!(name(v), format!(r#"{{"{v}": {{"n":1}}}}"#));
+        }
+        let (p, digest) = reference(b"user-1234");
+        let r = Redactor::default().principal(Some(&p));
+        for echo in ["user-1234", &p.reference, &p.reference.to_uppercase()] {
+            assert_eq!(
+                redacted(&r, &format!(r#"{{"{echo}" : 1}}"#)),
+                format!(r#"{{"{digest}" : 1}}"#)
+            );
+        }
+    }
+
+    #[test]
+    fn a_long_number_becomes_a_string_so_the_body_still_parses() {
+        let r = Redactor::default().credential("12345678901234567890");
+        assert_eq!(
+            redacted(&r, r#"{"n": 12345678901234567890}"#),
+            r#"{"n": "<redacted>"}"#
+        );
+    }
+
+    #[test]
+    fn an_answer_keeps_what_the_request_held() {
+        let (p, digest) = reference(b"SYNTHETIC-principal");
+        let r = Redactor::default().principal(Some(&p));
+        let after = |request: &[u8]| {
+            let mut o = Ok(RawOutput::Label("SYNTHETIC-principal".into()));
+            r.outcome(&mut o, request, ());
+            o
+        };
+        assert_eq!(after(b"{}"), Ok(RawOutput::Label(digest)));
+        assert_eq!(
+            after(br#"{"options":["SYNTHETIC-principal"]}"#),
+            Ok(RawOutput::Label("SYNTHETIC-principal".into()))
+        );
+    }
+
+    #[test]
+    fn a_redactor_never_prints_its_values() {
+        let r = Redactor::default().credential("SYNTHETIC-key");
+        assert_eq!(format!("{r:?}"), "Redactor(<redacted>)");
     }
 }

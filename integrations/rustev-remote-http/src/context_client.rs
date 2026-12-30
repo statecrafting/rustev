@@ -45,7 +45,7 @@ use crate::callback_server::{
     CONTEXT_ACQUIRE_PATH, CONTEXT_CANCEL_PATH, CONTEXT_DESCRIBE_PATH, CONTEXT_FETCH_PATH,
     CONTEXT_INVALIDATIONS_PATH,
 };
-use crate::http::{HttpTransport, TransportError};
+use crate::http::{HttpTransport, Redactor, TransportError};
 use crate::seam_queue::{QUEUE_FULL, SeamCounters, SeamQueue};
 use crate::taxonomy::{classify_status, failure_detail, is_local_only};
 use crate::wire::SentTracker;
@@ -111,6 +111,13 @@ fn transport_code(error: &TransportError) -> RemoteCode {
     }
 }
 
+/// An answer that does not parse; its reason may quote the answer.
+fn parse_failure(transport: &HttpTransport, code: RemoteCode, e: &dyn std::fmt::Display) -> String {
+    let mut detail = e.to_string();
+    transport.redactor().text(&mut detail);
+    failure_detail(code, &detail)
+}
+
 /// Spec 003 3.9.2's escaping of an attempt id component.
 fn escape(component: &str) -> String {
     component
@@ -148,7 +155,7 @@ impl RemoteContextClient {
         }
         // An endpoint class other than host-operated does not parse.
         let described = rc::DescribeResponse::parse(&reply.body)
-            .map_err(|e| failure_detail(RemoteCode::Capability, &e.to_string()))?;
+            .map_err(|e| parse_failure(&transport, RemoteCode::Capability, &e))?;
         if described.version != 1 {
             return Err(failure_detail(RemoteCode::Capability, "unknown version"));
         }
@@ -225,7 +232,7 @@ impl RemoteContextClient {
             return Err(failure_detail(code, "cancel"));
         }
         let answers = rc::CancelResponse::parse(&reply.body)
-            .map_err(|e| failure_detail(RemoteCode::MalformedResponse, &e.to_string()))?
+            .map_err(|e| parse_failure(&self.inner.transport, RemoteCode::MalformedResponse, &e))?
             .answers;
         if self.inner.source.terms.cancellation != CancelSupport::Confirmed
             && answers
@@ -269,7 +276,7 @@ impl RemoteContextClient {
             return Err(failure_detail(code, "invalidations"));
         }
         let answer = InvalidationsResponse::parse(&reply.body)
-            .map_err(|e| failure_detail(RemoteCode::MalformedResponse, &e.to_string()))?;
+            .map_err(|e| parse_failure(&self.inner.transport, RemoteCode::MalformedResponse, &e))?;
         let mut last = sequence;
         for item in &answer.items {
             if last.is_some_and(|l| item.sequence <= l) {
@@ -371,6 +378,11 @@ impl RemoteContextClient {
                 "request exceeds the source's bound",
             ));
         }
+        // The caller's failure detail reaches the run record (spec 020, 3.6).
+        let redactor = inner
+            .transport
+            .redactor()
+            .principal(Some(&request.principal));
         let (tx, rx) = oneshot::channel();
         let client = self.clone();
         let wanted = fields.to_vec();
@@ -394,7 +406,7 @@ impl RemoteContextClient {
                 Ok(r) => match classify_status(r.status) {
                     Some(code) => (Err(failure_detail(code, "")), None, true),
                     None => {
-                        let (result, digest) = judge(&r.body, &wanted);
+                        let (result, digest) = judge(&r.body, &wanted, &redactor);
                         (result, digest, true)
                     }
                 },
@@ -428,7 +440,11 @@ impl RemoteContextClient {
 }
 
 /// The answer's snapshot, or the failure it names.
-fn judge(body: &[u8], wanted: &[String]) -> (Result<Snapshot, String>, Option<ContentDigest>) {
+fn judge(
+    body: &[u8],
+    wanted: &[String],
+    redactor: &Redactor,
+) -> (Result<Snapshot, String>, Option<ContentDigest>) {
     let malformed = |why: &str| Err(failure_detail(RemoteCode::MalformedResponse, why));
     let Ok(answer) = rc::FetchResponse::parse(body) else {
         return (malformed("unparsable answer"), None);
@@ -438,7 +454,10 @@ fn judge(body: &[u8], wanted: &[String]) -> (Result<Snapshot, String>, Option<Co
         FetchResult::Failure { code, .. } if is_local_only(code.0) => {
             malformed("a local-only code from the endpoint")
         }
-        FetchResult::Failure { code, detail } => Err(failure_detail(code.0, &detail)),
+        FetchResult::Failure { code, mut detail } => {
+            redactor.text(&mut detail);
+            Err(failure_detail(code.0, &detail))
+        }
         FetchResult::Snapshot(s) if s.entries.iter().any(|e| !wanted.contains(&e.field)) => {
             malformed("an unrequested field")
         }
@@ -562,7 +581,7 @@ impl Failed {
 type Answer = Result<(Vec<u8>, Charge), Failed>;
 
 /// The answer's page bytes and charge, or the failure it names.
-fn judge_acquire(body: &[u8]) -> (Answer, Option<ContentDigest>) {
+fn judge_acquire(body: &[u8], redactor: &Redactor) -> (Answer, Option<ContentDigest>) {
     let Ok(answer) = rc::AcquireResponse::parse(body) else {
         return (
             Err(Failed::local(
@@ -583,11 +602,14 @@ fn judge_acquire(body: &[u8]) -> (Answer, Option<ContentDigest>) {
             "a local-only code from the endpoint",
             true,
         )),
-        AcquireResult::Failure { code, detail } => Err(Failed {
-            code,
-            detail,
-            charge: answer.charge,
-        }),
+        AcquireResult::Failure { code, mut detail } => {
+            redactor.text(&mut detail);
+            Err(Failed {
+                code,
+                detail,
+                charge: answer.charge,
+            })
+        }
         AcquireResult::Page(page) => Ok((page.bytes().to_vec(), answer.charge)),
     };
     (result, digest)
@@ -679,6 +701,11 @@ impl RemoteAcquisitionSource {
                 return Failed::local(RemoteCode::MalformedRequest, &e.to_string(), false).report();
             }
         };
+        // The caller's failure detail reaches the run record (spec 020, 3.6).
+        let redactor = inner
+            .transport
+            .redactor()
+            .principal(Some(&request.principal));
         let (tx, rx) = oneshot::channel::<Answer>();
         let client = self.client.clone();
         let id = call.attempt_id.to_string();
@@ -711,7 +738,7 @@ impl RemoteAcquisitionSource {
                 Ok(r) => match classify_status(r.status) {
                     Some(code) => (Err(Failed::local(code, "", true)), None, true),
                     None => {
-                        let (result, digest) = judge_acquire(&r.body);
+                        let (result, digest) = judge_acquire(&r.body, &redactor);
                         (result, digest, true)
                     }
                 },

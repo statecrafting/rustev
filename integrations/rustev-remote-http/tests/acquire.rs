@@ -457,3 +457,29 @@ async fn hosting_needs_a_context_source_and_a_unique_source_id() {
     });
     assert!(server.host_acquisition("other", facts_only).is_err());
 }
+
+#[tokio::test]
+async fn a_failure_detail_holds_the_reference_only_as_its_digest() {
+    let s = setup(CancelSupport::Confirmed, 4, 4).await;
+    let r = request(s.source.descriptor(), "tea");
+    let digest = rustev_contract::remote::WirePrincipal::encode(b"user-7", "m1", "tenant")
+        .unwrap()
+        .evidence()
+        .digest;
+    for (n, (detail, want)) in [
+        ("not for user-7", format!("not for {digest}")),
+        ("not for 757365722d37", format!("not for {digest}")),
+        ("not for user-70", "not for user-70".to_string()),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        *s.hosted.act.lock().unwrap() = Act::Fail(AcquisitionFailure::Denied, detail);
+        let attempt = format!("d/lookup/0,0/{}", n + 1);
+        let report = acquire(&s.source, &r, &attempt, CancelSignal::new()).await;
+        assert_eq!(
+            report.result.unwrap_err().1,
+            format!("remote:denied: {want}")
+        );
+    }
+}

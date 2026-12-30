@@ -498,8 +498,11 @@ impl RemoteClient {
         if let Some(code) = classify_status(reply.status) {
             return Err(setup_failure(code, format!("HTTP {}", reply.status)));
         }
-        let described = DescribeResponse::parse(&reply.body)
-            .map_err(|e| setup_failure(RemoteCode::MalformedResponse, e.to_string()))?;
+        let described = DescribeResponse::parse(&reply.body).map_err(|e| {
+            let mut detail = e.to_string();
+            transport.redactor().text(&mut detail);
+            setup_failure(RemoteCode::MalformedResponse, detail)
+        })?;
         if described.version != config.protocol_major {
             return Err(SetupError::NoCommonVersion(described.version));
         }
@@ -1584,7 +1587,7 @@ async fn run_exchange(
     // exchange (bounded by the earliest member budget) cannot finish; the
     // members whose budget ran out answer their own signals.
     let mut live_only = false;
-    let determined: Vec<Determined> = if told == 0 || body.is_empty() {
+    let mut determined: Vec<Determined> = if told == 0 || body.is_empty() {
         // No time to give the remote side, or nothing to send: send nothing.
         ex.sent.try_abort();
         live_only = true;
@@ -1648,7 +1651,7 @@ async fn run_exchange(
     record.bytes_sent = ex.sent.may_have_sent();
     // Retained bytes never hold the principal reference: its digest stands
     // in for it (spec 020, 3.6).
-    let retained_request = match &request.principal {
+    let mut retained_request = match &request.principal {
         None => body,
         Some(p) => {
             let mut r = request.clone();
@@ -1659,6 +1662,17 @@ async fn run_exchange(
             r.canonical().unwrap_or_default()
         }
     };
+    let redactor = inner.transport.redactor().principal(ex.principal.as_ref());
+    // Evidence and answers never hold what the exchange authenticated or
+    // routed with (spec 009, 3.9; spec 020, 3.6). Before anything is cut to its bound.
+    redactor.evidence(&mut record, &mut retained_request, &mut reply_body);
+    for d in &mut determined {
+        redactor.outcome(
+            &mut d.outcome,
+            &retained_request,
+            RemoteCode::MalformedResponse,
+        );
+    }
     finish(
         &inner,
         &ex,

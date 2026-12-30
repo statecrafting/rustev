@@ -6,6 +6,7 @@ use crate::{
     exchange::{
         DiscardExchanges, ExchangeSink, Exchanges, RetainedBytes, blank_record, output_digest,
     },
+    http::Redactor,
     mapping::{self, Materials},
     net::{Reply, Transport, host_header, model_path},
     policy::ModelPolicy,
@@ -27,7 +28,7 @@ use rustev_contract::{
     schema,
 };
 use rustev_core::seams::{
-    AttemptCall, AttemptReport, BoxFuture, CancelAck, DecisionBackend, RemoteEnd,
+    AdapterFailure, AttemptCall, AttemptReport, BoxFuture, CancelAck, DecisionBackend, RemoteEnd,
 };
 use std::sync::{Arc, RwLock};
 
@@ -226,6 +227,7 @@ impl BedrockBackend {
         let policy_digest = policy.as_ref().ok().and_then(|p| p.digest().ok());
         let mut request_bytes = None;
         let mut reply = None;
+        let mut redactor = Redactor::default();
         let run = async {
             self.binding
                 .validate()
@@ -259,6 +261,14 @@ impl BedrockBackend {
                     false,
                 ));
             }
+            redactor = [
+                Some(credentials.access_key_id()),
+                Some(credentials.secret_access_key()),
+                credentials.session_token(),
+            ]
+            .into_iter()
+            .flatten()
+            .fold(Redactor::default(), Redactor::credential);
             let path = match self.binding.wire {
                 Wire::Converse => model_path(&self.binding.model_id),
                 Wire::Responses => "/openai/v1/responses".into(),
@@ -348,11 +358,21 @@ impl BedrockBackend {
                 .report()),
             }
         };
-        let report = tokio::select! { biased;
+        let mut report = tokio::select! { biased;
             ()=call.cancel.raised()=>{ let unsent=sent.try_abort(); cancelled_report(cancel_outcome(!unsent,CancelSupport::None,None),"bedrock:cancelled") },
             ()=budget.expiry()=>{ let unsent=sent.try_abort(); fail(if unsent{RemoteCode::TransportUnsent}else{RemoteCode::RemoteDeadline},"deadline",!unsent) },
             result=run=>match result {Ok(report)|Err(report)=>report}
         };
+        // Records and error details never hold a credential (spec 030, 3.5.3).
+        // Before anything is cut to its bound.
+        if let Some(body) = &mut request_bytes {
+            redactor.request(body);
+        }
+        redactor.outcome(
+            &mut report.result,
+            request_bytes.as_deref().unwrap_or_default(),
+            AdapterFailure::Permanent,
+        );
         self.record(
             call.attempt_id,
             &report,
@@ -360,9 +380,11 @@ impl BedrockBackend {
             reply,
             sent.may_have_sent(),
             policy_digest,
+            &redactor,
         );
         report
     }
+    #[allow(clippy::too_many_arguments)]
     fn record(
         &self,
         attempt: &str,
@@ -371,6 +393,7 @@ impl BedrockBackend {
         reply: Option<Reply>,
         sent: bool,
         policy: Option<String>,
+        redactor: &Redactor,
     ) {
         let outcome = match &report.result {
             // An output whose canonical bytes cannot be digested is recorded
@@ -485,8 +508,13 @@ impl BedrockBackend {
         }
         let retained = request.map(|request| RetainedBytes {
             request,
-            response: reply.map(|r| r.body),
+            response: reply.map(|r| {
+                let mut body = r.body;
+                redactor.body(&mut body);
+                body
+            }),
         });
+        redactor.record(&mut record);
         self.exchanges.deliver(record, retained);
     }
 }

@@ -412,3 +412,80 @@ fn environment_credentials_do_not_enable_the_probe_without_the_feature() {
     assert!(stderr.contains("requires the aws-config feature"));
     assert!(!stderr.contains("ENV_TEST"));
 }
+#[derive(Default)]
+struct Retaining(Mutex<Vec<(ExchangeRecord, RetainedBytes)>>);
+impl ExchangeSink for Retaining {
+    fn deliver(&self, r: &ExchangeRecord, retained: Option<&RetainedBytes>) -> Result<(), String> {
+        let kept = (r.clone(), retained.unwrap().clone());
+        self.0.lock().unwrap().push(kept);
+        Ok(())
+    }
+}
+/// The failure detail, the record as text and the retained response of one
+/// call refused with `kind` and `body`.
+async fn refused(kind: &str, body: &str) -> (String, String, String) {
+    let (url, handle, _) = server(403, &format!("x-amzn-ErrorType: {kind}\r\n"), body, false).await;
+    let (b, p, m) = fixture();
+    let sink = Arc::new(Retaining::default());
+    let backend = BedrockBackend::new(
+        "test".into(),
+        b,
+        p,
+        m,
+        Config {
+            endpoint: Some(url),
+            credentials: Some(Arc::new(Credentials {
+                calls: Arc::default(),
+                delay: Duration::ZERO,
+            })),
+            sink: sink.clone(),
+            retain_bytes: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let report = backend
+        .infer(AttemptCall {
+            projection: projection(),
+            attempt_id: "refusal",
+            cancel: CancelSignal::new(),
+            cx: &context(2000),
+        })
+        .await;
+    handle.await.unwrap();
+    let (record, bytes) = sink.0.lock().unwrap()[0].clone();
+    assert_eq!(
+        record.response_digest,
+        Some(rustev_bedrock::wire::digest_bytes(body.as_bytes()))
+    );
+    (
+        report.result.unwrap_err().1,
+        serde_json::to_string(&record).unwrap(),
+        String::from_utf8(bytes.response.unwrap()).unwrap(),
+    )
+}
+#[tokio::test]
+async fn a_repeated_credential_is_in_no_evidence() {
+    for value in ["HOST_TEST_KEY", "HOST_TEST_TOKEN"] {
+        let body = format!(r#"{{"message":"no access for {value}"}}"#);
+        let (detail, record, response) = refused(value, &body).await;
+        let found = [
+            ("detail", detail.contains(value)),
+            ("record", record.contains(value)),
+            ("retained response", response.contains(value)),
+        ];
+        assert!(found.iter().all(|(_, f)| !f), "{found:?}");
+        assert_eq!(response, r#"{"message":"no access for <redacted>"}"#);
+    }
+}
+#[tokio::test]
+async fn a_refusal_without_a_credential_is_kept_as_received() {
+    let body = r#"{ "message":"no access for HOST_TEST_KEYS" }"#;
+    let (detail, record, response) = refused("AccessDeniedException", body).await;
+    assert!(
+        detail.ends_with("bedrock:AccessDeniedException"),
+        "{detail}"
+    );
+    assert!(record.contains("no access for HOST_TEST_KEYS"));
+    assert_eq!(response, body);
+}

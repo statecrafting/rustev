@@ -677,6 +677,13 @@ spec stays `complete`. No document, schema or public type changes;
 malformed answer names its kind and place (spec 002, 3.2.6). Test:
 `integrations/rustev-remote-http/tests/conformance.rs`.
 
+**2026-12-27, code (wording of 3.9 items 1 and 4 to follow by amendment).** What
+an exchange retains and supplies holds no credential and no principal
+reference. A value under 16 bytes that may be the wire's own word stays where it
+is a bare number or literal, or a whole member name of letters and `_` or of
+under four bytes. Tests: `integrations/rustev-remote-http/tests/principal.rs`,
+`acquire.rs` and `context_client.rs`, and the unit tests of `src/http.rs`.
+
 ## Verification
 
 Run by `make verify` (009 is in `VERIFIED_SPECS`).
