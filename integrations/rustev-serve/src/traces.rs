@@ -79,7 +79,11 @@ impl Drop for Guard {
 }
 
 /// Run `work` as `decision`'s own task.
-pub(crate) async fn own<F: Future>(decision: String, trace: Option<String>, work: F) -> F::Output {
+pub(crate) async fn own<F: std::future::Future>(
+    decision: String,
+    trace: Option<String>,
+    work: F,
+) -> F::Output {
     OWN.scope((decision, trace), work).await
 }
 
