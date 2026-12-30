@@ -457,6 +457,7 @@
         "src/jsonl.rs",
         "src/lib.rs",
         "src/metrics.rs",
+        "src/options.rs",
         "src/otlp.rs",
         "src/otlp_http_client.rs",
         "src/project.rs",

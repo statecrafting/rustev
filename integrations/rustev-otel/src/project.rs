@@ -17,7 +17,7 @@ use rustev_contract::acquisition_record::{
     AcquisitionRecord, AcquisitionResult, TierOutcome,
 };
 use rustev_contract::actionability::{Action, Cause, Override, Refusal, Remediation};
-use rustev_contract::definition::{Operation, ProvenanceClass, StepBody};
+use rustev_contract::definition::{Operation, StepBody};
 use rustev_contract::evidence::{
     CheckResult, Corroboration, EvidenceRecord, InputStatus, StepEvidence, StepStatus,
 };
@@ -36,7 +36,9 @@ use rustev_contract::ranking::RankMode;
 use rustev_contract::ranking_result::{
     CycleCount, RankingEvidence, Selection, SelectionBackfill, SelectionModel, SelectionOrigin,
 };
-use rustev_contract::redaction::{Applied, FieldClass, Redactor, lineage_class, truncate_value};
+use rustev_contract::redaction::{
+    Applied, FieldClass, RedactionPolicy, Redactor, ValueShape, truncate_value, value_classes,
+};
 use rustev_contract::remote::{Disclosure, ExchangeRecord, MemberOutcome};
 use rustev_contract::run::{
     AttemptEnd, AttemptRecord, Cancellation, Charge, CoreEvidence, CostBound, RecordedExecution,
@@ -54,6 +56,7 @@ use rustev_contract::trace_fields::{
 use serde::Serialize;
 
 use crate::ids::{IdSource, hex};
+use crate::options;
 
 /// Events kept per span (3.5.5); the excess is counted in `rustev.events_cut`.
 pub const MAX_EVENTS_PER_SPAN: usize = 128;
@@ -444,6 +447,29 @@ impl<'a> Ctx<'a> {
                 .is_some_and(|e| rows(e, step).any(|s| s.ranking.is_some()))
     }
 
+    /// Whether `step` screens an input, also when neither a plan nor evidence
+    /// says so: an authored step id has no colon (spec 035), so `screen:`
+    /// begins only a lowered input screening's.
+    fn screens_input(&self, step: &str) -> bool {
+        self.is_screen(step) || self.plan.is_none() && step.starts_with("screen:")
+    }
+
+    /// Whether the instance of `r`, a request of `step`, is a screened item
+    /// or a ranking's, which no span states (spec 081, 3.8.3). Without a plan
+    /// the planner's form of the instance says that a request ranks.
+    fn withholds_instance(&self, step: &str, r: Option<&RequestRecord>) -> bool {
+        self.screens_input(step)
+            || self.is_rank(step)
+            || self.plan.is_none() && r.is_some_and(|r| rank_request(r).is_some())
+    }
+
+    /// Whether the attempt ids of `r`, a request of `step`, hold an item's or
+    /// a candidate's id (spec 081, 3.8.3).
+    fn withholds_attempt_id(&self, step: &str, r: &RequestRecord) -> bool {
+        self.screens_input(step) && !r.instance.is_empty()
+            || (self.is_rank(step) || self.plan.is_none()) && rank_request(r) == Some("cand")
+    }
+
     /// Whether one span holds every request of `step`.
     fn one_span(&self, step: &str) -> bool {
         self.is_generate(step) || self.is_screen(step) || self.is_rank(step)
@@ -511,27 +537,57 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    /// The provenance classes of the judgment lineage's inputs; an input
-    /// with no recorded provenance counts as the most restrictive class.
-    fn lineage_inputs(&self) -> Vec<ProvenanceClass> {
+    /// The class of a judgment value of `shape`: the strictest under the
+    /// policy of everything its lineage was made from (028, 3.3.2).
+    fn value_class(&self, policy: &RedactionPolicy, shape: ValueShape) -> FieldClass {
+        self.value_class_with(policy, shape, Some(&BTreeSet::new()))
+    }
+
+    /// The same for a value whose options came from the inputs `options`,
+    /// which its lineage does not name; `None` when their source is unknown.
+    fn value_class_with(
+        &self,
+        policy: &RedactionPolicy,
+        shape: ValueShape,
+        options: Option<&BTreeSet<String>>,
+    ) -> FieldClass {
         let Some(ev) = self.evidence else {
-            return vec![];
+            return FieldClass::AttributedClaim;
         };
-        ev.judgment
-            .lineage
-            .inputs
-            .iter()
-            .map(|field| {
-                ev.inputs
-                    .iter()
-                    .find(|i| &i.field == field)
-                    .and_then(|i| match &i.status {
-                        InputStatus::Resolved { provenance, .. } => Some(*provenance),
-                        InputStatus::Unresolved(_) => None,
-                    })
-                    .unwrap_or(ProvenanceClass::AttributedClaim)
-            })
-            .collect()
+        let lineage = &ev.judgment.lineage;
+        let inputs = lineage.inputs.iter().chain(options.into_iter().flatten());
+        let mut classes = value_classes(
+            shape,
+            ev,
+            inputs.map(String::as_str),
+            lineage.steps.iter().map(String::as_str),
+        );
+        if options.is_none() {
+            classes.insert(FieldClass::AttributedClaim);
+        }
+        policy.strictest_class(classes)
+    }
+
+    /// The class of the parameter `name` of the proposal `action`.
+    fn param_class(
+        &self,
+        policy: &RedactionPolicy,
+        action: &str,
+        name: &str,
+        v: &OutValue,
+    ) -> FieldClass {
+        let mut shape = ValueShape::from(v);
+        let mut given = Some(BTreeSet::new());
+        if options::has_option(v)
+            && let Some(ev) = self.evidence
+        {
+            given = options::inputs(self.plan, ev, action, name);
+            let declared = given.as_ref().is_some_and(BTreeSet::is_empty);
+            if shape == ValueShape::Closed && !declared {
+                shape = ValueShape::Other;
+            }
+        }
+        self.value_class_with(policy, shape, given.as_ref())
     }
 }
 
@@ -561,9 +617,13 @@ fn is_screen_items(plan: &Plan, step: &str) -> bool {
 
 /// What a request of a model ranking presents, by the planner's instance
 /// name (spec 039, 3.5): `perm/<order>`, `cand/<candidate id>` or
-/// `pair/<comparison>/<order>`.
+/// `pair/<comparison>/<order>`. `None` for an instance of another form.
 fn rank_request(r: &RequestRecord) -> Option<&str> {
-    r.instance.first()?.split('/').next()
+    let [instance] = &r.instance[..] else {
+        return None;
+    };
+    let (form, _) = instance.split_once('/')?;
+    ["perm", "cand", "pair"].contains(&form).then_some(form)
 }
 
 /// Whether a selection of this decision took an entry from its backfill.
@@ -634,26 +694,21 @@ fn unresolved_parts(u: &Unresolved) -> (&'static str, Option<&[String]>, Option<
     (u.kind().name(), fields, detail)
 }
 
-/// An outcome parameter as an attribute value, and whether it is a boolean
-/// or enum (3.3.2). Scalars keep their kind; a composite value is its
+/// An outcome parameter as an attribute value. Scalars keep their kind; a composite value is its
 /// record canonical JSON, never converted.
-fn param_value(v: &OutValue) -> (TraceValue, bool) {
+fn param_value(v: &OutValue) -> TraceValue {
     match v {
-        OutValue::Bool(b) => (TraceValue::Bool(*b), true),
-        OutValue::Enum(s) => (TraceValue::Str(s.clone()), true),
-        OutValue::Integer(i) => (TraceValue::Int(*i), false),
-        OutValue::Text(s) => (TraceValue::Str(s.clone()), false),
-        OutValue::Decimal(d) => (TraceValue::Str(d.to_string()), false),
-        OutValue::Timestamp(t) => (TraceValue::Int(t.as_ms()), false),
-        OutValue::Duration(d) => (num(d.0), false),
-        other => (
-            TraceValue::Str(
-                rustev_contract::canonical::record_canonical_bytes(other)
-                    .ok()
-                    .and_then(|b| String::from_utf8(b).ok())
-                    .unwrap_or_else(|| "null".into()),
-            ),
-            false,
+        OutValue::Bool(b) => TraceValue::Bool(*b),
+        OutValue::Enum(s) | OutValue::Text(s) => TraceValue::Str(s.clone()),
+        OutValue::Integer(i) => TraceValue::Int(*i),
+        OutValue::Decimal(d) => TraceValue::Str(d.to_string()),
+        OutValue::Timestamp(t) => TraceValue::Int(t.as_ms()),
+        OutValue::Duration(d) => num(d.0),
+        other => TraceValue::Str(
+            rustev_contract::canonical::record_canonical_bytes(other)
+                .ok()
+                .and_then(|b| String::from_utf8(b).ok())
+                .unwrap_or_else(|| "null".into()),
         ),
     }
 }
@@ -895,7 +950,7 @@ pub fn project(
                 };
                 let line = drafts.len();
                 let genai = attempt_attributes(&mut d, att, r, retry_index, operation, input);
-                if per_item || rank && rank_request(r) == Some("cand") {
+                if ctx.withholds_attempt_id(step_id, r) {
                     // The attempt id holds the item or candidate id, which
                     // is never exported (spec 081, 3.8.3).
                     d.b.remove("rustev.attempt.id");
@@ -1261,11 +1316,13 @@ fn root_attributes(
                         PlanMetadata,
                         action.as_str().into(),
                     );
-                    let inputs = ctx.lineage_inputs();
-                    for (name, v) in params {
-                        let (value, bool_or_enum) = param_value(v);
-                        let class = lineage_class(bool_or_enum, inputs.iter().copied());
-                        b.put(&format!("{PARAM_PREFIX}{name}"), class, value);
+                    let policy = b.redactor.policy();
+                    let classes: Vec<_> = params
+                        .iter()
+                        .map(|(name, v)| ctx.param_class(policy, action, name, v))
+                        .collect();
+                    for ((name, v), class) in params.iter().zip(classes) {
+                        b.put(&format!("{PARAM_PREFIX}{name}"), class, param_value(v));
                     }
                     "propose"
                 }
@@ -1413,8 +1470,7 @@ fn step_attributes(
         .first()
         .map(|s| &s.instance)
         .or(req.map(|r| &r.instance));
-    if let Some(inst) =
-        instance.filter(|i| !i.is_empty() && !ctx.is_screen(step_id) && !ctx.is_rank(step_id))
+    if let Some(inst) = instance.filter(|i| !i.is_empty() && !ctx.withholds_instance(step_id, req))
     {
         b.put("rustev.step.instance", Id, strs(inst));
     }
@@ -1500,6 +1556,7 @@ fn step_attributes(
         }
         if let Some(from) = r.supplied_from()
             && let Some(id) = from.reused_from
+            && !ctx.withholds_attempt_id(step_id, r)
         {
             b.put("rustev.step.reused_from", Id, id.into());
         }
@@ -2223,7 +2280,7 @@ fn policy_attributes(b: &mut SpanBuilder<'_>, ev: &EvidenceRecord, ctx: &Ctx<'_>
     let Outcome::Propose { params, .. } = &j.outcome else {
         return;
     };
-    let inputs = ctx.lineage_inputs();
+    let class = ctx.value_class(b.redactor.policy(), ValueShape::Other);
     let mut excluded = None::<u64>;
     let mut truncated = None::<u64>;
     let mut excl = |b: &mut SpanBuilder<'_>, list: &[rustev_contract::judgment::Excluded]| {
@@ -2248,7 +2305,6 @@ fn policy_attributes(b: &mut SpanBuilder<'_>, ev: &EvidenceRecord, ctx: &Ctx<'_>
             }
             OutValue::Ranking(r) => {
                 excl(b, &r.excluded);
-                let class = lineage_class(false, inputs.iter().copied());
                 for e in &r.entries {
                     b.event(
                         event::POSITION,

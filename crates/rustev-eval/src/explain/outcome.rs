@@ -1,6 +1,6 @@
 use super::facts::{Builder, CORE, J, matched, strings};
 use super::*;
-use rustev_contract::redaction::FieldClass as C;
+use rustev_contract::redaction::{FieldClass as C, ValueShape};
 use serde_json::Value;
 
 pub(super) fn build(b: &mut Builder<'_>) -> Result<Answer, ExplainError> {
@@ -26,9 +26,8 @@ pub(super) fn build(b: &mut Builder<'_>) -> Result<Answer, ExplainError> {
             "outcome has no spec 040 answer variant",
         ));
     };
-    let lineage = b.lineage();
     let class = if kind == "proposed" {
-        b.value_class(lineage.as_ref(), false)
+        b.value_class(None, ValueShape::Text)
     } else {
         C::Enum
     };

@@ -217,6 +217,7 @@ mod tests {
             .into(),
             absent: Default::default(),
             plan: None,
+            recorded: None,
             side: serde_json::from_value(
                 json!({"name":"a","form":"bundle","record":{"digest":digest},
                 "plan":null,"bundle":digest,"capture":null,"decision_id":"d","plan_id":digest}),

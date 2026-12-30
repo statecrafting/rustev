@@ -1308,6 +1308,16 @@ was written is exported when a later one finds the file full (3.8.4, 3.10.2):
 `TelemetryExporter::export_trees`, provided, answers for each tree. Tests:
 `integrations/rustev-otel/tests/whole_trees.rs`.
 
+**2026-12-27, code (wording of 3.3.1 and 3.3.2 to follow by amendment).** A
+judgment value takes the strictest class of everything it was made from:
+inputs, acquired items, value metadata and model steps. The contract's
+`value_classes` and `RedactionPolicy::strictest_class` hold the rule for the
+projection and for spec 040. An enum value whose options an input supplied to
+an extraction takes that input's class; an option the plan declares stays
+`enum`; without the plan the source is unknown. The projection reads the source
+from the registered plan (`src/options.rs`). Tests: `tests/redaction.rs` in the
+contract, and `tests/projection.rs` and `tests/step_kinds.rs` here.
+
 ## Decisions at approval
 
 Each open point of #70 and of the work order, with the answer this spec

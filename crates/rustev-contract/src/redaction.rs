@@ -16,8 +16,12 @@ use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 
+use crate::acquisition_record::AcquisitionOutcome;
 use crate::definition::ProvenanceClass;
+use crate::evidence::{EvidenceRecord, InputStatus, StepStatus};
+use crate::grade::ValueMeta;
 use crate::ids::RedactionPolicyId;
+use crate::judgment::{Derivation, OutValue};
 use crate::limits::DESCRIPTOR_V1;
 use crate::trace::{Mark, TraceAttr, TraceValue};
 use crate::trace_fields::{self, ClassRule};
@@ -167,7 +171,9 @@ impl From<ProvenanceClass> for FieldClass {
 /// `attributed-claim`, `third-party`, `user-supplied`, `model-derived`,
 /// `authenticated-app-field`, `system-of-record`; a value whose lineage has
 /// no input is `plan-metadata`. It never assigns a class less restrictive
-/// than an input the value may copy.
+/// than an input the value may copy. It knows the inputs only: a caller that
+/// holds the record uses [`value_classes`], which also reads what the steps
+/// of the lineage were made from.
 pub fn lineage_class(
     bool_or_enum: bool,
     inputs: impl IntoIterator<Item = ProvenanceClass>,
@@ -189,6 +195,146 @@ pub fn lineage_class(
         .find(|c| present.contains(c))
         .map(|c| FieldClass::from(*c))
         .unwrap_or(FieldClass::PlanMetadata)
+}
+
+/// What a judgment value can hold, for [`value_classes`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ValueShape {
+    /// One boolean, or one option the plan declares. An option an extraction
+    /// step took from an input is [`ValueShape::Other`], and that input is one
+    /// the value was made from.
+    Closed,
+    /// Text, item ids, or a composite with either in it.
+    Text,
+    /// Any other value: numbers, times, `none`, composites of these.
+    Other,
+}
+
+/// An enum value alone does not say who declared its option: this answers
+/// [`ValueShape::Closed`], and a caller that finds an input supplied it, or
+/// cannot find out, classes it as [`ValueShape::Other`].
+impl From<&OutValue> for ValueShape {
+    fn from(v: &OutValue) -> Self {
+        fn text(v: &OutValue) -> bool {
+            match v {
+                OutValue::Text(_)
+                | OutValue::Filtered(_)
+                | OutValue::Shortlist(_)
+                | OutValue::Ranking(_)
+                | OutValue::Selection(_) => true,
+                OutValue::Attributed { value, .. } => text(value),
+                OutValue::List(items) => items.iter().any(text),
+                OutValue::Record(fields) => fields.values().any(text),
+                _ => false,
+            }
+        }
+        match v {
+            OutValue::Bool(_) | OutValue::Enum(_) => ValueShape::Closed,
+            v if text(v) => ValueShape::Text,
+            _ => ValueShape::Other,
+        }
+    }
+}
+
+/// The classes of everything a judgment value was made from (3.3.2), read
+/// from the record alone. `inputs` and `steps` are the value's lineage,
+/// transitively closed as [`crate::judgment::Lineage`] is.
+///
+/// A closed value is `enum`. Any other value takes the recorded provenance
+/// of each input, of each item an acquisition step received, and of each
+/// step's value metadata; `model-derived` for a model step's result; and
+/// `generated-text` for text when an extraction or generation step is in
+/// the lineage. A source the record does not establish (an input or an
+/// acquisition without provenance, a step the record does not hold) is
+/// `attributed-claim`, the most restrictive provenance class. A value with
+/// an empty lineage, or whose steps read no input and no source, is
+/// `plan-metadata`.
+///
+/// [`RedactionPolicy::strictest_class`] picks the one to apply.
+pub fn value_classes<'a>(
+    shape: ValueShape,
+    evidence: &EvidenceRecord,
+    inputs: impl IntoIterator<Item = &'a str>,
+    steps: impl IntoIterator<Item = &'a str>,
+) -> BTreeSet<FieldClass> {
+    if shape == ValueShape::Closed {
+        return [FieldClass::Enum].into();
+    }
+    let mut out = BTreeSet::new();
+    for name in inputs {
+        let input = evidence.inputs.iter().find(|i| i.field == name);
+        match input.map(|i| &i.status) {
+            Some(InputStatus::Resolved { provenance, .. }) => {
+                out.insert(FieldClass::from(*provenance));
+            }
+            _ => {
+                out.insert(FieldClass::AttributedClaim);
+            }
+        }
+        if let Some(meta) = input.and_then(|i| i.meta.as_ref()) {
+            meta_classes(meta, &mut out);
+        }
+    }
+    for step in steps {
+        // A lineage entry may name one field of a step, `step/field`.
+        let step = step.split('/').next().unwrap_or(step);
+        let mut known = false;
+        for a in evidence.acquisitions.iter().flatten() {
+            if a.step != step {
+                continue;
+            }
+            known = true;
+            let mut stated = !a.items.is_empty();
+            for item in &a.items {
+                let mut classes = BTreeSet::new();
+                meta_classes(&item.meta, &mut classes);
+                stated &= !classes.is_empty();
+                out.append(&mut classes);
+            }
+            if !stated && !matches!(a.outcome, AcquisitionOutcome::Skipped { .. }) {
+                out.insert(FieldClass::AttributedClaim);
+            }
+        }
+        let model_text = evidence.extraction.iter().flatten().any(|e| e.step == step)
+            || evidence.generation.iter().flatten().any(|g| g.step == step);
+        if model_text {
+            known = true;
+            out.insert(FieldClass::ModelDerived);
+            if shape == ValueShape::Text {
+                out.insert(FieldClass::GeneratedText);
+            }
+        }
+        for row in evidence.steps.iter().filter(|s| s.step == step) {
+            known = true;
+            if let Some(meta) = &row.meta {
+                meta_classes(meta, &mut out);
+            }
+            if let StepStatus::Resolved {
+                derivation: Derivation::ModelDerived,
+                ..
+            } = row.status
+            {
+                out.insert(FieldClass::ModelDerived);
+            }
+        }
+        if !known {
+            out.insert(FieldClass::AttributedClaim);
+        }
+    }
+    if out.is_empty() {
+        out.insert(FieldClass::PlanMetadata);
+    }
+    out
+}
+
+/// Every provenance class `meta` states, its parts included.
+fn meta_classes(meta: &ValueMeta, out: &mut BTreeSet<FieldClass>) {
+    out.extend(meta.provenance.iter().map(|p| FieldClass::from(*p)));
+    let parts = meta.fields.iter().flat_map(BTreeMap::values);
+    let parts = parts.chain(meta.items.iter().flatten());
+    for part in parts.chain(meta.entries.iter().flat_map(BTreeMap::values)) {
+        meta_classes(part, out);
+    }
 }
 
 /// What happens to a field's value on export (3.4.1).
@@ -446,6 +592,25 @@ impl RedactionPolicy {
             .unwrap_or_else(|| class.default_action())
     }
 
+    /// The strictest of `classes` under this policy (3.3.2): the one whose
+    /// class action withholds most; among equals the first in the order
+    /// `generated-text`, `attributed-claim`, `third-party`, `user-supplied`,
+    /// `model-derived`, `authenticated-app-field`, `system-of-record`, then
+    /// any other. `plan-metadata` when `classes` is empty.
+    pub fn strictest_class(&self, classes: impl IntoIterator<Item = FieldClass>) -> FieldClass {
+        let given: BTreeSet<FieldClass> = classes.into_iter().collect();
+        LINEAGE_CLASSES
+            .iter()
+            .chain(FieldClass::ALL.iter())
+            .filter(|c| given.contains(c))
+            .copied()
+            .reduce(|best, c| {
+                let (held, new) = (self.class_action(best), self.class_action(c));
+                if held.stricter(new) == held { best } else { c }
+            })
+            .unwrap_or(FieldClass::PlanMetadata)
+    }
+
     fn override_for(&self, field: &str) -> Option<Action> {
         self.fields
             .iter()
@@ -528,16 +693,17 @@ impl RedactionPolicy {
     }
 }
 
-/// Every class the lineage rule can assign (3.3.2).
-const LINEAGE_CLASSES: [FieldClass; 8] = [
-    FieldClass::Enum,
-    FieldClass::PlanMetadata,
+/// Every class the lineage rule can assign (3.3.2), most restrictive first.
+const LINEAGE_CLASSES: [FieldClass; 9] = [
+    FieldClass::GeneratedText,
     FieldClass::AttributedClaim,
     FieldClass::ThirdParty,
     FieldClass::UserSupplied,
     FieldClass::ModelDerived,
     FieldClass::AuthenticatedAppField,
     FieldClass::SystemOfRecord,
+    FieldClass::Enum,
+    FieldClass::PlanMetadata,
 ];
 
 fn check_truncate(entry: &str, action: Action) -> Result<(), PolicyError> {

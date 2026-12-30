@@ -127,7 +127,7 @@ mod tests {
                 "outcome":{"propose":{"action":"send", "params":{"a":{"text":"écho"},"b":{"text":"second"}}}},
                 "trace":[],"notices":[],"derivation":"exact-derived","lineage":{"inputs":[],"steps":[]}
             }}}}))].into(),
-            absent: Default::default(), plan: None,
+            absent: Default::default(), plan: None, recorded: None,
             side: serde_json::from_value(json!({"name":"a","form":"record","record":{"digest":digest},
                 "plan":null,"bundle":null,"capture":null,"decision_id":"d","plan_id":digest})).unwrap(),
         };
