@@ -343,6 +343,29 @@ fn vocabulary_values(v: &Expr, ty: &ExtractionType, step: &Extract) -> Result<()
     }
 }
 
+/// The base references of the inputs the rules of each field can read, those
+/// of its conditions included (spec 070, 3.4.4).
+pub(crate) fn field_inputs(program: &ExtractRules) -> BTreeMap<&str, BTreeSet<String>> {
+    program
+        .fields
+        .iter()
+        .map(|f| {
+            let mut names = BTreeSet::new();
+            for r in &f.rules {
+                condition_sources(&r.when, &mut names);
+                value_sources(&r.then, &mut names);
+            }
+            let inputs = program
+                .sources
+                .iter()
+                .filter(|s| names.contains(s.name.as_str()))
+                .map(|s| crate::expr::base_ref_v2(&s.reference))
+                .collect();
+            (f.field.as_str(), inputs)
+        })
+        .collect()
+}
+
 /// The paths of the extract fields a `vocabulary_after` rule can fill, as
 /// `(field, subfield)`: their values are graded `hint` (spec 070, 3.8.2).
 pub fn hint_paths(program: &ExtractRules) -> BTreeSet<(String, Option<String>)> {

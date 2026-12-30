@@ -129,7 +129,7 @@
       }
     ],
     "sectionDigests": {
-      "033-provenance-conditional-rules-and-actionable-outcomes-amends-002-and-006": "05435d70ae8142e717ab5242b513f35e696836c6f14eb9da901ca86e2b61c6db",
+      "033-provenance-conditional-rules-and-actionable-outcomes-amends-002-and-006": "bdfb69aa8e38cd0a4958497748844f59e07a84a6853378c5b517ffa86064cdb3",
       "1-purpose": "3f29e160e1f528730995f1d3485e5d734becd4da175391f91e0519a65618231e",
       "2-1-binding-principles-of-76": "dd20445f4d5dcab10d699ca800a441225bde9534a11dea3ad0b52decac3e7b47",
       "2-territory": "170894fab17e2c9874ac3e54df628ecee26620b90061bfd126a77c4cc85b8bd3",
@@ -150,7 +150,7 @@
       "5-observable-negative-cases": "0c445bfb7674290de4d6391a17e2d869b04c6bba052464979d34ec5fc35ab113",
       "acceptance": "b641889d14003c48eece9936b067885c16f6d569c44c637876c8c987a6ab7fe8",
       "decisions-at-approval": "4b72d6b78048ffbfc966f689ced5a540635e9029fb9417d24c4d5d4adc102d65",
-      "implementation-record": "95a9cf38af4e7ea4d142278f2d90067bd9d5f74e2a1974149f4c498a940118b4",
+      "implementation-record": "e0ef658a4ca736e67ad77a4bf9355e251e276b54a929aee8cecc0513fddea002",
       "verification": "c9d48ef39f738cdb3d7db79e5d8c0c4860f21f11efaabf3ec231914ee4f93589"
     },
     "sectionHeadings": [
@@ -183,6 +183,6 @@
     "summary": "An amendment of approved specs 002 and 006, for #76 child B3. A definition may declare which provenance classes the caller controls, input checks whose consequence on failure depends on the provenance of the value tested (refuse, drop the field, relax a named constraint group, downgrade its grade, abstain, escalate, or continue with a notice), exhaustive over the classes the input accepts, and policy conditions over provenance. Every unresolved outcome, refusal and notice of such a plan carries who can act on it, a typed remediation, its causes with provenance, and whether retrying can succeed; who can act is computed from the causes, and an author may only move it away from the caller, never toward it. Adds the `needs_input` outcome with declared, literal questions and a continuation digest, and documents how hosts map outcomes to transport semantics. Adds to the #76 track versions `rustev.definition/2`, `rustev.plan/3` and `rustev.evidence/2`, and introduces `rustev.judgment/2`; plans using no construct of this spec keep their bytes and `PlanId`. Approved (A-30); implemented, with the Node binding's conformance item awaiting spec 027.\n",
     "title": "Provenance-conditional rules and actionable outcomes (amends 002 and 006)"
   },
-  "shardHash": "94e5ee56317981fd6b70cb12757a9dad69d33f6b87a58edb81e16c97115bffd3",
+  "shardHash": "198345f9bf493b239046ce7ec646506d51690446fcefbd97689c73b7297bc6a3",
   "specVersion": "1.11.0"
 }

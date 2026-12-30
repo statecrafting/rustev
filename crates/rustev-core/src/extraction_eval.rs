@@ -503,6 +503,10 @@ impl Evaluation<'_> {
                 .collect()
         });
         let mut fallback_reads = BTreeMap::new();
+        // Under `rules_first` the rules decide whether the model is asked for
+        // a field, so what they read for it enters its lineage even when no
+        // rule applied (spec 070, 3.4.4).
+        let mut rule_reads = BTreeMap::new();
         let fallback = match &b.fallback {
             BoundExtractionFallback::None => FallbackIdentity::None,
             BoundExtractionFallback::Bound { identity, .. } if rules_first.is_some() => {
@@ -513,6 +517,7 @@ impl Evaluation<'_> {
                         .iter()
                         .find(|r| r.field.evidence.name == declared.name)
                         .expect("a rules field per declared field");
+                    rule_reads.insert(declared.name.clone(), rule.sources_read.clone());
                     // A runtime exact-step withholding of a source a rules
                     // value read leaves it unavailable (038 3.11.4).
                     let withheld_read = rule.sources_read.iter().any(|r| {
@@ -574,10 +579,12 @@ impl Evaluation<'_> {
             self.extraction
                 .distributions
                 .insert(path.clone(), field.evidence.distribution.clone());
+            let name = &field.evidence.name;
             let reads = fallback_reads
-                .get(&field.evidence.name)
+                .get(name)
                 .unwrap_or(&b.projection)
                 .iter()
+                .chain(rule_reads.get(name).into_iter().flatten())
                 .map(|r| crate::expr::base_ref_v2(r))
                 .collect::<Vec<_>>();
             let mut lineage = self.lineage_of(&reads);
@@ -602,6 +609,9 @@ impl Evaluation<'_> {
                 field.value.clone().unwrap_or(Value::Null),
             );
         }
+        let names: Vec<_> = values.keys().map(String::as_str).collect();
+        let lineage = self.extract_lineage(id, &names);
+        self.lineage.insert(format!("step:{id}"), lineage);
         let value = Value::Record(values);
         self.exact_values.insert(id.into(), value.clone());
         self.exact.insert(id.into(), Ok(value));
@@ -620,6 +630,40 @@ impl Evaluation<'_> {
                 fields: fields.into_iter().map(|f| f.evidence).collect(),
             },
         );
+    }
+
+    /// The lineage of `fields` of the extract step `id`: everything the step
+    /// reads, and what the rules read for those fields, which need not be
+    /// projected (spec 070, 3.4.2 and 3.4.4).
+    fn extract_lineage(&self, id: &str, fields: &[&str]) -> Lineage {
+        let own: Vec<_> = fields
+            .iter()
+            .filter_map(|f| self.lineage.get(&format!("step:{id}/{f}")).cloned())
+            .collect();
+        self.lineage_with(&self.compiled.info.deps[id], &own)
+    }
+
+    /// The lineage of the accept step `id`: that of each reference it makes,
+    /// where a field of an extract step brings its own reads and not those
+    /// of its siblings.
+    pub(super) fn accept_lineage(&self, id: &str, a: &AcceptModelDerived) -> Lineage {
+        let mut deps = Vec::new();
+        let mut read = vec![Lineage {
+            steps: vec![id.into()],
+            ..Lineage::default()
+        }];
+        for r in crate::extraction_compile::accept_refs(a) {
+            let base = crate::expr::base_ref_v2(&r);
+            let field = base
+                .strip_prefix("step:")
+                .filter(|s| self.extraction.evidence.contains_key(*s))
+                .zip(r.strip_prefix(&base).and_then(|p| p.split('/').nth(1)));
+            match field {
+                Some((step, name)) => read.push(self.extract_lineage(step, &[name])),
+                None => deps.push(base),
+            }
+        }
+        self.lineage_with(&deps, &read)
     }
 
     /// Spec 070, 3.8.2: every present value of a field (or record subfield)

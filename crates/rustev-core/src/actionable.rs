@@ -754,7 +754,8 @@ fn extend_once(
     }
 }
 
-/// Every input a step reads, transitively, in name order.
+/// Every input a step reads, transitively, in name order. A field that is a
+/// node of `deps` is read on its own, any other as its whole step.
 fn lineage(step: &str, deps: &BTreeMap<String, Vec<String>>) -> Vec<String> {
     let mut out = BTreeSet::new();
     let mut stack = vec![step.to_string()];
@@ -767,7 +768,10 @@ fn lineage(step: &str, deps: &BTreeMap<String, Vec<String>>) -> Vec<String> {
             if let Some(n) = d.strip_prefix("input:") {
                 out.insert(n.split('/').next().unwrap_or(n).to_string());
             } else if let Some(x) = d.strip_prefix("step:") {
-                stack.push(crate::expr::split_step(x).0);
+                stack.push(match deps.contains_key(x) {
+                    true => x.to_string(),
+                    false => crate::expr::split_step(x).0,
+                });
             }
         }
     }
