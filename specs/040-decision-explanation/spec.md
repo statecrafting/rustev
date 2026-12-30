@@ -1263,6 +1263,14 @@ values are classed by the lineage rule of spec 028, 3.3.2, as the contract's
 `value_classes` states it (3.13.2). Test: `tests/explain_redaction.rs` in
 `rustev-eval`.
 
+**2026-12-27, code (wording of 3.13.2 and 3.13.3 to follow by amendment).**
+Under a policy, a path stops before a withheld name or number, a digest or an
+identity is shown whole or withheld whole, the host's label of an input's source
+is an `id`, and an answer that would state a withheld kind or name is
+`not_available`. A comparison's result stays while its own class is allowed.
+The document schema is unchanged. Tests: `explain_redaction.rs`,
+`explain_order.rs` and `generation_replay.rs` in `crates/rustev-eval/tests/`.
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child

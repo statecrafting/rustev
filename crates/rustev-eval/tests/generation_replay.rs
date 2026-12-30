@@ -246,6 +246,7 @@ async fn generation_supply_without_recorded_origin_is_incomparable() {
 #[tokio::test]
 async fn an_explanation_cites_a_supply_by_its_sequence_number() {
     use rustev_contract::explanation::{Claim, Explanation, Query, RefusalCode};
+    use rustev_contract::redaction::{Action, FieldClass, RedactionPolicy};
     use rustev_contract::replay::ReplayBundle;
     use rustev_eval::explain::{Evidence, ExplainOptions, explain, explain_diff};
 
@@ -276,20 +277,24 @@ async fn an_explanation_cites_a_supply_by_its_sequence_number() {
             .iter()
             .filter(|f| f.claim == claim)
             .flat_map(|f| f.cites.iter().map(|c| c.as_str().to_string()))
-            .filter(|c| c.contains("supply/"))
             .collect()
     };
-    let diff = |a: &ReplayBundle, b: &ReplayBundle| {
+    let diff_under = |a: &ReplayBundle, b: &ReplayBundle, options: &ExplainOptions| {
         let (a, b) = (a.record_canonical().unwrap(), b.record_canonical().unwrap());
         let mut out = vec![];
         let cell = std::cell::RefCell::new(&mut out);
         evidence(&a, &|a| {
             evidence(&b, &|b| {
-                let e = explain_diff(a, b, &ExplainOptions::default()).unwrap();
+                let e = explain_diff(a, b, options).unwrap();
                 cell.borrow_mut().extend(cites(&e, Claim::Difference));
             })
         });
         out
+    };
+    let diff = |a: &ReplayBundle, b: &ReplayBundle| {
+        let mut all = diff_under(a, b, &ExplainOptions::default());
+        all.retain(|c| c.contains("supply/"));
+        all
     };
     // The same supply is cited as 0, and as 3 once three entries precede it.
     assert_eq!(
@@ -304,6 +309,22 @@ async fn an_explanation_cites_a_supply_by_its_sequence_number() {
         diff(&bundles[0], &bundles[1]),
         ["a.supply/3:", "b.supply/3:"]
     );
+    // 3.13.3: a sequence number is a number. A policy that withholds numbers
+    // leaves the list the supply is in.
+    let policy = RedactionPolicy {
+        schema: rustev_contract::redaction::REDACTION.into(),
+        classes: [(FieldClass::Number, Action::Drop)].into(),
+        fields: vec![],
+        content_events: vec![],
+    };
+    let options = ExplainOptions {
+        redaction: Some(&policy),
+    };
+    let all = diff_under(&bundles[0], &bundles[1], &options);
+    assert!(!all.iter().any(|c| c.contains("supply/")), "{all:?}");
+    for side in ["a", "b"] {
+        assert!(all.contains(&format!("{side}.bundle:/supplies")), "{all:?}");
+    }
     let Retention::Retained { bytes, .. } = &mut bundles[0].supplies[0].value.retention else {
         panic!("embedded")
     };

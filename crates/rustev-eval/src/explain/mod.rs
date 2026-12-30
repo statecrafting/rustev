@@ -87,6 +87,47 @@ pub fn explain(
 }
 
 fn dispatch(b: &mut facts::Builder<'_>, query: &Query) -> Result<Answer, ExplainError> {
+    use rustev_contract::redaction::FieldClass::{Enum, PlanMetadata};
+    let answer = build_answer(b, query)?;
+    // What the answer itself states: its kind and comparison results, and
+    // the parameter names of its scopes.
+    let named = match &answer {
+        Answer::WhyOutcome(OutcomeAnswer::NotAvailable { .. })
+        | Answer::WhySelected(SelectedAnswer::NotAvailable { .. })
+        | Answer::WhyExcluded(ExcludedAnswer::NotAvailable { .. })
+        | Answer::WhyOrder(OrderAnswer::NotAvailable { .. })
+        | Answer::TextOrigin(_)
+        | Answer::Models(_)
+        | Answer::Diff(_) => return Ok(answer),
+        Answer::WhySelected(SelectedAnswer::Selected { scopes, .. }) => !scopes.is_empty(),
+        Answer::WhyExcluded(ExcludedAnswer::Excluded {
+            scopes: excluded,
+            cuts,
+            selected_in,
+            ..
+        }) => !(excluded.is_empty() && cuts.is_empty() && selected_in.is_empty()),
+        Answer::WhyExcluded(ExcludedAnswer::Cut {
+            cuts, selected_in, ..
+        }) => !(cuts.is_empty() && selected_in.is_empty()),
+        Answer::WhyOrder(OrderAnswer::Ordered { scopes }) => !scopes.is_empty(),
+        _ => false,
+    };
+    let stated: &[_] = if named {
+        &[Enum, PlanMetadata]
+    } else {
+        &[Enum]
+    };
+    let Some(outcome) = b.hidden(stated)? else {
+        return Ok(answer);
+    };
+    Ok(match answer {
+        Answer::WhySelected(_) => Answer::WhySelected(SelectedAnswer::NotAvailable { outcome }),
+        Answer::WhyExcluded(_) => Answer::WhyExcluded(ExcludedAnswer::NotAvailable { outcome }),
+        Answer::WhyOrder(_) => Answer::WhyOrder(OrderAnswer::NotAvailable { outcome }),
+        _ => Answer::WhyOutcome(OutcomeAnswer::NotAvailable { outcome }),
+    })
+}
+fn build_answer(b: &mut facts::Builder<'_>, query: &Query) -> Result<Answer, ExplainError> {
     match query {
         Query::WhyOutcome => outcome::build(b),
         Query::TextOrigin => text::build(b),

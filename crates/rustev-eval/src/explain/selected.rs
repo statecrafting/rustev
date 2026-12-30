@@ -125,15 +125,8 @@ fn selected(b: &mut Builder<'_>, item: &Item) -> Result<SelectedAnswer, ExplainE
             }
         }
         if !facts.is_empty() {
-            // The answer's parameter label follows the plan-metadata policy too.
-            let mut param = Item::String(scope.param);
-            redact::item(&mut param, b.policy, C::PlanMetadata);
-            let param = match param {
-                Item::String(s) => s,
-                Item::Withheld(_) => String::new(),
-            };
             scopes.push(SelectedScope {
-                param,
+                param: redact::cut(b.policy, C::PlanMetadata, &scope.param),
                 value_kind: scope.kind,
                 facts,
             });

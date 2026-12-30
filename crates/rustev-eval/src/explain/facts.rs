@@ -23,6 +23,10 @@ impl Builder<'_> {
     }
     pub fn put(&mut self, mut f: Fact) -> Result<FactId, ExplainError> {
         f.id = format!("f{}", self.facts.len() + 1);
+        redact::cites(&mut f.cites, self.policy);
+        if let Availability::NotAvailable(u) = &mut f.availability {
+            redact::reason(u, self.policy);
+        }
         for cite in &f.cites {
             let role = cite.as_str().split_once(':').map(|x| x.0).unwrap_or("");
             debug_assert!(
@@ -59,6 +63,35 @@ impl Builder<'_> {
             truncated: None,
             cites,
         })
+    }
+    /// The fact a `not_available` answer names when the policy withholds one
+    /// of `classes`, which the answer itself would state. Facts with an
+    /// allowed value stay; one without would only tell which answer it was.
+    pub fn hidden(&mut self, classes: &[FieldClass]) -> Result<Option<FactId>, ExplainError> {
+        let Some(u) = classes
+            .iter()
+            .find_map(|c| redact::withheld(self.policy, *c))
+        else {
+            return Ok(None);
+        };
+        self.facts
+            .retain(|f| f.availability == Availability::Available);
+        for (i, f) in self.facts.iter_mut().enumerate() {
+            f.id = format!("f{}", i + 1);
+        }
+        let path = EvidencePath::parse(&format!("record:{J}/outcome"))
+            .map_err(|e| ExplainError::parse("record", e))?;
+        self.put(Fact {
+            id: String::new(),
+            claim: Claim::Outcome,
+            value: Value::Null,
+            availability: Availability::NotAvailable(u),
+            derivation: None,
+            lineage: None,
+            truncated: None,
+            cites: vec![path],
+        })
+        .map(Some)
     }
     pub fn facet(&mut self, claim: Claim, facet: Facet) -> Result<FactId, ExplainError> {
         self.unavailable(claim, Unavailable::NotRecorded { facet: Some(facet) })
@@ -110,7 +143,17 @@ impl Builder<'_> {
                 bound: DerivationBound::Exact,
             });
         }
-        match redact::apply(&mut f.value, class, self.policy, composite) {
+        let applied = if role == "record" && pointer == format!("{J}/outcome") {
+            redact::outcome(&mut f.value, class, self.policy)
+        } else {
+            let names = if role == "record" && pointer.ends_with("/components") {
+                redact::keys(&f.value, self.policy)
+            } else {
+                Ok(())
+            };
+            names.and_then(|()| redact::apply(&mut f.value, class, self.policy, composite))
+        };
+        match applied {
             Ok(t) => f.truncated = t,
             Err(u) => {
                 f.value = Value::Null;
@@ -269,9 +312,7 @@ impl Builder<'_> {
             l.bound = LineageBound::Exact;
         }
 
-        if redact::withheld(self.policy, FieldClass::PlanMetadata).is_some() {
-            lineage = None;
-        }
+        let lineage = redact::lineage(lineage, self.policy);
         if redact::withheld(self.policy, FieldClass::Enum).is_some() {
             derivation = None;
         }
@@ -282,8 +323,7 @@ impl Builder<'_> {
             f.derivation = derivation;
             f.lineage = lineage;
             f.cites.extend(cites);
-            f.cites.sort();
-            f.cites.dedup();
+            redact::cites(&mut f.cites, self.policy);
             let after = serde_json::to_vec(&f)
                 .map_err(|e| ExplainError::parse("fact", e))?
                 .len();
@@ -305,6 +345,9 @@ pub(super) fn strings(v: &Value) -> Vec<String> {
 }
 pub(super) fn escape(s: &str) -> String {
     s.replace('~', "~0").replace('/', "~1")
+}
+pub(super) fn unescape(s: &str) -> String {
+    s.replace("~1", "/").replace("~0", "~")
 }
 pub(super) fn matched(set: &evidence::Set) -> Option<(usize, String, String)> {
     set.get("record", &format!("{J}/trace"))?

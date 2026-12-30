@@ -170,9 +170,10 @@ fn compare(
         }
     }
     facts.push(b.facet(Claim::Tier, Facet::Tier)?);
+    let param = redact::cut(b.policy, FieldClass::PlanMetadata, &s.param);
     Ok(if let Some(disagrees_with) = disagrees {
         OrderingScope::Disagrees(DisagreeingScope {
-            param: s.param.clone(),
+            param,
             first,
             by,
             consistent: false,
@@ -181,7 +182,7 @@ fn compare(
         })
     } else {
         OrderingScope::Other(OrderScope {
-            param: s.param.clone(),
+            param,
             first,
             by,
             consistent,

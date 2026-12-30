@@ -103,13 +103,43 @@ async fn tie_byte_order_and_model_derivation() {
             let f = fact(&e, Claim::OrderBy);
             assert_eq!(f.availability, Availability::Available);
             assert_eq!(f.value, json!({"by":"tie_break","byte_order":"a<b"}));
+            // 3.13.3: its paths stop before the place of a plan declaration,
+            // and no other part of the answer states the rule.
+            let authored = |p: &EvidencePath| {
+                let (role, pointer) = p.as_str().split_once(':').unwrap();
+                let place = pointer
+                    .strip_prefix("/core/recorded/steps/")
+                    .or_else(|| pointer.strip_prefix("/core/recorded/inputs/"));
+                place.is_some()
+                    || (role == "plan"
+                        && pointer.split('/').any(|part| part.parse::<usize>().is_ok()))
+            };
+            assert!(!f.cites.is_empty());
+            let paths: Vec<_> = e.facts.iter().flat_map(|f| &f.cites).collect();
+            assert!(!paths.iter().any(|p| authored(p)), "{paths:?}");
+            let text = String::from_utf8(e.record_canonical().unwrap()).unwrap();
+            assert!(!text.contains("byte order"), "{text}");
         }
         let policy = withholds(FieldClass::Enum);
         let e = record(&r, &v, plan, order("c-1", "c-2"), Some(&policy));
+        // The answer states a comparison too, so it is withheld with it, and
+        // no fact says there was one.
+        assert_eq!(answer(&e)["kind"], "not_available");
         assert!(matches!(
-            fact(&e, Claim::OrderBy).availability,
-            Availability::NotAvailable(Unavailable::Redacted { .. })
+            &fact(&e, Claim::Outcome).availability,
+            Availability::NotAvailable(Unavailable::Redacted {
+                field_class: FieldClass::Enum,
+                ..
+            })
         ));
+        for claim in [Claim::OrderBy, Claim::Consistent] {
+            assert!(!e.facts.iter().any(|f| f.claim == claim));
+        }
+        let text = String::from_utf8(e.record_canonical().unwrap()).unwrap();
+        assert!(
+            !text.contains("a<b") && !text.contains("tie_break"),
+            "{text}"
+        );
     }
 }
 #[tokio::test]
