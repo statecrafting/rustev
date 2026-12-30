@@ -792,3 +792,71 @@ fn a_refusal_ends_a_pending_acquisition() {
         }
     }
 }
+
+/// Spec 033, I-2: a screener's outage is no caller's cause, so a caller
+/// remediation covers it nowhere; handled apart, it goes to the screener's
+/// party.
+#[test]
+fn a_caller_remediation_covers_no_screener_outage() {
+    let policy = |reasons: serde_json::Value, project: &str| {
+        let mut d = definition();
+        d.inputs.push(
+            serde_json::from_value(json!({"name":"size","type":"integer",
+                "provenance":["user-supplied"],"freshness":"not_required"}))
+            .unwrap(),
+        );
+        d.actionability.as_mut().unwrap().remediations =
+            serde_json::from_value(json!([{"code":"send_text","for":"caller","params":[]}]))
+                .unwrap();
+        model(&mut d, &[project]);
+        let mut fallback = d.policy.rules[0].clone();
+        fallback.id = "fallback".into();
+        d.policy.rules.push(fallback);
+        d.policy.rules[0].when = Cond::TopLabel {
+            step: "model".into(),
+            label: "a".into(),
+        };
+        let mut rest: Vec<ReasonKind> = ReasonKind::ALL
+            .into_iter()
+            .filter(|r| *r != ReasonKind::Skipped)
+            .collect();
+        let named: Vec<ReasonKind> = serde_json::from_value(reasons.clone()).unwrap();
+        rest.retain(|r| !named.contains(r));
+        d.policy.on_unresolved = serde_json::from_value(json!([
+            {"target":"step:model","reasons":{"only":reasons},
+             "action":{"propagate_with":{"remediation":"send_text"}}},
+            {"target":"step:model","reasons":{"only":rest},"action":"propagate"}]))
+        .unwrap();
+        compile(&d, &backends(), &[])
+    };
+    let outage = |c: &Compiled| {
+        let snap = snapshot_text(CANARY);
+        let mut ev = Evaluation::start(c, &snap, ts(NOW)).unwrap();
+        supply(
+            &mut ev,
+            "screen:caller_text:0",
+            &[],
+            Supplied::Failed(Unresolved::DeadlineExceeded),
+        );
+        drain(&mut ev);
+        match ev.finish("outage").unwrap().0.outcome {
+            Outcome::UnresolvedAction {
+                reason: Unresolved::ScreenUnavailable { .. },
+                action,
+            } => action,
+            other => panic!("{other:?}"),
+        }
+    };
+    let both = json!(["missing_evidence", "screen_unavailable"]);
+    match policy(both.clone(), "input:request") {
+        Ok(c) => panic!("compiled: {:?}", outage(&c)),
+        Err(e) => {
+            assert_eq!(e.category as u8, 17, "{e}");
+            assert_eq!(e.subject, "policy:on_unresolved[0]");
+        }
+    }
+    let apart = policy(json!(["missing_evidence"]), "input:request").unwrap();
+    assert_eq!(outage(&apart).addressed_to, Party::Upstream);
+    // A step that reads no screened text is never unavailable.
+    policy(both, "input:size").unwrap();
+}

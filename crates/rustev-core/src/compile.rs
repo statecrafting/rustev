@@ -2313,15 +2313,19 @@ fn compile_generation(
         );
     }
     check_policy(def, &input_tys, &step_tys, &reasons, &mut notices, v2)?;
-    // Coverage alone reads this reason: the static table of a compiled plan
-    // does not list it, so plans keep their identity.
-    for r in reasons.values_mut() {
-        r.remove(&ReasonKind::ScreenUnavailable);
-    }
+    // Coverage and caller addressing alone read this reason: the static table
+    // of a compiled plan does not list it, so plans keep their identity.
+    let unscreened: BTreeSet<String> = reasons
+        .iter_mut()
+        .filter_map(|(target, r)| {
+            r.remove(&ReasonKind::ScreenUnavailable)
+                .then(|| target.clone())
+        })
+        .collect();
 
     // (h2) Exhaustiveness and caller addressing, and the static table
     // (spec 033, 3.8.2 and 3.8.3).
-    let actionability = crate::actionable::phase_h2(def, &inputs, &deps, &reasons)?;
+    let actionability = crate::actionable::phase_h2(def, &inputs, &deps, &reasons, &unscreened)?;
 
     // (i) Emit.
     let derivations = static_derivations(def, &inputs, &order, &deps, &infos);

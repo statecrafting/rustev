@@ -735,3 +735,121 @@ fn a_gate_on_a_nested_list_has_the_ceiling_of_its_items() {
         compiled(&stops, Some("*/kind"), whole).unwrap();
     }
 }
+
+/// Each check of a corroboration reads a value other than its claim; a part
+/// of the claim, or a value that contains it, is not another value (spec 032,
+/// I-2 and 3.7.3).
+#[test]
+fn a_check_reads_a_value_other_than_its_claim() {
+    let lit = |b: bool| json!({"lit": {"bool": b}});
+    let same = json!({"cmp": {"left": lit(true), "op": "eq", "right": lit(true)}});
+    let past =
+        json!({"cmp": {"left": {"ref": "now"}, "op": "ge", "right": {"lit": {"timestamp": 0}}}});
+    let own_kind = kind_is_centre("input:district/kind");
+    let name = json!({"cmp": {"left": {"ref": "input:district/name"}, "op": "eq",
+        "right": {"lit": {"text": "old-town"}}}});
+    let member = json!({"member_ref": {"value": {"ref": "input:district/name"},
+        "set": "input:centre_subareas"}});
+    let with = |claim: &str, predicates: &[&Value]| {
+        let mut v = base();
+        let mut c = corroborate("authoritative", "input:centre_subareas");
+        c["body"]["corroborate"]["claim"] = json!(claim);
+        c["body"]["corroborate"]["by"] = predicates
+            .iter()
+            .map(|p| json!({"predicate": p, "on_false": "contradicts"}))
+            .collect();
+        push_step(&mut v, c);
+        v
+    };
+    let (whole, kind) = ("input:district", "input:district/kind");
+    for (claim, predicates, check) in [
+        (whole, vec![&own_kind], 0),
+        (whole, vec![&name], 0),
+        (whole, vec![&json!({"all": []})], 0),
+        (whole, vec![&same], 0),
+        (whole, vec![&past], 0),
+        (whole, vec![&json!({"present": "input:district"})], 0),
+        (kind, vec![&json!({"present": "input:district"})], 0),
+        (kind, vec![&own_kind], 0),
+        // Every check has one, not only the first.
+        (whole, vec![&member, &own_kind], 1),
+    ] {
+        assert_refused(
+            &with(claim, &predicates),
+            Category::InvalidDefinition,
+            "step:district_ok",
+            &format!("check {check} reads no value other than the claim"),
+        );
+    }
+    for (claim, predicates) in [
+        (whole, vec![&member]),
+        (whole, vec![&json!({"all": [own_kind, member]})]),
+        (whole, vec![&member, &member]),
+        // Another part of the same record is another value.
+        (kind, vec![&name]),
+    ] {
+        if let Err(r) = try_compile(&with(claim, &predicates)) {
+            panic!("{claim} {predicates:?}: {r}");
+        }
+    }
+    // It is still held to `upgrade_to` (3.9.3).
+    let mut v = with(kind, &[&name]);
+    v["inputs"][2]["evidence"]["graded"]["caps"] = json!([{"path": "name", "max_grade": "cached"}]);
+    assert_refused(
+        &v,
+        Category::GradeRequirement,
+        "step:district_ok",
+        "input:district/name with ceiling cached",
+    );
+}
+
+/// A merged value has the combined ceiling of what it is made of, so a gate
+/// on its presence or its items is judged as one on its base is (spec 032,
+/// 3.6.3, 3.9.2 and 3.9.3).
+#[test]
+fn a_gate_on_a_merged_value_is_judged_on_its_ceiling() {
+    let policy = |mut v: Value, op: &str, target: &str, reasons: Value| {
+        v["policy"]["rules"].as_array_mut().unwrap().insert(
+            0,
+            json!({"id": "gate", "when": {op: target}, "then": {"escalate": {"reason": "met"}}}),
+        );
+        v["policy"]["on_unresolved"] =
+            json!([{"target": target, "reasons": reasons, "action": "propagate"}]);
+        v
+    };
+    let capped = |grade: &str| {
+        let mut v = base();
+        v["inputs"][0]["evidence"]["graded"]["caps"] = json!([{"path": "", "max_grade": grade}]);
+        v
+    };
+    for target in ["input:hotels", "step:merged"] {
+        for op in ["nonempty", "empty"] {
+            assert!(try_compile(&policy(capped("estimated"), op, target, json!("any"))).is_ok());
+            assert_refused(
+                &policy(capped("hint"), op, target, json!("any")),
+                Category::UncorroboratedHint,
+                "policy:rule:gate",
+                &format!("{target} has ceiling hint"),
+            );
+        }
+        let present = |mut v: Value| {
+            push_step(&mut v, compare_step("p", json!({"present": target})));
+            v
+        };
+        assert!(try_compile(&present(capped("estimated"))).is_ok());
+        assert_refused(
+            &present(capped("hint")),
+            Category::UncorroboratedHint,
+            "step:p",
+            &format!("{target} has ceiling hint"),
+        );
+    }
+    // The gate can be `insufficient_grade`, so the policy handles it (3.9.4).
+    let only = json!({"only": ["missing_evidence", "stale_evidence", "invalid_input", "conflict"]});
+    assert_refused(
+        &policy(base(), "nonempty", "step:merged", only),
+        Category::UnhandledUnresolved,
+        "policy:rule:gate",
+        "insufficient_grade",
+    );
+}

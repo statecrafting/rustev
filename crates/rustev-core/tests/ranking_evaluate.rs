@@ -408,3 +408,48 @@ fn an_id_the_candidate_step_left_out_is_outside_the_pool() {
         .collect();
     assert_eq!(kept, ["b", "a"]);
 }
+
+/// Spec 032, 3.2.2: a ranking and a selection from it have the classes of all
+/// the model read and `model-derived`; an exact ordering alone adds no class.
+#[test]
+fn a_selection_keeps_the_classes_it_was_read_from() {
+    use rustev_contract::definition::ProvenanceClass;
+    let decide = |reference: &str, classes: &[&str], failed: bool| {
+        let (d, b) = fixture();
+        let mut raw = serde_json::to_value(d).unwrap();
+        raw["inputs"][0]["provenance"] = serde_json::json!(["user-supplied"]);
+        raw["policy"] = serde_json::json!({"adjustments":[],
+            "on_unresolved":[{"target":reference,"reasons":"any",
+                "action":{"escalate":{"reason":"unresolved"}}}],
+            "rules":[
+                {"id":"within","when":{"provenance_within":{"ref":reference,"classes":classes}},
+                 "then":{"escalate":{"reason":"within"}}},
+                {"id":"otherwise","when":"always","then":{"escalate":{"reason":"otherwise"}}}]});
+        let c = compile(&serde_json::from_value(raw).unwrap(), &[b], &[]).unwrap();
+        let mut s = snapshot();
+        s.entries[0].provenance = ProvenanceClass::UserSupplied;
+        let mut ev = Evaluation::start(&c, &s, common::ts(common::NOW)).unwrap();
+        for r in ev.pending() {
+            let supplied = if failed {
+                Supplied::Failed(Unresolved::DeadlineExceeded)
+            } else {
+                Supplied::Output(RawOutput::Ranking {
+                    ids: vec!["b".into()],
+                    scores: RankingScores::None,
+                })
+            };
+            ev.supply(&r.step, &r.instance, supplied).unwrap();
+        }
+        match ev.finish("provenance").unwrap().0.outcome {
+            rustev_contract::judgment::Outcome::Escalate { reason } => reason,
+            other => panic!("{other:?}"),
+        }
+    };
+    let mut both = ["user-supplied", "model-derived"];
+    both.sort_by_key(|c| serde_json::from_value::<ProvenanceClass>(serde_json::json!(c)).unwrap());
+    assert_eq!(decide("step:chosen", &both, false), "within");
+    for other in ["user-supplied", "model-derived", "system-of-record"] {
+        assert_eq!(decide("step:chosen", &[other], false), "otherwise");
+    }
+    assert_eq!(decide("step:chosen", &["user-supplied"], true), "within");
+}

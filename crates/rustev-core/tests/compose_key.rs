@@ -19,6 +19,22 @@ fn definition() -> Definition {
 fn compile(d: &Definition) -> Compiled {
     rustev_core::compile(d, &[], &[]).unwrap()
 }
+/// A list of keys a system of record attests.
+fn known_keys() -> (
+    rustev_contract::definition::InputDecl,
+    rustev_contract::source::SourceDescriptor,
+) {
+    let input = json!({"name":"known","type":{"list":{"max_items":4,"item":{"text":{"max_bytes":64}}}},
+        "provenance":["system-of-record"],"freshness":"not_required",
+        "evidence":{"graded":{"sources":["registry"],"caps":[]}}});
+    let source = json!({"schema":"rustev.source/1","name":"registry","version":"1.0.0","facts":[
+        {"name":"known","provenance":"system-of-record","grades":[
+            {"path":"","max_grade":"authoritative","reliability":"reliable"}]}]});
+    (
+        serde_json::from_value(input).unwrap(),
+        serde_json::from_value(source).unwrap(),
+    )
+}
 fn start(c: &Compiled) -> Evaluation<'_> {
     let snapshot: Snapshot =
         serde_json::from_value(json!({"schema":"rustev.snapshot/1","entries":[]})).unwrap();
@@ -115,6 +131,8 @@ fn composed_key_bounds_types_and_exact_propagation() {
 fn failed_corroboration_clears_constructed_provenance() {
     for (expected_key, succeeds) in [("other:key", false), ("a:b", true)] {
         let mut d = definition();
+        let (known, registry) = known_keys();
+        d.inputs = vec![known];
         d.steps = vec![
             exact(
                 "key",
@@ -126,10 +144,11 @@ fn failed_corroboration_clears_constructed_provenance() {
             ),
             serde_json::from_value(json!({"id":"checked","body":{"corroborate":{
                 "claim":"step:key","upgrade_to":"authoritative",
-                "by":[{"predicate":{"cmp":{
-                    "left":{"ref":"step:key"},"op":"eq",
-                    "right":{"lit":{"text":expected_key}}
-                }},"on_false":"contradicts"}],
+                "by":[{"predicate":{"all":[
+                    {"cmp":{"left":{"ref":"step:key"},"op":"eq",
+                        "right":{"lit":{"text":expected_key}}}},
+                    {"member_ref":{"value":{"ref":"step:key"},"set":"input:known"}}
+                ]},"on_false":"contradicts"}],
                 "mode":"all","on_contradiction":"abstain"
             }}}))
             .unwrap(),
@@ -139,8 +158,12 @@ fn failed_corroboration_clears_constructed_provenance() {
                 json!({"predicate":{"is_constructed":{"ref":"step:checked"}}}),
             ),
         ];
-        let c = compile(&d);
-        let e = start(&c);
+        let c = rustev_core::compile_with_sources(&d, &[], &[], &[registry], None).unwrap();
+        let snapshot: Snapshot = serde_json::from_value(json!({"schema":"rustev.snapshot/2",
+            "entries":[{"field":"known","value":["a:b"],"provenance":"system-of-record",
+                "as_of_ms":1000,"source":"registry"}]}))
+        .unwrap();
+        let e = Evaluation::start(&c, &snapshot, Timestamp::from_ms(1000).unwrap()).unwrap();
         assert_eq!(e.exact_value("key").unwrap().to_json(), json!("a:b"));
         assert_eq!(e.exact_value("checked").is_some(), succeeds);
         assert_eq!(e.exact_value("downstream").is_some(), succeeds);
