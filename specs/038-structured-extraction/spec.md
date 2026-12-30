@@ -1284,6 +1284,16 @@ selection-policy control (3.9.3). The code is already on `main`, so this spec
 stays `complete`. Tests: `crates/rustev-core/tests/extraction_compile.rs` and
 `acquisition_compile.rs`.
 
+**2026-12-30, code only (no claim of this spec changes).** An extraction
+record is validated against the output kind of the target that returned it, so
+a fallback target's own `option_logprobs` decides whether its logprobs are read
+or are a record-level fault (3.6.2, 3.10.3). The bound backend's was used
+before. A replay judges a retained record the same way. `Evaluation` gains
+`check_output_from` and `note_target`; a caller that uses neither supplies the
+bound backend's output, as before. Tests:
+`crates/rustev-runtime/tests/extraction.rs` and
+`crates/rustev-eval/tests/extraction_replay.rs`.
+
 ## Decisions at approval
 
 Each is decided within this spec under the work order, inside the binding

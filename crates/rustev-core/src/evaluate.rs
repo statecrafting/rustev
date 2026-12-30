@@ -1411,6 +1411,14 @@ impl<'c> Evaluation<'c> {
             .insert((step.to_string(), instance.to_vec()), context);
     }
 
+    /// Record that the output about to be supplied is fallback target
+    /// `target`'s. An extraction record is validated against the output kind
+    /// of the target that returned it (spec 038, 3.6.2 and 3.10.3); without a
+    /// note it is the bound backend's, target 0. Other steps do not read it.
+    pub fn note_target(&mut self, step: &str, target: u32) {
+        self.extraction.targets.insert(step.to_string(), target);
+    }
+
     /// Supply one request's result.
     pub fn supply(
         &mut self,
@@ -1457,6 +1465,18 @@ impl<'c> Evaluation<'c> {
         instance: &[String],
         raw: &RawOutput,
     ) -> Result<Result<(), Unresolved>, SupplyError> {
+        self.check_output_from(step, instance, 0, raw)
+    }
+
+    /// As [`Self::check_output`], for an output fallback target `target`
+    /// returned (see [`Self::note_target`]).
+    pub fn check_output_from(
+        &self,
+        step: &str,
+        instance: &[String],
+        target: u32,
+        raw: &RawOutput,
+    ) -> Result<Result<(), Unresolved>, SupplyError> {
         let req = self
             .pending
             .get(&(step.to_string(), instance.to_vec()))
@@ -1465,7 +1485,7 @@ impl<'c> Evaluation<'c> {
                 instance: instance.to_vec(),
             })?;
         if self.extraction.requests.contains_key(step) {
-            return Ok(self.validate_extract(step, raw).map(|_| ()));
+            return Ok(self.validate_extract(step, raw, target).map(|_| ()));
         }
         if self.ranks.contains_key(step) {
             return Ok(self.check_ranking(step, req, raw));

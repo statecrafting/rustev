@@ -19,6 +19,9 @@ pub(super) struct State {
     rules_first: BTreeMap<String, Vec<crate::extraction_fallback::FallbackField>>,
     origins: BTreeMap<String, AcceptedOrigin>,
     distributions: BTreeMap<String, FieldDistribution>,
+    /// The fallback target whose output is about to be supplied, by step;
+    /// absent, the bound backend's (3.6.2).
+    pub(super) targets: BTreeMap<String, u32>,
 }
 
 impl Evaluation<'_> {
@@ -396,10 +399,28 @@ impl Evaluation<'_> {
         &self,
         id: &str,
         raw: &RawOutput,
+        target: u32,
     ) -> Result<Vec<ValidatedField>, Unresolved> {
         let b = self.extract_binding(id);
+        // The answering target's own output kind, not the bound backend's
+        // (3.6.2, 3.10.3).
+        let output = if target == 0 {
+            &b.output
+        } else {
+            let fallbacks = match &self.compiled.plan.execution {
+                PlanExecution::Declared(e) => e.fallbacks.as_slice(),
+                PlanExecution::None => &[],
+            };
+            fallbacks
+                .iter()
+                .find(|f| f.step == id && f.target == target)
+                .map(|f| &f.output)
+                .ok_or_else(|| Unresolved::InvalidBackendOutput {
+                    detail: format!("the plan has no target {target}"),
+                })?
+        };
         let option_logprobs = matches!(
-            b.output,
+            output,
             OutputKind::TypedRecord {
                 option_logprobs: true,
                 ..
@@ -421,8 +442,9 @@ impl Evaluation<'_> {
     }
 
     pub(super) fn supply_extract(&mut self, id: &str, supplied: Supplied) {
+        let target = self.extraction.targets.remove(id).unwrap_or(0);
         let result = match supplied {
-            Supplied::Output(raw) => self.validate_extract(id, &raw),
+            Supplied::Output(raw) => self.validate_extract(id, &raw, target),
             Supplied::Failed(u) => Err(u),
         };
         match result {

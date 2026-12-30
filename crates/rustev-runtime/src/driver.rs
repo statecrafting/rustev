@@ -461,6 +461,9 @@ pub(crate) async fn run_requests(
                     if let Some(context) = failure_context {
                         ev.note_failure(&out.step, &out.instance, context);
                     }
+                    if let RequestResult::Output { target } = out.record.result {
+                        ev.note_target(&out.step, target);
+                    }
                     let progress = cx.observing.map(|_| crate::StepProgress {
                         step_id: out.step.clone(),
                         instance_ids: out.instance.clone(),
@@ -1771,7 +1774,7 @@ fn conclude_batch(
             &ended,
             &mut screen,
         );
-        let (record_end, next) = judge_end(cx, req, ended);
+        let (record_end, next) = judge_end(cx, req, 0, ended);
         let member_charge = match charge {
             Charge::Observed { .. } => Charge::Observed {
                 units: shares[index],
@@ -1927,6 +1930,7 @@ fn adapter_ended(result: Result<RawOutput, (AdapterFailure, String)>) -> Ended {
 fn judge_end(
     cx: &DecisionCtx<'_, '_>,
     req: &SemanticRequest,
+    target: u32,
     end: Ended,
 ) -> (
     AttemptEnd,
@@ -1941,7 +1945,8 @@ fn judge_end(
                     .unwrap_or_else(|e| e.into_inner())
                     .check_attempt_output(&req.step, &req.instance, &out)
             } else {
-                cx.ev().check_output(&req.step, &req.instance, &out)
+                cx.ev()
+                    .check_output_from(&req.step, &req.instance, target, &out)
             };
             // Both paths classify validation Unresolved as InvalidOutput;
             // FailureClass has no Unresolved variant. Preserve the reason below.
@@ -2470,7 +2475,7 @@ pub(crate) async fn drive(
                 };
 
             record_units(cx, &req, target, &end, &mut b.screen);
-            let (record_end, next) = judge_end(cx, &req, end);
+            let (record_end, next) = judge_end(cx, &req, t as u32, end);
             if owner {
                 b.attempts.push(AttemptRecord {
                     attempt_id,
