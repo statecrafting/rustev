@@ -137,7 +137,7 @@
       }
     ],
     "sectionDigests": {
-      "009-remote-adapter-protocol": "8506636259077cf1a9effc33ba2f1a373037bb4b289fe958d1b8ca8320742f09",
+      "009-remote-adapter-protocol": "f22e29a0d9a9a8c74b2d5fee5dd13d695d4ba7172a35a6d8e5af132f1432ae08",
       "1-purpose": "825492dea422d2ff179a33669639eb9593e9c78f0c2bba0415b305d89808a695",
       "2-territory": "d1823b8847e5bef5248e78eb0838e102601e53f05de9546fb3aa999f11959b83",
       "3-1-authority-and-provenance": "ed94499ca9b4687dcf509ff71a84e04e2613cb6c6b804a9d96cf22c70743022c",
@@ -150,13 +150,13 @@
       "3-6-error-taxonomy": "6ff7d6ce033497646a9bea8bb9bd50203d4a6c0428676ecb2ab0f0db136cdda4",
       "3-7-model-and-served-identity": "8bd763356721271561156a685ba43b2e32965328eae516d91446eb54696c85ef",
       "3-8-cost-and-privacy": "28f1ade8823b560b6d053bd7f68cfc90558102088826743dc5bf55e1bea27f57",
-      "3-9-exchange-records-and-replay": "bd689328c829ce1bbfa5751c7e453d0f2bd8f3996428f87ea3d28487bdea642e",
-      "3-behavior": "5a5e402adeeaa75015504bbdcad26238082ac4e17e3ee231cc53b51e1bce6d13",
+      "3-9-exchange-records-and-replay": "61e7d5dec8b2448b22f0e7ced7dfe20cc43647856bf3624b4a0075d7b6358fa8",
+      "3-behavior": "6499c5a24473951d06ac4947caafe880d6d57dc0b1bbbb2cb7a43e93e7b6027f",
       "4-out-of-scope": "83f3a338eb85023a092ef9ac91db865cb644f9e883b46d231bfe1cc753d9d9be",
       "5-limits-of-the-approved-vocabulary": "08b8000f9c321d423db7b29bf6070f41a2c72974c317aa2510479236b940a63b",
       "6-observable-negative-cases": "a2b6ae6780ed18edb3e5032d873f2991e6c19a12a72daf3ee06ba08589231591",
       "acceptance": "464c839ab35c257b01fac13542ba78b1656847e05a235c63af47f95202dfb2cb",
-      "implementation-record": "de99f1935875866bf9202296a8ff8fd43382b7245c27e0b96a32c78bc75ec26c",
+      "implementation-record": "51ea715465e55d9b55e8b00d9f266d6ca73509a1d4c9fbbd0b24a967ca0e837d",
       "open-questions": "34bc4dcdd87331f7eec9d27a83bab2d45f91eea314614433daa89dbce5e4beaa",
       "resolved-questions": "bdc7f2907257114427dd8c3fb737b0e71eedd34f2a42afb11909936894608b9f",
       "verification": "85782a59061533fdb2f167bedf91fd34081f23a9dde2186a797f1a74520de633"
@@ -191,6 +191,6 @@
     "summary": "Increment 3 (design roadmap 17.1, ordinal 009): what every decision backend reached across a network must guarantee, and a versioned, transport-neutral protocol (`rustev.remote/1`) for backends served by another process. Covers capability description and negotiation at setup, attempt identity and idempotency, one total time budget per attempt, cancellation that never claims more than the remote side confirmed, validation of responses into `RawOutput` without inventing mass, a closed error taxonomy mapped onto spec 003's failure classes, explicit served-model identity (unknown is a value, never an omission), cost reporting, retained exchange records for audit and replay, and privacy options passed through and recorded. Protocol messages live in `rustev-contract`; every network implementation lives under `integrations/`. Amends no approved behavior. Approved (A-08); implemented.\n",
     "title": "Remote adapter protocol"
   },
-  "shardHash": "8b6437ec4bc5fd7996ae4f894eedb2b43a81fa7ecd6e5aec864c654cb5374776",
+  "shardHash": "a3402b534e8ef10f1210fe39a8f3fe36d1f31df29ea03f9eed0e1d457cb4ec5d",
   "specVersion": "1.11.0"
 }

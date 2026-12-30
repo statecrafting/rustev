@@ -94,7 +94,10 @@ and live `PlanId` values remain visible.
 The only entry point is explicitly named `reexecute_live`. It requires a
 compiled plan, a new decision id, a new snapshot, evaluation time, runtime
 bounds, host authorization seam, cancellation signal, and an optional
-historical comparison reference. None is inferred from a replay bundle.
+historical comparison reference. None is inferred from a replay bundle. A plan
+that acquires evidence runs only through the gated form that also takes a
+posture for each source (`reexecute_live_with_sources`, spec 043 3.4); the
+other forms refuse it before admission.
 
 The offline replay and candidate-comparison APIs continue to accept only
 retained documents and synchronous byte resolution. They have no path to a
@@ -141,6 +144,11 @@ artifact, remaining time, or exposure may differ. Admission, plan capability,
 budget reservation, and authorization are all required; none substitutes for
 another. A host may refuse all external work while still permitting exact
 steps and a resulting unresolved proposal.
+
+Every external attempt of an admitted plan is therefore one this section
+covers. A plan with a generation or extraction step or with input screening,
+whose requests it does not put to the host, is refused before admission, with
+nothing presented to the host, reserved or sent.
 
 ### 3.4 Fresh dispatch, budgets, and time
 
@@ -245,6 +253,8 @@ calibration, determinism, or cost claims.
 | The caller reuses the historical decision id | Refused before admission or authorization. |
 | Current snapshot bytes differ but carry the old id | Refused as an identity mismatch. |
 | Authorization is missing or expires before dispatch | No dispatch; `authorization_refused` is recorded. |
+| The plan has a generation or extraction step, or input screening | Refused before admission; the authorizer is not asked and nothing is sent. |
+| The plan acquires evidence and the request has no spend gate or no posture for a source | Refused before admission; no source call. |
 | Primary is allowed but fallback is refused | Primary evidence remains; fallback is not dispatched. |
 | Cancellation after send is unconfirmed | New run records possibly continuing work and honest liability. |
 | Source retention expires during comparison | Comparison becomes unavailable or incomparable; source is not restored. |
@@ -444,14 +454,11 @@ sink text is cut to the document's bounds, and each bound of the document (3.6);
 that a case that cannot be verified is not compared; and that each side keeps
 its own attempts and cost, with each change its own member (3.8).
 
-**2026-12-27, code (wording of 3.1, 3.3 and section 5 to follow by
-amendment).** A live re-execution is admitted only for a plan whose every
-external attempt it puts to the host. A plan with a generation or extraction
-step or with input screening, and an acquiring plan without a spend gate and a
-posture for each source, is refused before admission, with nothing presented to
-the host, reserved or sent. Tests: `generation.rs`, `extraction.rs`,
-`screening.rs` and `acquisition.rs` in `crates/rustev-runtime/tests/`, and
-`crates/rustev-live/tests/run.rs`.
+**2026-12-27, amended in place.** 3.1, 3.3 and section 5: a live re-execution
+admits only plans whose every external attempt it puts to the host. The code is
+already on `main`, so this spec stays `complete`. Tests: `generation.rs`,
+`extraction.rs`, `screening.rs` and `acquisition.rs` in
+`crates/rustev-runtime/tests/`, and `crates/rustev-live/tests/run.rs`.
 
 ## Questions settled by R-34
 

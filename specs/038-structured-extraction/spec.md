@@ -444,7 +444,10 @@ section states what `extract` adds and which envelope members it uses.
    An absent field read by value is `missing_evidence` naming the path (032
    3.4.4); presence-only reads see absence. Every read other than by an
    accept step, a presence-only read or a mass condition (3.6.4) is gated
-   (3.9).
+   (3.9). This includes a corroboration's claim, a rank step's `candidates`, a
+   semantic step's `candidates` and `for_each.over`, and `top_label`. A
+   corroboration check may read the value; being ungraded, it is
+   `no_evidence` (032 3.7.3).
 
 ### 3.5 Origin, derivation and lineage
 
@@ -509,7 +512,9 @@ section states what `extract` adds and which envelope members it uses.
    that applies it as spec 002 records it. A threshold on a
    field of a step with `distributions: none`, of a list field, or bound to
    an output kind without `option_logprobs`, is category 3
-   `kind_mismatch`.
+   `kind_mismatch`. A mass condition is a hard gate over the field it names
+   and takes that field's grade (070 3.8.3). `top_label` is not a mass
+   condition.
 5. **Calibration binding.** A `rustev.calibration/1` artifact binds to an
    extracted field with `task` = `<template id>@<template digest>`,
    `question` = `<step id>/<field>`, the bound backend artifact and the
@@ -519,7 +524,8 @@ section states what `extract` adds and which envelope members it uses.
 6. A distribution that a threshold needs and that is absent at evaluation
    is `missing_evidence` for the policy (handled under category 8) and a
    failure with cause `distribution_absent` for an accept step's `min_mass`
-   (3.8.4).
+   (3.8.4). The missing field is `<step>/<field>`, and its cause is that source
+   with `observed{model-derived}`, as in 3.8.4.
 
 ### 3.7 The fallback extractor
 
@@ -659,8 +665,11 @@ value     = { literal: json }
 1. In a version 2 definition the compiler refuses, in phase (e) with
    category `unaccepted_model_value`, any exact consumer (3.1.2) that
    reads a model value directly, and any model step projection (`semantic`,
-   `generate`, `extract`) or template parameter that reads an extract field
-   directly (037 3.1.5), naming the reader and the model value.
+   `generate`, `extract`), fan-out, `candidates` (`rank` included),
+   corroboration claim or template parameter that reads an extract field
+   directly (037 3.1.5), naming the reader and the model value. A
+   corroboration step is read as its claim, through any number of them, and a
+   ranking as its candidates.
    Presence-only reads, accept steps and the mass conditions of 3.6.4 are
    not readers in this sense. A model step projection may read an input
    that accepts `model-derived`, as today.
@@ -1262,22 +1271,18 @@ refused as `kind_mismatch` (3.6.4). Tests:
 `crates/rustev-core/tests/extraction_compile.rs` and
 `crates/rustev-core/tests/extraction_evaluate.rs`.
 
-**2026-12-27, code (wording of 3.4.7, 3.6.4, 3.6.6 and 3.9.1, and of spec 032,
-3.7.1, to follow by amendment).** An extracted value is a corroboration's claim,
-a rank's `candidates`, a semantic fan-out or a `top_label` only through an
-accept step (category 27). A policy's mass condition reads the masses of the
-field it names and takes that field's grade; an absent distribution names its
-extraction as the model-derived source and is addressed to the host. Tests:
+**2026-12-27, amended in place.** 3.4.7 and 3.9.1: which readers of an
+extracted value need an accept step (category 27; spec 032, 3.7.1). 3.6.4: the
+grade of a mass condition. 3.6.6: the cause of an absent distribution. The code
+is already on `main`, so this spec stays `complete`. Tests:
 `crates/rustev-core/tests/extraction_compile.rs`, `extraction_evaluate.rs` and
 `extraction_rules_2_grade.rs`.
 
-**2026-12-27, code (wording of 3.9.1 to follow by amendment).** A reader of a
-corroboration step reads its claim, through any number of corroborations, so an
-exact consumer of it is refused with category 27 while the claim is a model
-value without acceptance; the refusal names the claim. A ranking of a
-corroborated list is read the same way. A model step's projection may still read
-a corroborated input. An accepted claim compiles, except in a selection-policy
-control (3.9.3). Test: `crates/rustev-core/tests/extraction_compile.rs`.
+**2026-12-27, amended in place.** 3.9.1: a corroboration is read as its claim,
+and a ranking as its candidates; an accepted claim stays out of a
+selection-policy control (3.9.3). The code is already on `main`, so this spec
+stays `complete`. Tests: `crates/rustev-core/tests/extraction_compile.rs` and
+`acquisition_compile.rs`.
 
 ## Decisions at approval
 

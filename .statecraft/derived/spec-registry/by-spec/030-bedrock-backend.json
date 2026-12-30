@@ -173,7 +173,7 @@
       }
     ],
     "sectionDigests": {
-      "030-hosted-model-platform-backend-aws-bedrock": "ba4b61f6f3577bb9e0a9d0380d65a922f579ad118e366f6ccea998dcefd7de0f",
+      "030-hosted-model-platform-backend-aws-bedrock": "03c17d9f2ce6b58d21e48663a4e5dbd30f996e913c7c132d496323d0f7bf08d9",
       "1-purpose": "c8803f461f533a8c51de7505c7fdc8318afacf16f61e71ad6926686529d8e9b6",
       "2-territory": "7d4751307d37297721238b2b652edb8ecf1dda6059dd0f908430591f684330db",
       "3-1-position-authority-and-provenance": "665f12655de73b292d7c48e4b1b5c874c14a4d45b63b1c5d9f9b4e6506c4f020",
@@ -186,18 +186,18 @@
       "3-2-the-binding-document": "e71e3f0758a5485230b2af78ac1c946545645ec4ee4eb91300911431828011bf",
       "3-3-residency-and-inference-profiles": "90381d26d751d7c95c35389380fba4198c7519c4fd613e2f4bf7a679e2e7353f",
       "3-4-model-policy": "239819304fbdb673b24f9147cbfc9b08c0b2163c1061346d21306101e945b322",
-      "3-5-credentials-signing-and-transport": "c99635f39f9630c57f9644255f5e74bc5885c06efa11f55a01140f64c93ba01d",
+      "3-5-credentials-signing-and-transport": "67a07eec38f47b2652d4ec5d53c9190e1fc692a724a0eb9de3dff846d4728e2c",
       "3-6-the-converse-and-responses-wires": "cbba4da8249aa2efe76175e9cf67f289c3a616bda4a1515f05efd146fb97fd0b",
       "3-7-operations-and-output-kinds": "8350ae9979247695dcb8e933949fa8faf5f2eb4d0905d215963a59bea65148e8",
       "3-8-served-identity": "831edb85cad6d64d02726454a0bd29600b81a00f60ecf247f47e7f2c9b4acee8",
       "3-9-cost-and-spend": "19a902fa6bf01c7cb55c04c52401364ef740c521b3b2f4221066908c99fbb4ae",
-      "3-behavior": "f6c499909dfc8e7f7ee468649c15a0a95a9362d99c25e9b3f2e284fa04116af3",
+      "3-behavior": "a12536054f854b737195becc40a5909b4977f037afdb31d448a4dfeedd26f513",
       "4-out-of-scope": "bef76b97313b51fdc47f31c8d3da95ead0499f4cc66cdff2b2925bf7974229de",
       "5-observable-negative-cases": "9646abc927f5edd9e2c5dc48cfd135596478512bfb349a241d77d093bf52584c",
       "acceptance": "28a95830d44bbaab57f8a1a87586cc7c907835e1c429c379e44e4f89fbf28b42",
       "decisions-at-approval": "fb87bcb7c2610b5df81ce09dbefa1279848d97eb3fe24628b13f182fd5a89d55",
       "facts-relied-on": "3d991387232049fac357bbc0b12eddb16a39dd34d682f58554f39f8d8cb4e1f7",
-      "implementation-record": "a683143e53a02d892ad3243cb06fa369007879e44246997b14c48dd51a3c21ba",
+      "implementation-record": "9f962933b2695782d3e3208f960c5b5bff0bba283de0e56cce3a933292069294",
       "verification": "fd0d986284e03f6da835cb55ea9721df4b590ccee6b8a19bf63fdafba3ce88f4"
     },
     "sectionHeadings": [
@@ -233,6 +233,6 @@
     "summary": "A remote decision backend under `integrations/rustev-bedrock/` for Amazon Bedrock over two wires on the `bedrock-runtime` endpoint, Converse and the OpenAI-compatible Responses API, signed with SigV4 over Rustev's existing hyper and rustls stack. A versioned binding document puts wire, region, model or inference profile, declared destination regions, residency policy, parameters, structured output mode, price table and reserved members for later operations into the artifact identity. A host-supplied `ModelPolicy` (deny wins, no default allowlist) is evaluated at bind time and again at runtime start. Wave 1 serves `classify`, `proposition` and `rubric` as `Label` outputs, because neither wire documents token log-probabilities; `rank`, `generate`, `extract` and Guardrails screening are added by their own specs into members reserved here. Amends spec 001 only by adding a cloud SDK dependency family to the boundary check. Approved (A-26) under the 2026-10-16 delivery work order; implementation is complete, with a recorded live exchange on each wire. The work order authorizes paid Bedrock smoke and probe calls on synthetic or spec 023 admitted data within R-29's total testing cap across all providers (USD 10 since A-75 raised it from USD 5); the owner supplies AWS credentials, whose absence blocks only the live stage. Approval makes no quality, residency-compliance or production claim.\n",
     "title": "Hosted model platform backend: AWS Bedrock"
   },
-  "shardHash": "d82b28398d05abcc0f651559f843729fb0fddc34c6bfde77854c1301d9722777",
+  "shardHash": "3294e9bda4bccdf6e5bcef539f635f60dfd047cf5ab3ec8b4485c26668e9a549",
   "specVersion": "1.11.0"
 }

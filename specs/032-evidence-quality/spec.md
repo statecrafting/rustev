@@ -400,7 +400,12 @@ the CLI, evaluation and replay are unchanged (section 4).
    grade reason.
 3. Each merged field keeps its own `ValueMeta` with basis `merged{step}`
    and the side it came from; the merged record's metadata is the
-   combination of its fields. A consumer can see that `price` is
+   combination of its fields (3.2.2), at compile and at evaluation alike. An
+   absent field contributes the grade and as-of time of the sides its absence
+   was read from (a base below the rule's grade decides nothing and
+   contributes nothing), and a merged list also those of its two source
+   lists. A read of a field no merged item has is `missing_evidence` naming
+   that field. A consumer can see that `price` is
    `authoritative` from the overlay and `description` `cached` from the
    base. The output record may declare `present_when` over its fields
    (3.4.2), evaluated after merging.
@@ -412,14 +417,19 @@ the CLI, evaluation and replay are unchanged (section 4).
    `upgrade_to` is a grade above `hint`; `by` is a non-empty list of
    checks `{predicate, on_false}` with `on_false` in `contradicts`,
    `no_evidence`; `mode` is `all` or `any`; `on_contradiction` is
-   `conflict`, `treat_as_hint` or `abstain`.
+   `conflict`, `treat_as_hint` or `abstain`. A claim that is an extracted
+   value is read through an accept step (spec 038, 3.9.1).
 2. `rustev.exact/2` adds the predicate `member_ref{value, set}`, true when
    the value is a member of the list or the keys of the map `set`
    references (version 1 `member` takes literals only).
 3. Each check is evaluated: true is `supports`; false is its `on_false`; a
    check that reads an unresolved or absent value, or a value whose grade
-   is below `upgrade_to`, is `no_evidence` with that reason recorded.
-4. Outcome: `contradicted` if any check contradicts; otherwise
+   is below `upgrade_to`, is `no_evidence` with that reason recorded. Each
+   check reads at least one value other than the claim, a part of the claim or
+   a value that contains it; a definition with another check is refused,
+   category 11.
+4. Outcome: `contradicted` if any check contradicts, whatever the other
+   checks give; otherwise
    `corroborated` if every check supports (`all`) or at least one does
    (`any`); otherwise `uncorroborated`.
 5. Value: `corroborated` yields the claim with grade
@@ -456,7 +466,10 @@ the CLI, evaluation and replay are unchanged (section 4).
 2. Two differing entries from one source are `conflict` under every rule:
    a preference cannot choose within a source.
 3. There is no recency or order rule: entry order in the snapshot never
-   chooses a value, so silent last-writer-wins cannot be expressed.
+   chooses a value, so silent last-writer-wins cannot be expressed. Among
+   agreeing entries the one with the latest as-of time is used, then the one
+   with the lowest effective grade, then the one whose source name sorts
+   first.
 4. Every disagreement, under every rule, is recorded in evidence 2: each
    entry's value digest, source, provenance, as-of and effective grade, the
    rule, and which entry was used or that none was. Freshness (spec 002,
@@ -491,8 +504,9 @@ the CLI, evaluation and replay are unchanged (section 4).
    existence or size and not its items, has the ceiling of the list's own
    declaration when the list is the whole input or step, and otherwise the
    combined ceiling of its content (3.2.2), as the value has at evaluation. A
-   `corroborate` step whose `upgrade_to` exceeds the ceiling of any value a
-   check reads is refused, category 13.
+   merged value's ceiling is the combined one of 3.6.3. A `corroborate` step
+   whose `upgrade_to` exceeds the ceiling of any value a check reads is
+   refused, category 13.
 4. **Reasons.** `insufficient_grade{fields}` joins the closed `Unresolved`
    set (spec 002, 3.5.6). Phase (h) treats it like every reason: a policy
    reading a value that can be unresolved with it must handle it
@@ -750,14 +764,11 @@ before, and was met or unresolved depending on whether the list had items. The
 text and the code land together, so this spec stays `complete`. Test:
 `crates/rustev-core/tests/evidence_quality_compile.rs`.
 
-**2026-12-27, code (wording of 3.6.3, 3.7.1, 3.7.3, 3.8.3, 3.9.1 and 3.9.3 to
-follow by amendment).** A corroboration check reads at least one value other
-than its claim, the claim's parts or a value containing it (category 11). A
-merged value has its combined grade, at compile and at evaluation, with what an
-absent field and the source lists contribute; a field no merged item has is
-named as missing. A contradicting check decides whatever it read. Among
-agreeing entries of one time the lowest grade, then the source name, decides
-which is used. Tests: `crates/rustev-core/tests/evidence_quality_compile.rs` and
+**2026-12-27, amended in place.** 3.6.3 and 3.9.3: the combined grade of a
+merged value. 3.7.1, 3.7.3 and 3.7.4: what a corroboration claims, what its
+checks read and what a contradiction decides. 3.8.3: which of several agreeing
+entries is used. The code is already on `main`, so this spec stays `complete`.
+Tests: `crates/rustev-core/tests/evidence_quality_compile.rs` and
 `evidence_quality_eval.rs`.
 
 ## Decisions at approval

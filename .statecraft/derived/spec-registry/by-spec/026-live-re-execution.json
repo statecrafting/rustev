@@ -101,22 +101,22 @@
       }
     ],
     "sectionDigests": {
-      "026-live-re-execution-with-fresh-observations": "705aff194a3eddfdf53d993cba13db3fe5011ef2be879af69c8e48c4e068c261",
+      "026-live-re-execution-with-fresh-observations": "924f7501d6e0ce5224fe9aa9fda5c0b754ddec79d25aa74a6370359146c47f36",
       "1-purpose": "363d9d4481444224b11d0843994b667f3a52c728d959b383eed10745030cdf1a",
       "2-territory-and-compatibility": "ca360b26f97bfa542e91971bc98cd7328cbb6ecfb49f94da9f6ae88e4bce76c7",
-      "3-1-separate-live-entry-point": "a2710c973a30ebe1445eaf1a077934fdeaba52cbe7fe8660f11c788da4038b70",
+      "3-1-separate-live-entry-point": "ac9409ae3ae6521a25c3da3ed41a901c721fdf2ae8516b39719bd8e7cbdc13e5",
       "3-2-new-decision-and-snapshot": "d31426ed30d077cb6bd2578fa557ac7d3a20c21aa4fed540f3943ef818b95999",
-      "3-3-host-authorization-at-dispatch": "acabd6a49724c3492bdf28766526d763f2c79ab30642f8bc1933c0f08e074100",
+      "3-3-host-authorization-at-dispatch": "ff612ffb6646c301bf1369b1758a7999466a4421f0fd34ee91729ab32df0f633",
       "3-4-fresh-dispatch-budgets-and-time": "f12778720b5a1df7a2bdd061123d55c55438fb1902b4f9b7604b850c254e535f",
       "3-5-cancellation-and-possibly-continuing-work": "a5f165f6129dfc212dbf049c6d3872de2d3dda6676afe5d21aa37cfbf994d51a",
       "3-6-evidence-cost-and-external-effects": "2c2cb51c400d405f49b14795d14149e6a4080497d58d11f5d8fc059ffa3ec6d9",
       "3-7-retention-and-erasure": "b100ac33e655a1d9d7da14328944f6f9f97d5ce6beb63cf270164e733465200f",
       "3-8-divergence-and-comparison": "71e30cb364791ee9961e91d6421bc5824a3d635163f668d97cc06ebb791b814e",
-      "3-behavior": "88b507e69674b65ea0ced99e98be28cdda035569c94625646b3525c956f70b8a",
+      "3-behavior": "d05ad3def015f16ffef6cf38eb315a4cad000624255f5adb1077511fb880bf8f",
       "4-out-of-scope": "6d9084026d70abe36e9d8053fdae36ae48034935869b70e69237e8118b6b82e9",
-      "5-observable-negative-cases": "5283e337677ed1b62c98afabbdd6e3397613af6a5b8e8531c8a02a8cfd8c846e",
+      "5-observable-negative-cases": "e3b14f980083c80011b7620411f077a34d5f8c4d4b8e7fb08b05a8cd65e84678",
       "acceptance": "92aba7dea59e0261c10a3f60baedcd83d3f114050ec08cb8728f2ac521182c9a",
-      "implementation-record": "c7b9840a7f25b4d149f64d4dadb2066220a1b4962add09c5a7eec05698fc7fd1",
+      "implementation-record": "0b44caae6337cd9f015e5c95447232fc4ab3592b340174b208b345174b621472",
       "questions-settled-by-r-34": "0520fb5dca7894ad50df926b17aa85d20d025ee640c3ee00e39333f35fce3f79",
       "verification": "0d07ce9dcf8cef5b08d2fdd62b94360f1cb6bb6db21bc3519c4dd53c5c031e5b"
     },
@@ -145,6 +145,6 @@
     "summary": "A separately invoked live re-execution path that creates a new decision from a newly identified snapshot, obtains fresh host authorization for every dispatch, applies new deadlines and budgets, and records new backend, cancellation, cost, retention, and delivery observations. It may compare the new proposal with a retained historical proposal, but never reuses a historical decision identity, supplies retained backend outputs as fresh, rewrites a replay bundle, or lets offline replay contact a backend.\n",
     "title": "Live re-execution with fresh observations"
   },
-  "shardHash": "9c97f748cb62ffec926c940e23dea6060dd9c9f153702be6e0b79675a4c86f4b",
+  "shardHash": "cdec7929820efc0be3ce829fbde9502a66a7ca05684e219add94fefd0a9e13e7",
   "specVersion": "1.11.0"
 }

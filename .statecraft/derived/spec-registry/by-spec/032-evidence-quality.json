@@ -120,7 +120,7 @@
       }
     ],
     "sectionDigests": {
-      "032-evidence-quality-grades-presence-predicates-typed-joins-corroboration-and-conflict-policy-amends-002-and-003": "88e033aef10785ef32a90c7c4260d9fb62d7f76972b428b08042d7d621acc956",
+      "032-evidence-quality-grades-presence-predicates-typed-joins-corroboration-and-conflict-policy-amends-002-and-003": "cec3e1df7230c767b167ab3a81bf9df6d34be82aefd5fa443d92f52b508be328",
       "1-purpose": "9489dd5680e40807a9030a20b5efa1d04784d21af4aac6f95e6579586ee6d335",
       "2-1-binding-principles-of-76": "988c95fb200be82cbbdf0eaf16fd4e26223ef97d46a17fab45b7b5bd6ebebde5",
       "2-territory": "863e9577ad470309a0a5ad38c7da1b8c20086017fe7afc1db1313d4d2a056360",
@@ -132,16 +132,16 @@
       "3-3-sources-ceilings-and-claims": "69f91a562b3f1a0d22b9538906a3cbe220ddc1fded3d6b47351f6869ad79c58e",
       "3-4-presence-predicates": "e90766e993e8b43d2e75142e72877650e3817cbee80d586dd9961c0457bdad50",
       "3-5-typed-keyed-join-join-keyed-1": "960dbb2d3df556d3a832c0c91185fd9a3c3605bdb95e806cbc46a29b124c5e43",
-      "3-6-typed-merge-merge-fields-1": "fa8c0a2ae933fa3310994d20fcc5459dfc35b575b93bd72a60d53f0b5ffa7523",
-      "3-7-corroboration": "6d851c4ebbd1fb44af3280362016ae44faf09e2fd1ad1d822fff4ca5f8fa8a28",
-      "3-8-conflict-policy": "4dd28b5bdc52a2124718401b3a76f694c9ac2402909b810ecb286425c4a9ec75",
-      "3-9-grade-compilation-phase": "aae5aeed327ae312b5a9eb3140295767a38dc8407f42eb38b5535eac410672f3",
-      "3-behavior": "b78e3dfa1494a93426826baa734051e2cdf486b4d3285206188f8905d439c9ee",
+      "3-6-typed-merge-merge-fields-1": "d412f13e9c1b75d7ffdb85b5e36bac14635e690b5c76e655c97e9649646590ca",
+      "3-7-corroboration": "7656b719309c5e9861658b488dc4d23977388be36d7e1ea0bbf46dfb9ffc256c",
+      "3-8-conflict-policy": "3d7a36c373327f0eeadc47401b99f9205bce17d198f8f076febf1207f524df02",
+      "3-9-grade-compilation-phase": "904e1fc7deda553c31c76d604ba17153b1dcca18f26196ab5b9721d0ee8963bd",
+      "3-behavior": "a5c860803a00d4f010b0d9e148d673f72f0d62e3a99d020f44ae712c69353f16",
       "4-out-of-scope": "5824a53f7ecd30401c213431c33969f269ad12bd7ced02a80c76910ab7fe00e6",
       "5-observable-negative-cases": "f1c3130a8e1ecc8f38f8d671b7c9a821f5576faa3650ce6e2fc5f1f3cd4f3d18",
       "acceptance": "32d0512c9f78283fc5f0b47952280b7b37e93ade2a2f5e5fa296b9ef427185bb",
       "decisions-at-approval": "1d2519abf46143d6cdd3ab53e708339ee8065527041ccafd786e095213f40a91",
-      "implementation-record": "096b4283d6852466a2855bb1a65ad6157ff8c52ad1306367a7de69e1dab41460",
+      "implementation-record": "f730dda663a2155f2699bf001fd58b0574dc03a61a115b92a255671a2ac38dee",
       "verification": "20d5bb7ae49bd5e60346075133f3150ccc387f71ef592f018a17a49e4f18c8da"
     },
     "sectionHeadings": [
@@ -174,6 +174,6 @@
     "summary": "An amendment of approved specs 002 and 003 (R-16), for #76 child B2. Adds an ordered evidence grade (`authoritative`, `cached`, `estimated`, `hint`) and value metadata (grade, provenance set, sources, oldest as-of) to every value of a plan that opts in, declared per field by a new context source descriptor (`rustev.source/1`) and lowered, never raised, by the definition; presence predicates so key existence is never presence; typed keyed joins (`join_keyed@1`) and per-field merges (`merge_fields@1`) with no implicit fallback; a corroboration step, the only way a grade rises; and a per-fact conflict policy that makes silent last-writer-wins impossible. Introduces the shared #76 track versions `rustev.definition/2`, `rustev.plan/3`, `rustev.snapshot/2`, `rustev.evidence/2`, `rustev.run/3` and the registry `rustev.exact/2`, to which later #76 specs add optional members; every version 1 definition keeps its bytes, its plan and its `PlanId`. Approved (A-29); implemented in four increments (see the implementation record).\n",
     "title": "Evidence quality: grades, presence predicates, typed joins, corroboration and conflict policy (amends 002 and 003)"
   },
-  "shardHash": "4ba76b4fcfbdfed3c783c27c48c6f1191569d56cbfc4af401918b052bff30cfa",
+  "shardHash": "6c9bd59c436aa1a65867a76530d25c0e82c126725fe6fea6bb07b291cd6b52e2",
   "specVersion": "1.11.0"
 }

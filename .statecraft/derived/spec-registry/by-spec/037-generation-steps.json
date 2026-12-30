@@ -226,12 +226,12 @@
       }
     ],
     "sectionDigests": {
-      "037-generation-steps-with-deterministic-backstops-and-per-field-origin-amends-002-003-and-004": "9e6e1a5fab529308703347f2663415d89fe0a9e5c0b11c5a9015f094891855e5",
+      "037-generation-steps-with-deterministic-backstops-and-per-field-origin-amends-002-003-and-004": "485d674c5059817a5a9816ba09908b787519d7c589012008f5215b98f1579f1f",
       "1-purpose": "fd977d8728f79b78a4ff674b1c7b282b81d81e55d33fa1b6f5a0acaa74b0d67a",
       "2-1-binding-principles-of-76": "3283c54be2cf3f6145c468f26d5137fd9f5fd27da33381f700c2da9b56c605ac",
       "2-territory": "b187192acf63fcf1b853714f8ffcee7c92af61f0b3ef9d79f05a8ac4792f52ff",
-      "3-1-the-bounded-model-step-envelope": "97c96d03a8933098526d360eb8f881d66e9b773fabbd29986c1bce63b2d6b9d7",
-      "3-10-per-field-origin-and-the-text-result": "98851fae6037e73524952dee6c9b8e5b09a924727b5337a238c54e2eaceb97fc",
+      "3-1-the-bounded-model-step-envelope": "4051cb3ee8a9c69be1e93c35c32e2de14fa00bf6fac1010b778a29fb95f0399d",
+      "3-10-per-field-origin-and-the-text-result": "7338b7e3c72b983b7e55705044660969b2044bbc6c5ae6a4a5485f8a6eb75034",
       "3-11-screening-b7": "a69826769ccd848e37b306e2a3243f550b3b9cc8ca56065cb653c9d97afb7d79",
       "3-12-runtime-the-generation-stage-amends-003": "5e6409ed215766cd00c173fc1cbca5e788e21da8b751a8e58608959b545ece9c",
       "3-13-streaming": "a760a09463a32dcf22eab1aac7d28ea7cec332d8bce48141b979b02e5379bca4",
@@ -247,13 +247,13 @@
       "3-6-isolation-from-decisions": "5f2818be8f7c657e68dcd06311dc3c8f96897bc6f345239e9e0aa86415c8dc71",
       "3-7-requests-outputs-and-validation": "6f3c2819fcd274c253828c0a3a024ca5bda938aeed31a0ea050c1e49952b0510",
       "3-8-repair": "fd3cc2ad5dc3bdd9fb799ccc58314c17b3df41e6679759ab719c05441badab5b",
-      "3-9-ownership": "0da2a8aa7071861820a06a2657ae59139ab83c19a0db29b9a2b0d25a95d2e74a",
-      "3-behavior": "4e80d62ec3fb1680c6c04df8e8ad3d610ad07c60bb4af28f74bba2be1a366db0",
+      "3-9-ownership": "d3aefa422b3b2f562c3eaf86e34eb1e2d0094eccaf931e9307147ed2cfb5909e",
+      "3-behavior": "289a07efb2b0c1d6babf636f931d94638add91ceec23e763a46e2001c7af91e3",
       "4-out-of-scope": "b1ef778f71ad0d4d7152e6407e1b3eac486bfb4fe99ac320f800ff099a18b375",
       "5-observable-negative-cases": "07ade0bde8c2e802885d81bd91c32a2035bee945001b67f670d35e4f1d3c577c",
       "acceptance": "3361e2e563272e5c97d80ed2e597210b619e9d6a04bbcd5751b809ca049423cb",
       "decisions-at-approval": "87051abe667faddb7a55f289105a37bd7672d0a1af846e9ceef3fb488bffc08b",
-      "implementation-record": "889bdba64a48e028e0586cc00bada27b29c264dab08bb2e11988f17900519dd0",
+      "implementation-record": "e3056549f37fb49535902c30c5fe905a91375cfd44088f06ff1ad869b6e74074",
       "verification": "b7a9c00de95db5fe286411f8fe5f0f7d779d8a46aa318c32149ef818de047046"
     },
     "sectionHeadings": [
@@ -292,6 +292,6 @@
     "summary": "An amendment of approved specs 002, 003 and 004 (R-16), for #76 child B5 (#63), under owner decisions R-41 (OD-2) and R-42 (OD-4). Defines the bounded model step envelope that later model steps reuse, and its first kind, `generate`: a declared, finite step that runs after selection and asks a backend for schema-bounded text fields per selected item, with a versioned prompt template bound into `PlanId`, a deterministic backstop for every required field written in a logic-less template language implemented in `rustev-core`, optional bounded repair, ownership checks, and per-field origin (`generated`, `repaired`, `backstop{reason}`) in the text result, the evidence, every capture and every cached copy. Generated text is model-derived and can never reach an exact operator, a policy control, an acquisition request or another model step. Generate steps add to the shared #76 versions `rustev.definition/2`, `rustev.plan/3` and `rustev.evidence/2`; plans without any #76 construct keep byte-identical identities and documents. Approved (A-34); implementation is complete; approval authorizes no live provider call, spend, release or real-user data.\n",
     "title": "Generation steps with deterministic backstops and per-field origin (amends 002, 003 and 004)"
   },
-  "shardHash": "e0d14eb8d2769d2b57ceca43258ff9e8985b53aa71b3a397abcd33dd8589ae42",
+  "shardHash": "1b889a4a9814cf50ac1c99627c894d107756cad9fca17b433cfe3e2c5568902e",
   "specVersion": "1.11.0"
 }

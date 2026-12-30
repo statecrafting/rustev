@@ -289,7 +289,8 @@ record are read through the facet mechanism of 3.12.
 
 2. `explainer` names the rules of 3.4 to 3.14. Any change to how an answer
    is built, other than adding a facet source (3.12), is a new explainer
-   name; `rustev-explain/1` never changes meaning.
+   name; `rustev-explain/1` never changes meaning. What a redaction policy
+   withholds may become stricter under the same name.
 3. `item` is 1 to 256 bytes of UTF-8 (the contract's `Handle` rules); in
    `why_order`, `a` and `b` differ. Otherwise the library refuses the query
    (`invalid-query`); the CLI checks the same conditions first as usage
@@ -780,7 +781,7 @@ record are read through the facet mechanism of 3.12.
    holds it, and the host handles it like the record.
 2. With one, every copied value is classed by spec 028, 3.3 (field classes
    and the lineage rule for values): ids (decision, item, candidate,
-   attempt) as `id`, free text written at run time as `free-text-detail`,
+   attempt) and the host's label of an input's source as `id`, free text written at run time as `free-text-detail`,
    parameter and score values by the lineage rule (which yields a
    provenance class such as `third-party` or `user-supplied`, spec 028,
    3.3.2), plan declarations, names
@@ -801,6 +802,17 @@ record are read through the facet mechanism of 3.12.
    the class and the policy's `action` (`drop` or `digest`), so a reader
    can tell a `digest` the explainer did not compute from a `drop`. The
    explainer computes no keyed digest and takes no key.
+   A digest or an identity is shown whole or withheld whole: one that
+   `truncate{bytes}` would cut is `not_available` with `redacted` and
+   `action` `drop`, although the policy's own action is `truncate`. A copied
+   value that contains a withheld member is withheld whole, and an object
+   key the plan or definition authored is a member of class
+   `plan-metadata`.
+   A cite under a policy names the nearest enclosing part of the evidence
+   whose path states nothing withheld, and the copied value lies within
+   that part: an authored name, or an index into a list of authored
+   declarations, is `plan-metadata`, any other index is `number`, and the
+   outcome's kind is `enum`.
 3. The query's item ids and each side's decision id (class `id`) and
    `plan_id` (class `plan-metadata`) are withheld the same way; the policy
    identity is recorded in `redaction`. Every comparison
@@ -821,6 +833,14 @@ record are read through the facet mechanism of 3.12.
    positions, which the record already holds as numbers; a policy that
    must hide the order withholds `number` (the positions) and `enum` (the
    comparison).
+   Under a policy that withholds `enum`, the answer of `why_selected`,
+   `why_excluded`, `why_order` and `why_outcome` is
+   `{ kind: "not_available", outcome: fact id }`, whose fact is the withheld
+   outcome; so is an answer of the first three that names a parameter under a
+   policy that withholds `plan-metadata`. The answers of `text_origin` and
+   `models` keep their `kind` under every policy: it states only whether the
+   evidence holds an outcome, text fields or model calls. Their facts are redacted as
+   3.13.2 says.
 4. Records that a later spec writes with a value already replaced by a
    policy digest are read as withheld with that policy's identity.
 
@@ -938,7 +958,8 @@ meaning.
 Refusal codes: `plan-mismatch`, `plan-ambiguous`, `scope-mismatch`,
 `evidence-integrity`, `invalid-query`, `invalid-options` (bindings only,
 3.15.2), `explanation-too-large` (3.3.5), and the document's own parse
-refusal (`parse`). Each names the file or item.
+refusal (`parse`). Each names the file or item. The text of a `parse`
+refusal follows spec 002, 3.2.6: it repeats nothing of the refused document.
 
 ### 3.18 Compatibility
 
@@ -1040,7 +1061,7 @@ Declared for `spec-spine verify 040`; 040 is in `make verify` and in CI's
 ```verify:cli
 # 3.4 to 3.14: the explainer, every query, diff, rendering, redaction,
 # derivation bounds and the property test over generated records.
-cargo test -p rustev-eval --locked --test explain --test explain_models --test explain_selected --test explain_excluded --test explain_order --test explain_diff --test explain_render
+cargo test -p rustev-eval --locked --test explain --test explain_models --test explain_selected --test explain_excluded --test explain_order --test explain_diff --test explain_render --test explain_redaction
 # 3.16, 3.17: `rustev explain` against the golden fixtures, every row of
 # section 5 that is a CLI row, through the binary.
 cargo test -p rustev-cli --locked --test explain
@@ -1254,22 +1275,15 @@ its sequence number; in a version 1 bundle that equals its index. With
 comparison result and leaves out the tie rule. Tests:
 `crates/rustev-eval/tests/explain_order.rs` and `tests/generation_replay.rs`.
 
-**2026-12-27, code (wording of 3.17 to follow by amendment).** A `parse` refusal
-says what spec 002, 3.2.6, lets a parser say. Test: `tests/explain.rs` in
+**2026-12-27, amended in place: 3.13.2, 3.13.3 and 3.17 state what a policy
+does to paths, names, digests, source labels and answers, and what a `parse`
+refusal says.** The document schema is unchanged. Tests:
+`tests/explain_redaction.rs` in `rustev-eval` and `tests/explain.rs` in
 `rustev-surface`.
 
-**2026-12-27, code (no requirement of this spec changes).** Parameter and score
-values are classed by the lineage rule of spec 028, 3.3.2, as the contract's
-`value_classes` states it (3.13.2). Test: `tests/explain_redaction.rs` in
-`rustev-eval`.
-
-**2026-12-27, code (wording of 3.13.2 and 3.13.3 to follow by amendment).**
-Under a policy, a path stops before a withheld name or number, a digest or an
-identity is shown whole or withheld whole, the host's label of an input's source
-is an `id`, and an answer that would state a withheld kind or name is
-`not_available`. A comparison's result stays while its own class is allowed.
-The document schema is unchanged. Tests: `explain_redaction.rs`,
-`explain_order.rs` and `generation_replay.rs` in `crates/rustev-eval/tests/`.
+**2026-12-27, amended in place: 3.3.2 states what may change under one
+explainer name.** What a redaction policy withholds may become stricter. No code
+changes. The acceptance also names `explain_redaction`.
 
 ## Decisions at approval
 

@@ -358,7 +358,20 @@ bound to the adapter binding, not to an unverified model version.
    charge supplied to the runtime, privacy options requested, provider
    extras (3.5.5), and, for a batched exchange, every member attempt id and
    how the charge was attributed (3.10.4). Free text is cut to 256 bytes;
-   the record has a fixed maximum size.
+   the record has a fixed maximum size. The record, the retained bytes, a
+   failure's detail and the supplied output hold no credential of the
+   exchange: wherever a response repeats one, `<redacted>` stands in its
+   place. They hold no principal reference either (spec 020, 3.6). The
+   response digest is that of the received bytes. An output is changed only
+   for a value long enough to identify the credential or the reference, and
+   which the request itself did not carry as data; an output that no longer
+   has its declared shape afterwards is `malformed_response`.
+   A credential and a principal reference follow one rule, and no backend sets
+   a minimum length for either: one under 16 bytes stays where it may be the
+   wire's own word, that is, a bare number or literal, or a whole member name
+   of letters and `_` or of under four bytes. In other places it is
+   replaced only as a whole word, and under four bytes only as a whole value;
+   in an output it is not replaced.
 2. **Delivery.** The adapter hands records to a host-supplied exchange sink
    injected at construction. The run record is unchanged (spec 004, 5.8):
    the join is the attempt id, which the run record already carries. A sink
@@ -370,9 +383,9 @@ bound to the adapter binding, not to an unverified model version.
 4. **Replay.** Spec 004 reproduces from the retained `RawOutput`, not from
    the wire; replay makes zero remote calls (spec 004, 3.3.5), and live
    re-execution stays deferred (R-20). When response bytes are retained,
-   re-running the adapter's mapping over them offline must reproduce the
-   supplied `RawOutput` byte for byte; this checks the mapping, not the
-   model.
+   re-running the adapter's mapping over the retained form (item 1) offline
+   must reproduce the supplied `RawOutput` byte for byte; this checks the
+   mapping, not the model.
 
 ### 3.10 The rustev.remote/1 documents
 
@@ -673,16 +686,12 @@ spec stays `complete`. No document, schema or public type changes;
 `taxonomy::charge_for` now returns a reported `unknown` unchanged. Tests:
 `tests/remote_rules.rs`.
 
-**2026-12-27, code (no requirement of this spec changes).** The refusal of a
-malformed answer names its kind and place (spec 002, 3.2.6). Test:
-`integrations/rustev-remote-http/tests/conformance.rs`.
-
-**2026-12-27, code (wording of 3.9 items 1 and 4 to follow by amendment).** What
-an exchange retains and supplies holds no credential and no principal
-reference. A value under 16 bytes that may be the wire's own word stays where it
-is a bare number or literal, or a whole member name of letters and `_` or of
-under four bytes. Tests: `integrations/rustev-remote-http/tests/principal.rs`,
-`acquire.rs` and `context_client.rs`, and the unit tests of `src/http.rs`.
+**2026-12-27, amended in place.** 3.9 items 1 and 4: what an exchange retains
+and supplies holds no credential and no principal reference, by the rule item 1
+states; a value under 16 bytes follows its last sentences. The code is already
+on `main`, so this spec stays `complete`. Tests:
+`integrations/rustev-remote-http/tests/principal.rs`, `acquire.rs` and
+`context_client.rs`, and the unit tests of `src/http.rs`.
 
 ## Verification
 

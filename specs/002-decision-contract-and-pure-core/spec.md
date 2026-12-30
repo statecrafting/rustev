@@ -104,6 +104,10 @@ outputs, before any runtime or model exists.
    descriptors and calibration artifacts `DESCRIPTOR_V1`; backend outputs
    `BACKEND_OUTPUT_V1`; plans `PLAN_V1`; judgments, evidence records and
    evaluation reports `RECORD_V1`.
+6. A refusal of a document that does not parse states the kind of error,
+   what was expected and the place, and repeats nothing the document holds:
+   no value, no repeated key, no unknown field or variant name, no `schema`
+   string. A name the schema itself defines may appear.
 
 ### 3.3 Canonical form and identities
 
@@ -576,11 +580,9 @@ before this change under the same compiler version reports `Diverged` for it;
 after a version change the plan is `compiler-changed`, as for any decision.
 Tests: `tests/evaluation.rs` and `tests/regressions.rs`.
 
-**2026-12-27, code (wording of 3.2.6 to follow by amendment).** A parse refusal
-names the place and the kind of the error, in the words of the reader and not of
-the document. One rule serves every document parser; `bounded::refusal_text`
-holds it for hosts that parse with `serde_json` themselves. Tests:
-`tests/refusal_text.rs`.
+**2026-12-27, amended in place: 3.2.6 states what a parse refusal says.** One
+rule serves every document parser; `bounded::refusal_text` holds it for hosts
+that parse with `serde_json` themselves. Tests: `tests/refusal_text.rs`.
 
 ## Decision history
 

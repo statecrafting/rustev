@@ -152,7 +152,7 @@
       }
     ],
     "sectionDigests": {
-      "020-remote-protocol-and-evidence-refinements": "725703ef6064f7e3984ceaa524e94a3d0d95b20fe32adddc0ecd5bd473d651f4",
+      "020-remote-protocol-and-evidence-refinements": "f67f4906c211b5990433767b78d34b577b437aa7296d521d7c452015702990c8",
       "1-purpose": "cd00ba5a53f35045c907ea3cdce177cdbe5bba971cc946ff103e28240b4ea6a3",
       "2-territory-versions-and-compatibility": "e8777389583e391c67215692e80100ddbd042bcdf01c5cfad4eae256f3b21e55",
       "3-1-identified-configuration": "76ad82b56d06cece13b93933d00a40f990b7bb4a6dfca9f6537eafe05980d22d",
@@ -160,13 +160,13 @@
       "3-3-runtime-planned-remote-batches": "58e50d7ba2cb7b44deb5f9c0b8b3c983d062b2f45e618a97fe9df2ae6338fb12",
       "3-4-phase-specific-time-ceilings": "e61a21844831e2ab2c3e23234ef371c2539c43c14e13e519a58c1b4f87ef747e",
       "3-5-bounded-connection-reuse": "625f53ee7413b2bc5673385d3a85ae61869126982c6ef17899794ec6f4dd46b3",
-      "3-6-host-endpoint-principal-reference": "fa4f131532ee4a6e06b04beceb0d8e9258061a5210adc698cd1be8a184267efa",
+      "3-6-host-endpoint-principal-reference": "2772a9eb5d72c0cf41c7246298d6265e4e9e12dfcaff62719f88fa5b63c06deb",
       "3-7-migration-and-failure-discipline": "fb0b54ae4a5413cd34f0375480ffa9e9666b9f166a3d4ad710ec5824388cdba3",
-      "3-behavior": "01710c6fabcc6450648d4a6ee8725bfe9188919dd89a557dde9c4f884288fe4d",
+      "3-behavior": "9c5021cc5f9b20491f2b3a055bdaa69577f616592e00f8be5f15538c20883162",
       "4-out-of-scope": "620527646aedf8f66febeff70113353edd3b9bfa11695cd1aac31356dda533d3",
       "5-observable-negative-cases": "e2d118fdbdb851ec7dc9826622c706e5dc0e3477c2314bface45ea0ecbd5d8be",
       "acceptance": "002f4a8729da09ff90bdb359ed264064012a06ca1a8fbfc1b628a4ccee601069",
-      "implementation-record": "36fb634a3dc30397a6f3b752db6605369abf9abccb1186d38de95e1d7b446e30",
+      "implementation-record": "46dd4066a66a416d671a24f477f8c58b105a5a9bb58382f53451bf0a94668948",
       "questions-settled-by-r-34": "bd7de3ca783fc231f3b1df0a823cde967a0cba761da40838ac22967fe2cb8290",
       "verification": "d4d96c978a1bcab24a209c5504c43a5e048869a885195a4bb5979c59c01f8cd1"
     },
@@ -194,6 +194,6 @@
     "summary": "A separately reviewable refinement of the approved runtime and remote contracts: `rustev.run/2` references bounded remote exchange evidence, the runtime may dispatch an explicitly compatible general batch, transport phases receive identified ceilings inside one total attempt budget, connection reuse is bounded and isolation-keyed, and a host-operated endpoint may receive an opt-in opaque principal reference. All features default off or preserve version 1 behavior. Approval authorizes implementation only: no migration, qualification, deployment, live call, spend, or publication is authorized or claimed.\n",
     "title": "Remote protocol and evidence refinements"
   },
-  "shardHash": "f86c4e774b72d070df83dcfeeb8c0280927e9d37f752a92d53e832b784a11874",
+  "shardHash": "6323ded125dfff5176ed1e98f4039b406b8caa7c26bec9d965381a25afc072c6",
   "specVersion": "1.11.0"
 }

@@ -164,7 +164,7 @@
       }
     ],
     "sectionDigests": {
-      "040-decision-explanation-api-and-rustev-explain-amends-004-and-006": "e4bc8a24c67a1009568cb23b3de971898a21a198fa325c6caacec3b931509d3f",
+      "040-decision-explanation-api-and-rustev-explain-amends-004-and-006": "5070e5f9965d88bf90e74b200e623ab980a696def1e934500b89b756c9f4c327",
       "1-purpose": "3178f605b0a2932d4e581ad8c633ff1782db9a625c0ec69e558da03526bc927a",
       "2-1-binding-principles-of-76": "d791f1707bdd26a13780bb9e6a82eac6b46b01e3bf62e34139e51e3db8520028",
       "2-territory": "002d469df2936a3b3c93391c0b58d546b74da454c0a704766b79f1122b482ed3",
@@ -172,27 +172,27 @@
       "3-10-models": "859f31968a98ab69b0801f61ec1288845d08c62b55ec749180e34740453e41d8",
       "3-11-diff": "e7922ebe5879f4f5c4cfbb5dcc7a45d40f910ca0b2a8310fe73ccf1106125e66",
       "3-12-facets-supplied-by-later-specs": "5b1ebeb93a56269d144fee2bfc744c9e63cf9301a7d471891b5a652f546ab060",
-      "3-13-redaction": "b85a6b01d8509a975e79d049a3c6f537ba96dd10ebc62d2a5c3b513c558d2410",
+      "3-13-redaction": "e423967a4ae1a131430de6a6f546f0f4d67ff9a10d5a233ded5e64bb6fef0780",
       "3-14-markdown-rendering": "77d27dac19570d8041dc802529babfe16b7ac23af226be57c09fb276d176efa6",
       "3-15-library-surface-bindings-and-service": "2d0d3db86bf98c3e5571a4ae341d60e8cb9ff594c31c5889f8a55cea7da44423",
       "3-16-cli-surface-amends-spec-006": "73099acb319d79d96f07e1f538f82bd2690b8b9ce1cf5278de07ce78f6c5060b",
-      "3-17-exit-codes-and-refusal-codes": "0060e89bea08390ec33c7e0b62caa57e8032739e3b27aaa741c5862315293fc3",
+      "3-17-exit-codes-and-refusal-codes": "d247645f9ccbdf7f5b7ce66ffa90d6349e1805a96d70e1de2b4636c8450760b9",
       "3-18-compatibility": "46165e56ee1d8f560997ad9602e9874b0174e32fffaaeea5b01df681603adaf8",
       "3-2-evidence-paths": "d11ba201517cafa3e75f862c0d8eb55a7893487027d114165a78d760db277b9c",
-      "3-3-the-explanation-document-rustev-explanation-1": "c290c9bce83ceff5ee2f635e805d9e1ea1e7641c5c5288ff86eb54bc473b8e66",
+      "3-3-the-explanation-document-rustev-explanation-1": "e0810a9ca5e2951a59d6876440df5c9213f1579f1d788198fa3ce0243d90b9c6",
       "3-4-the-explainer": "30880a690096f223b3f46033b95217c964304862987e584926e2671966c4490a",
       "3-5-facts-availability-derivation-and-lineage": "a7575b9bca4ab98cdcbf8c32c42692e45ae0aa9562384e6dc3f9748123a130ff",
       "3-6-why-selected-item": "6d014bec8261bca0922a9aea4552be40bf1e6c2452ee5d9491498a10179a25a3",
       "3-7-why-excluded-item-and-why-order-a-b": "c18b5696bfe7ecb974115bda56833733df8008ba17c788ac06360b9080baaa65",
       "3-8-why-outcome": "306ab8a665538f4dbf4246e89adf81271cc3215d05cde7657c062cb9aec7f533",
       "3-9-text-origin": "f901b7a19f560df67474f2dc5063d1ed4dbfb0774e3132744790ab86083826b1",
-      "3-behavior": "7ae524fd95f4ef7f37f7b57093b3a45cc221a9856b51ade3a86c74c6964dad9b",
+      "3-behavior": "fbf59ea9214ab8ac800f1310b2bdcbf1c1fbff2b57add770841e2d18b9d9416a",
       "4-out-of-scope": "80bdea2dba45c2e2d43d2324aff0f0491722c3a4a297670dda9993a2769ea97f",
       "5-observable-negative-cases": "89ffe506876b76ace911d2be8a91a4c132e39a6b67402537675607301b943687",
       "acceptance": "6cbb2e96dca73ad5604a3aff61aefd165202fd96e73c84f94caafd296c4159e2",
       "decisions-at-approval": "45be7962844cae50c61c6b87c8ce29d6931bcfc3ad10e1caba6929d2c257e494",
-      "implementation-record": "784ad828d3b3e100c5a8584d7f85f3251c830cc852a377b7e515923bace355f7",
-      "verification": "2866e87c10f9472f14f2003cd261b52ac59cf2416d8af74ff69862a67ec39b6e"
+      "implementation-record": "0a51e582952a6fca2b92b67e3690c372ef9edd133f71481e2998506e6734beab",
+      "verification": "644a90ab98c32ef1aea29791c93b14ebc1708210765c35219c5f9fd72b0c177a"
     },
     "sectionHeadings": [
       "040: Decision explanation API and `rustev explain` (amends 004 and 006)",
@@ -230,6 +230,6 @@
     "summary": "An amendment of approved specs 004 and 006 (R-16), for #76 child D2. A pure function over recorded evidence (a delivered `rustev.run/1` record, or a `rustev.replay/1` bundle, with the plan document when supplied) answers seven structured questions: why an item was selected, why one was excluded, why one item precedes another, why the outcome is what it is, where text came from, which models answered at what cost, and where two decisions first diverge. Answers are written as a versioned `rustev.explanation/1` document in which every fact cites the evidence path it was copied from and carries the derivation class and lineage its source records; a fact the evidence does not hold, or holds only as a digest, or that a supplied redaction policy withholds, is `not_available` with a typed reason, never a guess. Nothing is re-executed, compiled or dispatched and no model is called. Adds a deterministic Markdown rendering, `rustev explain` in the CLI, and the binding surface for the Node and WebAssembly packages and the service. No existing document, identity or CLI output changes. Approved (A-37); implementation is pending.\n",
     "title": "Decision explanation API and `rustev explain` (amends 004 and 006)"
   },
-  "shardHash": "a78a2082ff265df571f5408d6da5177299b7031fb785dd78d6a22f747113ceff",
+  "shardHash": "02f5d628acf4b011e6cbf26fdba81b40e1a783f1f334e6f2010911ce11f9ab15",
   "specVersion": "1.11.0"
 }
