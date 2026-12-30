@@ -2,7 +2,7 @@
 id: "031-public-api-and-release-family"
 title: "Public API facade, compatibility policy and release family (amends 021)"
 status: approved
-implementation: complete
+implementation: in-progress
 created: "2026-10-16"
 summary: >
   Amends spec 021 so the first public release becomes a release family: the
@@ -101,7 +101,7 @@ obligations:
     anchor: "3-5-partial-adoption-subsets"
   - id: "R-2"
     kind: requirement
-    text: "A superseded document or protocol version stays readable for at least two subsequent minor releases or twelve months after its successor ships, whichever is longer, and the release notes state the end date."
+    text: "A document or protocol version is superseded only when a spec declares it with its end date; it then stays readable for at least two subsequent minor releases or twelve months after the first release that carries the declaration, whichever is longer, and the release notes state the end date."
     anchor: "3-6-compatibility-policy"
   - id: "R-3"
     kind: requirement
@@ -120,8 +120,9 @@ obligations:
 # 031: Public API facade, compatibility policy and release family (amends 021)
 
 Approved by the owner (A-27, 2026-10-16, under the 2026-10-16 delivery work
-order) as its own reviewable change before any code (R-16); implementation is
-complete (see the Implementation record). It records owner decision OD-6 of tracking issue #76 as R-39 and
+order) as its own reviewable change before any code (R-16); implementation was
+complete until the amendment of 2026-12-30, whose code is open (see the
+Implementation record). It records owner decision OD-6 of tracking issue #76 as R-39 and
 implements #76 child A3 (#58). Approval authorizes the facade crate, the
 release tooling, manifest changes and candidate evidence. It does not by
 itself publish, tag, upload, reserve a name, create a hosted release, change
@@ -390,12 +391,24 @@ documents, the protocols, the npm packages and the service API.
 1. **Documents are versioned by name** (`rustev.plan/2`). An incompatible
    shape is a new version name; an existing version's bytes and meaning
    never change.
-2. **Support window.** A superseded document or protocol version stays
-   readable for at least two subsequent minor releases or twelve months
-   after its successor first ships in a release, whichever is longer. The
-   release notes of the release that supersedes it state the end date, and
-   every later release notes repeat it until it passes. Dropping a version
-   before its end date is a breaking change.
+2. **Support window.** A document or protocol version is superseded only
+   when a spec declares it so. A newer version beside an older one supersedes
+   nothing by itself: without a declaration the older version has no end date
+   and stays readable. The declaration is one line in the requirement text of
+   the spec that owns the successor, in this form:
+
+   ```text
+   Superseded: `rustev.example/1` by `rustev.example/2`, readable until 2028-06-30.
+   ```
+
+   The window starts with the first release whose specs carry the
+   declaration. That release ships the successor, or an earlier one did. The
+   superseded version stays readable for at least two subsequent minor
+   releases or twelve months after that first release, whichever is longer,
+   and the declared end date is never earlier than those twelve months. The
+   notes of that release state the end date, and the notes of every later
+   release repeat it until it passes. Dropping a version before its window
+   ends, or one that no spec declares superseded, is a breaking change.
 3. **Protocols** (`rustev.remote/1`, `rustev.remote/2`,
    `rustev.remote-context/1`, `rustev.remote-sink/1`, `rustev.serve/1`, and
    any later one) follow the same naming and support-window rule; a version
@@ -602,6 +615,8 @@ Environment; approval of this spec is not that approval.
 | Publication starts before every check passes, or before the manifest is journaled | Not authorized by 3.11; the operator stops. |
 | A second version or a yank is attempted under the work order | Not authorized; needs a fresh owner instruction. |
 | The release notes drop a superseded version before its end date | Breaking-change check fails the candidate. |
+| A newer document version ships and no spec declares the older one superseded | The release notes list no superseded version; the older one stays readable. |
+| A declared end date is less than twelve months after the first release that carries it | The candidate fails. |
 | A release workflow is added by editing a managed file | Refused; only the parameter and `init plan|apply` path with the Environment approval. |
 
 ## Acceptance
@@ -1203,6 +1218,14 @@ tagged and nothing in the repository changes.
 changelog's superseded versions, first release and amendment edges (3.6.2,
 3.10), and what a release manifest and a collection refuse. Files:
 `tools/rustev-release/tests/changelog.rs` and `tests/family.rs`.
+
+**2026-12-30, amended by the owner's decision of 2026-12-30 (A-112).** 3.6.2 and
+R-2: a version is superseded only when a spec declares it with its end date,
+and the window starts with the first release that carries the declaration.
+Section 5 gains two rows. No spec declares one today, so the "none" that every
+release's notes have stated is correct. Not built yet, so this spec returns to
+`in-progress`: the changelog does not read the declarations, and no check
+refuses an early drop or an early end date.
 
 ## Decisions at approval
 
