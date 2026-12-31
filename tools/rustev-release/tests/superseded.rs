@@ -263,6 +263,32 @@ fn a_superseded_version_is_dropped_only_after_its_window() {
     );
 }
 
+/// The notes of the release that drops a version never call it readable: a
+/// later end date declared in that same release keeps the window open.
+#[test]
+fn an_end_date_moved_later_holds_the_version_in_the_same_release() {
+    let old = [declared("rustev.a/1", "2028-01-10")];
+    let earlier = [
+        release("0.2.0", "2027-01-10", &old),
+        release("0.3.0", "2027-03-01", &old),
+        release("0.4.0", "2027-04-01", &old),
+    ];
+    let schema = names(&["rustev.a/1"]);
+    let drop = |end: &str| {
+        let now = release("0.5.0", "2028-02-01", &[declared("rustev.a/1", end)]);
+        check(&earlier, &now, &schema, &names(&[]))
+    };
+    for later in ["2028-02-01", "2029-01-01"] {
+        let e = refused(drop(later));
+        assert!(e.contains("dropped before its window ends"), "{e}");
+        assert!(e.contains(&format!("readable until {later}")), "{e}");
+    }
+    // Kept with its old date, or moved to one that has passed too, the
+    // declaration does not hold the version, and the notes list nothing.
+    assert_eq!(drop("2028-01-10"), Ok(vec![]));
+    assert_eq!(drop("2028-01-31"), Ok(vec![]));
+}
+
 #[test]
 fn a_version_no_release_declared_superseded_is_not_dropped() {
     let earlier = [release("0.1.0", "2026-01-01", &[])];

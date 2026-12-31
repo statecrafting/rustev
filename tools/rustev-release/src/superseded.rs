@@ -242,7 +242,17 @@ pub fn check(
         }
     }
     for v in before.difference(after) {
-        match window(v) {
+        // The later of the end dates that earlier releases stated and that
+        // this one declares: its notes would call the version readable.
+        let held = current
+            .iter()
+            .find(|d| d.version == *v && d.end >= now.date)
+            .map(|d| d.end.clone());
+        let window = window(v).map(|(first, end, ended)| match held {
+            Some(later) if later > end => (first, later, false),
+            _ => (first, end, ended),
+        });
+        match window {
             Some((_, _, true)) => {}
             Some((_, end, false)) => errors.push(format!(
                 "`{v}` is dropped before its window ends (readable until {end} and for two \

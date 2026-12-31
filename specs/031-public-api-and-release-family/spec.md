@@ -1240,7 +1240,8 @@ undeclared. A fenced block and an implementation record declare nothing. A
 release's date is its tag's in UTC; a commit without its tag yet is judged by
 its own date, and again by the tag's in the tagged run. Two later minor
 releases must lie between the first release that carries the declaration and
-the one that drops the version. A version with no published schema is held only
+the one that drops the version, and an end date the dropping release itself
+moves later holds the version too. A version with no published schema is held only
 through its declaration: dropping its code undeclared is for review to find.
 Files: `tools/rustev-release/src/superseded.rs`, `src/main.rs` and
 `tests/superseded.rs`, which also reads this repository's specs on every pull
