@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rendered by Statecraft from profile github-actions-rust revision 51.
+# Rendered by Statecraft from profile github-actions-rust revision 54.
 # The AI review: subject, invocation, classification and the evidence record.
 #
 # Contributor content is data. The diff and the context reach the reviewer on
@@ -37,6 +37,16 @@
 set -eEuo pipefail
 trap 'echo "ai-review: a command failed (exit $?) at line ${LINENO}; reported as failed (4)" >&2; exit 4' ERR
 
+# Revision 52 (spec 205): the one line that says what a version bump left out,
+# from the record's bumpLabels; nothing where that is absent, says the version
+# does not change, or is of an earlier revision. A value stands in a code span
+# it cannot close: no control character, no backtick, 300 characters at most.
+BUMP_LINE='def span: gsub("[[:cntrl:]\u2028\u2029]+"; " ") | gsub("\u0060"; "\u0027")
+    | "\u0060 \(.[0:300]) \u0060" + (if length > 300 then " (cut)" else "" end);
+  def bump_line: if .bump? != true then ""
+    elif has("why") then "Version bump comparison: no file was left out: \(.why | span)"
+    else "Version bump \(.old | span) to \(.new | span), compared by \(.tool | span) at blob \(.blob | span): mechanical \(.labels.mechanical) (left out, not read), timing \(.labels.timing), authored \(.labels.authored), read \(.labels.read); notes \(.notes.count)." end;'
+
 # Publication is a separate step, after the evidence artifact stands. Read the
 # record as raw text: command substitution would discard its trailing newlines.
 # statecraft-ai-review: publish-check
@@ -48,7 +58,7 @@ if [ "${1:-}" = publish-check ]; then
     fi
   done
   if [ "${HEAD_REPO:-$REPO}" != "$REPO" ]; then exit 0; fi
-  payload="$(jq -n --arg head "$HEAD_SHA" --rawfile record "$EVIDENCE_DIR/ai-review-evidence.json" '
+  payload="$(jq -n --arg head "$HEAD_SHA" --rawfile record "$EVIDENCE_DIR/ai-review-evidence.json" "$BUMP_LINE"'
     ($record | fromjson) as $r |
     ("```json\n" + $record + "\n```") as $text |
     if ($text | length) > 65535 then
@@ -60,7 +70,8 @@ if [ "${1:-}" = publish-check ]; then
          elif ($r.result | startswith("skipped:")) then "neutral"
          else error("unknown review result") end),
        output: {title: $r.result,
-         summary: ("_Subject: \($r.subject.base)...\($r.subject.head), diff digest \($r.subject.diffDigest), \($r.review.calls // 0) call(s). An AI comment is not an approval._\nFindings: \($r.findings | length)."),
+         summary: ("_Subject: \($r.subject.base)...\($r.subject.head), diff digest \($r.subject.diffDigest), \($r.review.calls // 0) call(s). An AI comment is not an approval._\nFindings: \($r.findings | length)."
+           + ($r.bumpLabels | bump_line | if . == "" then "" else "\n" + . end)),
          text: $text}}
     end')"
   printf '%s\n' "$payload" | gh api "repos/${REPO}/check-runs" --method POST --input -
@@ -138,8 +149,11 @@ if [ "${1:-}" = bump-labels ]; then
   fi
   at="$(mktemp -d "${RUNNER_TEMP:-/tmp}/statecraft-bump-labels.XXXXXX")"
   printf 'record=%s\n' "$at" >> "${GITHUB_OUTPUT:-/dev/null}"
+  # Revision 52 (spec 205): `bump` says whether the version changes, so that
+  # nothing reads it out of the words of `why`.
   none() {
     printf '%s\n' "$1" > "$at/why"
+    printf '%s\n' "${2:-true}" > "$at/bump"
     echo "bump labels: no file is left out: $1"
     exit 0
   }
@@ -164,7 +178,7 @@ print(v if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?", v) else
   if [ -z "$old" ] || [ -z "$new" ]; then
     none "the workspace version cannot be read at both commits (Python 3.11 or newer reads it)"
   fi
-  if [ "$old" = "$new" ]; then none "the workspace version does not change"; fi
+  if [ "$old" = "$new" ]; then none "the workspace version does not change" false; fi
   # The tool sees the two commits only as Git objects: this git passes on the
   # three calls that apply no attribute and no filter, and a run that made any
   # other call leaves nothing out.
@@ -308,6 +322,12 @@ evidence() {
   out evidence "$EVIDENCE_DIR"
 }
 
+# Revision 52 (spec 205): the line on the version bump and an empty one, where
+# there is such a line.
+bump_said() {
+  jq -r "$BUMP_LINE"' bump_line | select(. != "") | ., ""' <<< "$bump_json"
+}
+
 # A visible skip: recorded, summarized, and posted where the token may post.
 skip() {
   local class="$1" why="$2" digest="${3:-none}"
@@ -317,6 +337,7 @@ skip() {
     echo
     echo "${why}"
     echo
+    bump_said
     echo "This pull request was **not** reviewed by the AI reviewer. A green ci-gate does not say otherwise."
   } > "$body"
   # Posted first: a skip nobody can see is not a visible skip, and its
@@ -550,13 +571,15 @@ export GIT_ATTR_SOURCE="$BASE_SHA"
 # bump_json is what the evidence says of it, and stays null where the base
 # names no tool.
 bump_none() {
-  bump_json="$(jq -n -c --arg why "$1" '{why: $why}')"
+  bump_json="$(jq -n -c --arg why "$1" --argjson bump "${2:-true}" '{bump: $bump, why: $why}')"
   note "AI review: the version bump comparison leaves no file out: $1"
 }
 bump_labels() {
   local at="$1" guard
   if [ -s "$at/why" ]; then
-    bump_none "$(head -n 1 "$at/why")"
+    local bump=true
+    if [ "$(cat "$at/bump" 2> /dev/null)" = false ]; then bump=false; fi
+    bump_none "$(head -n 1 "$at/why")" "$bump"
     return
   fi
   if ! jq -e --arg b "$(git merge-base "$BASE_SHA" "$HEAD_SHA")" --arg h "$(git rev-parse "${HEAD_SHA}^{commit}")" \
@@ -611,7 +634,17 @@ bump_labels() {
     bump_none "$(jq -r .why "$TMPD/bump.json")"
     return
   fi
-  bump_json="$(jq -c .record "$TMPD/bump.json")"
+  # Revision 52 (spec 205): the record keeps the notes, each as one string of
+  # compact ASCII JSON, whole ones while they are at most 4,000 characters as
+  # the record writes them, and the exact number. Not as JSON values: the check
+  # publishes the record indented, where a nested note grows past its limit.
+  jq -c -a '.notes[]' "$TMPD/bump.json" > "$TMPD/bump-notes"
+  bump_json="$(jq -c --rawfile notes "$TMPD/bump-notes" '
+    ($notes | split("\n") | .[:-1]) as $all
+    | (reduce $all[] as $note ({length: 0, listed: [], cut: false};
+        (.length + ($note | tojson | length)) as $length
+        | if .cut or $length > 4000 then .cut = true else .length = $length | .listed += [$note] end)) as $kept
+    | {bump: true} + .record + {notes: {count: ($all | length), listed: $kept.listed, cut: $kept.cut}}' "$TMPD/bump.json")"
   jq -j '.files[] | ., "\u0000"' "$TMPD/bump.json" > "$TMPD/bump-files"
   jq -r '.record | "labels: mechanical \(.labels.mechanical), timing \(.labels.timing), authored \(.labels.authored), read \(.labels.read)"' "$TMPD/bump.json" > "$TMPD/bump-text"
   # What the tool says besides, one JSON value a line, so no line of it can
@@ -1258,6 +1291,7 @@ evidence "$verdict" "$(cat "$TMPD/merged-findings.json")" "$diff_digest"
   echo "## AI review (${verdict})"
   echo
   cat "$TMPD/review.md"
+  bump_said
   echo "---"
   echo "_Subject: ${BASE_SHA}...${HEAD_SHA}, diff digest ${diff_digest}, ${calls} call(s). An AI comment is not an approval._"
 } > "$TMPD/comment.md"

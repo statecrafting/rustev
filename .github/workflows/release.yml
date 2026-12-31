@@ -581,6 +581,8 @@ jobs:
           node-version: 22
       # The changelog is generated from the governed corpus (031 3.10).
       - name: Install the pinned spec-spine
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: make tools
       - name: The pinned audit and SBOM tools and the MSRV toolchain (021 3.6, 3.7; 031 3.9.1)
         run: |

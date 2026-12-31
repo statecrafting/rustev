@@ -85,8 +85,11 @@ jobs:
           df -h / /tmp | sed 's/^/before: /'
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL || true
           df -h / /tmp | sed 's/^/after: /'
-      # Installed fresh: setup profile revision 51 saves no copy to restore.
+      # Installed fresh: the setup profile saves no copy to restore. From its
+      # revision 54 a runner takes only the verified release, which gh fetches.
       - name: Install the pinned spec-spine
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: make tools
       # Restored everywhere, saved only from main: per-pull-request saves of
       # several gigabytes evicted main's entries (10 GB repository limit), so

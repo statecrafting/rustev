@@ -47,7 +47,7 @@ acceptance.
 
 ## Continuous integration
 
-CI is the Statecraft setup profile `github-actions-rust` (revision 51): one
+CI is the Statecraft setup profile `github-actions-rust` (revision 54): one
 required check, `ci-gate`, over governance, preflight, code, the AI review and the
 declared extra jobs (`ci.extra_required_jobs`) `boundaries` and `verify`
 (`.github/workflows/boundaries.yml`, `.github/workflows/verify.yml`, owned by
@@ -69,7 +69,12 @@ security-key signature needs the user-presence flag, so the key must be
 touched); approving the Environment alone admits nothing,
 and a push after signing needs a new signature. A move of a spec to
 `complete` needs the same (revision 38): `project.review.completion` is
-not declared, so the completion policy is `owner`. The AI review leaves out
+not declared, so the completion policy is `owner`. So does a change to the
+text of a spec that is `approved` at the base (revision 53), except its
+Implementation record (`governance.spec_records`), the front matter keys
+`extends`, `establishes`, `depends_on` and `implementation`, the front
+matter's comments and blank lines, and its Verification section, where a command in a `verify` block may be added but not
+changed or removed. The AI review leaves out
 generated files (`review.exclude`: `.statecraft/derived`,
 `crates/rustev-contract/schema`, `integrations/rustev-node/types`,
 `integrations/rustev-wasm/types`, `tools/rustev-conformance/cases`,

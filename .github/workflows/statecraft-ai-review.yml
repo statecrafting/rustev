@@ -1,5 +1,5 @@
-# Rendered by Statecraft from profile github-actions-rust revision 51
-# (identity 832b33119b0193d584c5188042b8fa203e8303e9aee2353ce95b60fe66b5b723). A managed file and a member of this
+# Rendered by Statecraft from profile github-actions-rust revision 54
+# (identity 5f1da56ff5a7ea7e78a9d18e12bf344ea6416ed384b08ede08b0ab14ee44f75f). A managed file and a member of this
 # repository's authority set. Called by statecraft-ci.yml only; it declares
 # the two credentials it may use by name (revision 8: the API key when set,
 # else the OAuth token) and is never given `secrets: inherit`.
@@ -83,7 +83,7 @@ jobs:
           EXCLUDE: '.statecraft/derived crates/rustev-contract/schema integrations/rustev-node/types integrations/rustev-wasm/types backends/rustev-backend-embed-linear/qualification tools/rustev-conformance/cases'
           RELEASE_PATTERN: 'release/*'
           CLAUDE_CLI_VERSION: '2.1.116'
-          PROFILE_IDENTITY: '832b33119b0193d584c5188042b8fa203e8303e9aee2353ce95b60fe66b5b723'
+          PROFILE_IDENTITY: '5f1da56ff5a7ea7e78a9d18e12bf344ea6416ed384b08ede08b0ab14ee44f75f'
           REUSE_RECORDED: ${{ github.event.action == 'edited' }}
           BUMP_LABELS: ${{ steps.bump.outputs.record }}
         run: |
