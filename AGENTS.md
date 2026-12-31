@@ -72,8 +72,8 @@ and a push after signing needs a new signature. A move of a spec to
 not declared, so the completion policy is `owner`. So does a change to the
 text of a spec that is `approved` at the base (revision 53), except its
 Implementation record (`governance.spec_records`), the front matter keys
-`extends`, `establishes`, `depends_on` and `implementation`, and its
-Verification section, where a command in a `verify` block may be added but not
+`extends`, `establishes`, `depends_on` and `implementation`, the front
+matter's comments and blank lines, and its Verification section, where a command in a `verify` block may be added but not
 changed or removed. The AI review leaves out
 generated files (`review.exclude`: `.statecraft/derived`,
 `crates/rustev-contract/schema`, `integrations/rustev-node/types`,
