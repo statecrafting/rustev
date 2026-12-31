@@ -16,22 +16,22 @@
       "contentHash": "7ae579a2a0117b4a57e69652d9375a6ea433284d54342ea5d7ee95a44622430c"
     },
     ".github/workflows/release.yml": {
-      "contentHash": "c46e7eb28e6f71370809ee662f2cb8760ab470e42b752904647e5a619f61783b"
+      "contentHash": "01ba7b3e2b4c27e3456e86f2dd517f02721452936521f51888006813f6e47716"
     },
     ".github/workflows/statecraft-ai-review.yml": {
-      "contentHash": "6ce30fb87574d9b5b7313a588807c860540345599ba13d6eba8ae6f5d58166d9"
+      "contentHash": "055ee62851994750913fed6bc107b3722f73c4374a7a98539a634544584b1e8b"
     },
     ".github/workflows/statecraft-ci.yml": {
-      "contentHash": "fcf7685a195facfe94bf2acfebebe0d94ab2554f230a313153f8a0b93b900245"
+      "contentHash": "91d6160f816c5371dddcc5a6f55c5afd2a3ee2a07cbbed4615098feed59f16fb"
     },
     ".github/workflows/verify.yml": {
-      "contentHash": "6565e386788451aae676c53a79afc475b8d2f5b73abad61bf1808838f9c1e6e0"
+      "contentHash": "21c6ebcb1e00568bd013237e167220692736cd6c82a90a76260c26454be5d1f4"
     },
     ".gitignore": {
       "contentHash": "218b76a5e1c09226bf9d0f4b5fd2f5ef13c7d8419386e4ca3907b422f50e1bef"
     },
     "AGENTS.md": {
-      "contentHash": "00fc4bc3652be971b40541810788cfa3aa630d973d4cfac70b4eee10f75600c9"
+      "contentHash": "3687c85e00f4c89ba0ec99a3b96a934f7870a4fc9479fc3732d075a3bb2edaeb"
     },
     "Cargo.toml": {
       "contentHash": "7ab7235ac31608919d66e7e9c67d0d2d7ad0427de3969850cf5ca82b3b13ef87"
