@@ -2,7 +2,7 @@
 id: "083-a-version-bump-is-reviewed"
 title: "A version bump is reviewed (amends 058)"
 status: approved
-implementation: in-progress
+implementation: complete
 created: "2026-12-23"
 summary: >
   Ratified by the owner on 2026-12-25 (A-106). A version bump changes about 400 files, because the compiler's
@@ -18,8 +18,10 @@ amends:
 extends:
   # The tool `bump-compare.py` and its tests (3.1, 3.2). Purely additive.
   - { spec: "031-public-api-and-release-family", unit: { kind: directory, path: "tools/rustev-release/" }, nature: additive }
-  # The tool's tests join `make code`.
+  # The tool's tests join `make code`, and 083 joins `make verify` and a CI
+  # acceptance group at completion.
   - { spec: "001-boundaries-and-authority", unit: { kind: file, path: "Makefile" }, nature: additive }
+  - { spec: "001-boundaries-and-authority", unit: { kind: directory, path: "scripts/acceptance/" }, nature: additive }
 depends_on:
   - "001-boundaries-and-authority"
   - "031-public-api-and-release-family"
@@ -48,10 +50,9 @@ obligations:
 # 083: A version bump is reviewed (amends 058)
 
 Approved: ratified by the owner on 2026-12-25 (A-106), accepting every
-recommendation the draft wrote. Both increments are built, and the first
-version bump after increment 2 has shown the last acceptance item. The spec
-stays `in-progress` for what the implementation record of 2026-12-28 lists as
-open.
+recommendation the draft wrote. Both increments are built, the first version
+bump after increment 2 has shown the last acceptance item, and setup profile
+revision 54 closes what the implementation record of 2026-12-28 listed as open.
 The approved text of 058 is not edited; this spec records what it adds to its
 3.8, step 1.
 
@@ -78,6 +79,8 @@ The `extends` edges:
 - `tools/rustev-release/` (031, additive): the tool `bump-compare.py` and its
   tests.
 - `Makefile` (001, additive): the tests join `make code`.
+- `Makefile` and `scripts/acceptance/` (001, additive): 083 joins `make verify`
+  and the `integrations-plans` acceptance group at completion.
 
 The profile parameter of 3.4 is a later change to
 `.statecraft/environment.json` and the rendered workflows, through
@@ -323,9 +326,41 @@ implementation, which is a statecraft-cli change.
      is the run's artifact, kept until 2027-03-28, and the full text of that
      check.
 
+**2026-12-31. The two open points are closed: setup profile revision 54.**
+
+- **The profile move** is #797, rendered by statecraft-cli 0.6.1. Its revision
+  52 (statecraft-cli spec 205) changes what the review writes, not what it
+  leaves out or shows to the reviewer.
+- **Notes.** The evidence record has a member `notes`: their exact number, and
+  the notes themselves up to 4,000 characters, with a mark where it was cut.
+- **Blob and counts.** One line in the review comment and in the summary of the
+  check `statecraft-ai-review` names the two versions, the tool, its blob, the
+  four counts and the number of notes.
+- **The second bump after increment 2**, 0.9.2 to 0.10.0 (#793), was reviewed
+  under revision 51: run 52879159522, head
+  `ec10de64d2b51ecb91bc7f9d23a48b6fcf339079`, base
+  `bb9776469245958b4f85e43f7b7417ed5ed80b0c`, verdict `no-findings`. Of 431
+  files, 388 `mechanical`, 2 `timing`, 36 `authored`, 5 `read`.
+- **Rehearsal of the new line**, in a local clone on the two commits of #793,
+  with revision 54's script and the base's copy of the tool; the reviewer was
+  not called. The line reads: 0.9.2 to 0.10.0, the tool at blob
+  `d86af5e1f71bb41b3f35345e920b420dc6d93dc3`, 388, 2, 36, 5, notes 0. With one
+  note planted in the tool's output, the count is 1 and the record holds it.
+- **Not yet seen:** a version bump reviewed on CI under revision 54. The next
+  bump shows it. No item of the acceptance asks for it.
+
 ## Verification
 
-Declared at completion with the implementation's test names.
+Declared for `spec-spine verify 083-a-version-bump-is-reviewed`; 083 is in
+`make verify` and in CI's `integrations-plans` acceptance group beside 031,
+which owns the tool's directory. What the review job does with the tool (3.4)
+is the setup profile's, tested in statecraft-cli; the implementation record
+holds its evidence here.
+
+```verify:cli
+# 3.1, 3.2 and rows 1 to 7 of section 5: the comparison tool's own tests.
+cargo test -p rustev-release --locked --test bump_compare
+```
 
 ## Decisions at ratification
 

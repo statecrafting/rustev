@@ -4,6 +4,7 @@
       "058-one-tagged-run-releases-the-family"
     ],
     "created": "2026-12-23",
+    "declaresAcceptance": true,
     "dependsOn": [
       "001-boundaries-and-authority",
       "031-public-api-and-release-family",
@@ -25,10 +26,18 @@
           "kind": "file",
           "path": "Makefile"
         }
+      },
+      {
+        "nature": "additive",
+        "spec": "001-boundaries-and-authority",
+        "unit": {
+          "kind": "directory",
+          "path": "scripts/acceptance/"
+        }
       }
     ],
     "id": "083-a-version-bump-is-reviewed",
-    "implementation": "in-progress",
+    "implementation": "complete",
     "obligations": [
       {
         "anchor": "3-1-the-comparison-tool",
@@ -65,10 +74,10 @@
       }
     ],
     "sectionDigests": {
-      "083-a-version-bump-is-reviewed-amends-058": "9820917195b4425238fa9cb74de330bd0b1c19d1615dede818b2b0991d22de5c",
+      "083-a-version-bump-is-reviewed-amends-058": "375ca97886b5fca18f569fb091e2f6b98f43e023c2070772465588c9d51b32c9",
       "1-purpose": "93253ccdf9ba197f1367e31c60dae69586bbe59ab666028c83f93c8b412a7313",
       "2-1-binding-principles": "6502d524afc2b87bb602b21469146e54c9f5f44fe7171ce874cee9688b3f760d",
-      "2-territory": "e1eac42453b710c6ed33e70843266c3de49ad7eabe66f78cfa85efec24c68d2a",
+      "2-territory": "837e95a68bcf5defbe12068c8a788de25739983098716f8871f0f57db0e07b8d",
       "3-1-the-comparison-tool": "25e036b01b9a6b1824023d73b02b7038e036a836874ec08704c1ced3eeaff3d0",
       "3-2-what-mechanical-means": "b6440e1efbc9b46fa169682698030c0b452071788add4fc4c4200abb6b45c9cc",
       "3-3-how-a-bump-is-reviewed": "5c7a57fdb6c7483f5c79cc177bd5aa768f54f89feed2b93bd45e8ac28b642513",
@@ -78,9 +87,9 @@
       "5-observable-negative-cases": "86f9f10a66850f02916e011ff7c198721056a712755828bcec12da541b270a2b",
       "acceptance": "0f909d53df6640d455fa463bc213c9dc4ceb1437578c24349b7e57c80c8d99e7",
       "decisions-at-ratification": "bf6a3d349bc549db73e5c4fb6fa8c961b2d6c490d27ad25d832c5e09f34c3694",
-      "implementation-record": "0e5ace77a9aeeb4aafe4b1d73729c564724e782d8d2e62d86863966b6f98193e",
+      "implementation-record": "8aa007312016674632d0aecf30ac374595922f2c15a309e1c7938cf52cbcfb3e",
       "increments": "0d2850b93486f5a962e604e96d4d9be640f72bda1a297270c406bbbc77f4dbab",
-      "verification": "7b798500a3990798098ecc544cb2e8cc19174e0c46ff6287e743f87088ee69b0"
+      "verification": "8a9080acabb263e487e2e3d5001ec429860662d9ed5bd3945c02128d070aadc7"
     },
     "sectionHeadings": [
       "083: A version bump is reviewed (amends 058)",
@@ -105,6 +114,6 @@
     "summary": "Ratified by the owner on 2026-12-25 (A-106). A version bump changes about 400 files, because the compiler's version is part of every plan, so the AI review skips it as oversized and the few files a person wrote go unread. This spec adds a read-only comparison tool that proves which files changed only at digests and at the version, says how a bump is reviewed with it now, and states what the Statecraft setup profile must do before the review job may use it to leave those files out. No product behavior, document, identity or release artifact changes.\n",
     "title": "A version bump is reviewed (amends 058)"
   },
-  "shardHash": "0dfe3592e45c5101b5208fbe073885261ed93d5141eb356cfdebd5508340ca2a",
+  "shardHash": "874d5c634bb156dfaae12352d8db5b93fb4a10d2c006730e576c1294c38d6dd0",
   "specVersion": "1.11.0"
 }
