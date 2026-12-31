@@ -20,14 +20,14 @@
     {
       "name": "plan",
       "path": "tools/rustev-conformance/fixtures/cli/parameterized.show/plan",
-      "sha256": "0e32c924efd66b989a6f005b1139df606eca03e58b9176284264152c08daa9c8"
+      "sha256": "bb501091c0873147623508e81f88976f1ecfe48b0406d9ad0aad17dfe682a21a"
     }
   ],
   "outputs": [
     {
       "golden": "crates/rustev-cli/tests/golden/parameterized.show.json",
       "normalize": [],
-      "sha256": "6432fd5e1cd73d45cbddd1fd79f36a8e8908a70c4e283373900ee3a6b770645f",
+      "sha256": "05e734cf0a101f774e9ea256d0481ec0005654fafb1d3bf94600b97f287f9c12",
       "stream": "stdout"
     }
   ],

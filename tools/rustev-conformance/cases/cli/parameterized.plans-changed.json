@@ -17,26 +17,26 @@
     {
       "name": "left",
       "path": "tools/rustev-conformance/fixtures/cli/parameterized.plans-changed/left",
-      "sha256": "0e32c924efd66b989a6f005b1139df606eca03e58b9176284264152c08daa9c8"
+      "sha256": "bb501091c0873147623508e81f88976f1ecfe48b0406d9ad0aad17dfe682a21a"
     },
     {
       "name": "right",
       "path": "tools/rustev-conformance/fixtures/cli/parameterized.plans-changed/right",
-      "sha256": "b8c56940740dbb263e78dcec07aff498732d4ece36d4ad4ea4464866f5f36fe6"
+      "sha256": "22868c1788b32c27576ced0d3c25ac3ed0092acc2df4eed4cae3c44cf806b458"
     }
   ],
   "outputs": [
     {
       "golden": "crates/rustev-cli/tests/golden/parameterized.plans-changed.json",
       "normalize": [],
-      "sha256": "6c2c022fb2005ba05d3576c226200c87eb31743116af7295711fe8527ea9565b",
+      "sha256": "c7fe51415888df6651f2228a4b330ec63a32c61c9a7720cda3b48cbd80956d21",
       "stream": "stdout"
     },
     {
       "file": "diff",
       "golden": "crates/rustev-cli/tests/golden/parameterized.plans-changed.document.json",
       "normalize": [],
-      "sha256": "2fdc40eefea76cf2d9509ba9100e0a8083f6be4e499d6584dd0c752cf44a296b"
+      "sha256": "ee0aeedcd55da8a640aaaac7ced0b728369e933412d2ac1049200be75bd0f9af"
     }
   ],
   "surfaces": [

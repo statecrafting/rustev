@@ -846,6 +846,23 @@ with its methods, `text` among them, and `HttpTransport::redactor` in
 definitions, live re-executions and production bindings that 0.9.1 accepts. A-111
 extends the exception of A-109 to exactly these.
 
+**The 0.10.0 version move (2026-12-30).** The owner decided on 2026-12-30 that
+the release after 0.9.2 (tagged at `v0.9.2`) is 0.10.0. Spec 021 3.2 puts a
+public API change in a minor release, and this one adds public names, so no
+exception is needed. The additions are `Evaluation::note_target` and
+`Evaluation::check_output_from` in `rustev-core`, and `TraceSource` with
+`RemoteContextClient::with_trace_source` in `rustev-remote-http`. It carries
+two corrections: an extraction is judged by the capability of the target that
+answered (spec 038), and a decision's `traceparent` reaches its context sources
+and sinks (spec 042). Every release-set crate and npm package moves from
+`0.9.2` to `0.10.0` in lockstep, in the same sites as the 0.9.2 move, and the
+fixtures are regenerated as there. The move itself changes no behavior. For
+consumers, a requirement of `0.9` does not select 0.10.0, so upgrading is a
+deliberate edit. Every PlanId changes from 0.9.2 to 0.10.0, even for an
+unchanged definition (031 3.6.4): anything keyed by a PlanId, such as
+evaluation baselines, ledgers and cache keys, must be re-derived with 0.10.0
+when upgrading.
+
 ## Open questions for the owner
 
 Settled at ratification (A-61): the `release` Environment has no
