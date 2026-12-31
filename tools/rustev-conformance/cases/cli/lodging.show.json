@@ -21,7 +21,7 @@
     {
       "name": "lodging.plan.json",
       "path": "tools/rustev-conformance/fixtures/cli/lodging.show/lodging.plan.json",
-      "sha256": "0481f2b95389cdab1b00c690d2c253dba156f21bc8051d78e7e202ab56d8ddcb"
+      "sha256": "35867c0b0b8419803d72cef59c4735457061ddd3f73462a2d074945bb6de05a1"
     },
     {
       "name": "lodging.rules.json",
@@ -33,7 +33,7 @@
     {
       "golden": "crates/rustev-cli/tests/golden/lodging.show.json",
       "normalize": [],
-      "sha256": "3be675383735cd69c38fc0a1545bf79d937c32f82a5928b136ff32b4642d470b",
+      "sha256": "a07d47b75622fa610c107f0c137942ba7b1d411f50857ac2031e1f17451a98cc",
       "stream": "stdout"
     }
   ],
