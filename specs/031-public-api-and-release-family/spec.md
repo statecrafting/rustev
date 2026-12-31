@@ -2,7 +2,7 @@
 id: "031-public-api-and-release-family"
 title: "Public API facade, compatibility policy and release family (amends 021)"
 status: approved
-implementation: in-progress
+implementation: complete
 created: "2026-10-16"
 summary: >
   Amends spec 021 so the first public release becomes a release family: the
@@ -1246,6 +1246,13 @@ through its declaration: dropping its code undeclared is for review to find.
 Files: `tools/rustev-release/src/superseded.rs`, `src/main.rs` and
 `tests/superseded.rs`, which also reads this repository's specs on every pull
 request.
+
+**2026-12-31, complete again.** The amendment of 2026-12-30 (A-112) is built: the
+changelog reads the declarations, and the candidate fails on an early drop or an
+early end date (#794). Section 5's rows on superseded versions are held by
+`tools/rustev-release/tests/superseded.rs`, which declared verification runs.
+0.10.0 was released before this change, from specs that declare no superseded
+version.
 
 ## Decisions at approval
 
