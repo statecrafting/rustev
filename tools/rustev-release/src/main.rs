@@ -32,7 +32,8 @@
 //! `rustev-release changelog <out.md> [<previous tag>]` writes the release
 //! changelog generated from the governed corpus (spec 031, 3.10) through
 //! `spec-spine registry list --json` at the clean commit at HEAD and, when a
-//! previous release is named, at that tag. It reads only the repository.
+//! previous release is named, at that tag. It reads only the repository, and
+//! exits 1 when a superseded version breaks its support window (3.6.2).
 //!
 //! Spec 058's tagged run: `tag <tag> <main-ref> <check-runs.json>` checks
 //! 3.1.1 and prints the run's identity; `run-manifest <evidence-dir>
@@ -651,6 +652,7 @@ fn changelog(set: &ReleaseSet, previous: Option<&str>) -> Result<String, String>
         commits.insert(s.id.clone(), list);
     }
     let (msrv, edition, plan_ids) = compatibility(set, previous)?;
+    let superseded = superseded(set, previous)?;
     let inputs = Inputs {
         version: set.version.clone(),
         previous: previous.map(str::to_string),
@@ -662,9 +664,101 @@ fn changelog(set: &ReleaseSet, previous: Option<&str>) -> Result<String, String>
         msrv,
         edition,
         plan_ids,
-        superseded: Vec::new(),
+        superseded,
     };
     Ok(render(&inputs))
+}
+
+/// Spec 031 3.6.2: the superseded versions the notes list, read from the
+/// specs and published schemas of this commit and of every earlier release.
+fn superseded(set: &ReleaseSet, previous: Option<&str>) -> Result<Vec<(String, String)>, String> {
+    use rustev_release::superseded::{Release, check, family_version, schema_version};
+    let version = family_version(&set.version)
+        .ok_or_else(|| format!("the family version {} is not X.Y.Z", set.version))?;
+    let date = |at: &[&str]| -> Result<String, String> {
+        let secs = command_line("git", at)?;
+        secs.parse()
+            .map(rustev_release::audit::civil_date)
+            .map_err(|_| format!("git {}: `{secs}` is not a time", at.join(" ")))
+    };
+    let tagged = |tag: &str| {
+        let name = format!("refs/tags/{tag}");
+        date(&["for-each-ref", "--format=%(creatordate:unix)", &name])
+    };
+    let mut earlier = Vec::new();
+    for tag in command_line("git", &["tag", "--merged", "HEAD", "--list", "v*"])?.lines() {
+        let found = family_version(&tag[1..]).filter(|v| !tag.contains('-') && *v < version);
+        if let Some(version) = found {
+            earlier.push(Release {
+                version,
+                date: tagged(tag)?,
+                declared: declared_at(tag)?,
+            });
+        }
+    }
+    earlier.sort_by_key(|r| r.version);
+    // The release date is the tag's when this commit carries it already, so
+    // the tagged run judges the window it publishes; else the commit's.
+    let own = format!("v{}", set.version);
+    let here = command_line("git", &["tag", "--points-at", "HEAD"])?;
+    let now = Release {
+        version,
+        date: if here.lines().any(|t| t == own) {
+            tagged(&own)?
+        } else {
+            date(&["log", "-1", "--format=%ct"])?
+        },
+        declared: declared_at("HEAD")?,
+    };
+    let schemas = |rev: &str| -> Result<std::collections::BTreeSet<String>, String> {
+        let dir = "crates/rustev-contract/schema/";
+        let files = command_line("git", &["ls-tree", "--name-only", rev, "--", dir])?;
+        Ok(files
+            .lines()
+            .filter_map(|f| schema_version(f.strip_prefix(dir)?))
+            .collect())
+    };
+    let before = previous.map_or(Ok(Default::default()), schemas)?;
+    check(&earlier, &now, &before, &schemas("HEAD")?)
+        .map_err(|e| format!("3.6.2: {}", e.join("; ")))
+}
+
+/// The declarations the approved specs carry at `rev`.
+fn declared_at(rev: &str) -> Result<Vec<rustev_release::superseded::Declaration>, String> {
+    use rustev_release::superseded::{declarations, is_approved};
+    // One process per release, not per spec: the empty pattern matches every
+    // line, and `-z` ends each path with a NUL, so no text is mistaken for a
+    // path. The other options hold off a user's `grep.*` configuration.
+    let all = command_line(
+        "git",
+        &[
+            "grep",
+            "-z",
+            "--text",
+            "--no-color",
+            "--no-line-number",
+            "--no-column",
+            "-e",
+            "",
+            rev,
+            "--",
+            "specs/*/spec.md",
+        ],
+    )?;
+    let mut texts: std::collections::BTreeMap<&str, String> = Default::default();
+    for line in all.lines() {
+        let (path, text) = line
+            .split_once('\0')
+            .ok_or_else(|| format!("unreadable `git grep` line at {rev}: {line}"))?;
+        let t = texts.entry(path).or_default();
+        t.push_str(text);
+        t.push('\n');
+    }
+    let mut out = Vec::new();
+    for (path, text) in texts.iter().filter(|(_, t)| is_approved(t)) {
+        out.extend(declarations(text).map_err(|e| format!("{path}: {e}"))?);
+    }
+    Ok(out)
 }
 
 // Spec 031 3.6.7 and 3.7: one reader for changelog and manifest facts.
