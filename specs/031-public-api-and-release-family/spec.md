@@ -1227,6 +1227,26 @@ release's notes have stated is correct. Not built yet, so this spec returns to
 `in-progress`: the changelog does not read the declarations, and no check
 refuses an early drop or an early end date.
 
+**2026-12-31, the declarations are read and held (3.6.2, 3.10, section 5).**
+`rustev-release changelog` reads every declaration of the approved specs, at
+this commit and at each earlier release's tag, and lists each superseded
+version until its end date passes. It exits 1, and with it the candidate, the
+dry run and the tagged run, when a line resembles a declaration and has another
+form; an end date is less than twelve months after the first release that
+carries it, or earlier than one a release stated and that has not passed; a
+declaration is gone before its window ends; or a version with a published
+schema in `crates/rustev-contract/schema/` is dropped before its window ends or
+undeclared. A fenced block and an implementation record declare nothing. A
+release's date is its tag's in UTC; a commit without its tag yet is judged by
+its own date, and again by the tag's in the tagged run. Two later minor
+releases must lie between the first release that carries the declaration and
+the one that drops the version, and an end date the dropping release itself
+moves later holds the version too. A version with no published schema is held only
+through its declaration: dropping its code undeclared is for review to find.
+Files: `tools/rustev-release/src/superseded.rs`, `src/main.rs` and
+`tests/superseded.rs`, which also reads this repository's specs on every pull
+request.
+
 ## Decisions at approval
 
 1. **Crate and package names** (left to the implementer by #58): decided
