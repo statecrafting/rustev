@@ -174,7 +174,7 @@
       }
     ],
     "id": "031-public-api-and-release-family",
-    "implementation": "complete",
+    "implementation": "in-progress",
     "obligations": [
       {
         "anchor": "3-2-the-facade-crate-rustev",
@@ -222,7 +222,7 @@
         "anchor": "3-6-compatibility-policy",
         "id": "R-2",
         "kind": "requirement",
-        "text": "A superseded document or protocol version stays readable for at least two subsequent minor releases or twelve months after its successor ships, whichever is longer, and the release notes state the end date."
+        "text": "A document or protocol version is superseded only when a spec declares it with its end date; it then stays readable for at least two subsequent minor releases or twelve months after the first release that carries the declaration, whichever is longer, and the release notes state the end date."
       },
       {
         "anchor": "3-8-api-compatibility-checks",
@@ -267,7 +267,7 @@
       }
     ],
     "sectionDigests": {
-      "031-public-api-facade-compatibility-policy-and-release-family-amends-021": "27566fea7d7ce7d286ea69464b566cf5701c746d8f243238a4b8e1b8c030b267",
+      "031-public-api-facade-compatibility-policy-and-release-family-amends-021": "17e15c11abb5ee14e726565ffe34bc3a5a87d8cf78ae5c9b7ac616b427c33b5f",
       "1-purpose": "53645ebab7cc475ba8fc536cdce04fddf0d0569614ce5f6bbc533989bffb8d61",
       "2-1-current-state-observed-2026-10-16": "a1a51aac02a5730ea5c747f68e58ad678b70c55c2145338cdabd173aa38a24ab",
       "2-2-what-changes": "5d90fff50199ede2dcf9ab7a4e4373b3a53495aaabd045cf1bec9dd718e7d456",
@@ -282,16 +282,16 @@
       "3-3-boundary-amendment-for-the-facade": "bf11bcdbc7ce3081e3769bc863c8539626765d3e0e172facae1ecf4a57c4cc37",
       "3-4-feature-map-and-staged-features": "688777e41b432fcf12ef72f859a0ccb4e749f6d1b5cfa13ab97f9c2ec49c3b46",
       "3-5-partial-adoption-subsets": "3194e750334fbebc56d6969fb24b42566b59a50112354bf8d6a2f969dbcafe43",
-      "3-6-compatibility-policy": "3216991a263ae3ad4523244d86cb768bd9c396e6febee3b6fab471421264fc2e",
+      "3-6-compatibility-policy": "b650ff5846520397dc4aff8976eeef1990a22b351c102447e64f159ab5bca780",
       "3-7-plan-identity-stability": "7fe38dc86e298ad55cbded8ca88679b0c786a9d25227c2d0ac6546965eb496ae",
       "3-8-api-compatibility-checks": "de3e91c6c4a662ffb47f09fd1e171d0707807033ee917fa7260436d1c1ffd70b",
       "3-9-supply-chain": "a4f28690bad583259506531db2abcdd23941f29b44927f3f7d51c88b82bf33c4",
-      "3-behavior": "1ee6f6fc2434eb8e64f76282af4b440fc437244c4943bae1b07df7ca78343b2b",
+      "3-behavior": "bd0513faf03baec4a618e3e4c7af8bdd3fbe9ed01603db6f8e188c73b2a6045d",
       "4-out-of-scope": "7c0063bbd37428a2102f50e351db1c3477afd93cc9a838b598d59768abebe10b",
-      "5-observable-negative-cases": "d8fa1339a025b49865a0b5657efb0d04567297e59325b13d273549362d0c1c70",
+      "5-observable-negative-cases": "926f9ce9bd5b9c674a13dd044de04a1f1d8217d81dbde02ce7d5f11a7404634a",
       "acceptance": "acdb55d2e7e7e17298fd47c5528d782bfdb248673c030b1b6ff62d0eef2a7a2d",
       "decisions-at-approval": "2528f31a1a63416de80bfc31f78caf08d3b487baf2e3a70d834909cd9c978001",
-      "implementation-record": "23a891d2e6f33ed53e27142c4bd1441edfbbdb12017abb0c51a4c1619166016b",
+      "implementation-record": "5ed624ab0abebd26ff97fc98b82b5a690e5529dbfcb4546e0f85e28b266ff282",
       "verification": "9483f7ab1300bd60b04fd4b9652eefdcad0d43bc4ff0f94787fd9090f65a2c6d"
     },
     "sectionHeadings": [
@@ -327,6 +327,6 @@
     "summary": "Amends spec 021 so the first public release becomes a release family: the existing eight crates plus `rustev-pkg-lodging`, a facade crate `rustev` with no default features and one optional feature per adoptable slice, further integration crates as each lands, native and WebAssembly npm packages, a multi-arch service container image and prebuilt CLI binaries. Fixes one compatibility policy for every public surface (Rust API, documents, protocols, npm packages, service API, PlanId, MSRV), a supply chain of CycloneDX SBOMs, `cargo deny`, reproducible package checks, signed tags, signed artifacts with stated SLSA build provenance, npm provenance where the registry accepts it, a changelog generated from the governed corpus, and `cargo semver-checks` against the previous release. Narrowly amends spec 001 3.4.4, spec 010 I-2 and spec 008 for the facade and lodging. Approved (A-27) under R-39. Approval authorizes implementation and candidate evidence; publication of the first release is authorized only by the conditional owner act quoted in section 3.11, and no other release, yank, repair version, workflow change without the owner's environment approval, or availability claim is authorized.\n",
     "title": "Public API facade, compatibility policy and release family (amends 021)"
   },
-  "shardHash": "6d412e5842b0131ba30e68d1dc50a6af395a0be3369f8278c9ca42807c1e6d19",
+  "shardHash": "d920d0bd5763d430c149820b5a92d83a0799766fe86ddae2e26dcef22e7302ed",
   "specVersion": "1.11.0"
 }
