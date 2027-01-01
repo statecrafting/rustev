@@ -1250,6 +1250,15 @@ spend step.
 cannot send is `live-config`. The code is already on `main`, so this spec stays
 `complete`. Test: `crates/rustev-live/tests/run.rs`.
 
+**2027-01-01, the command's live tests do not depend on the disk's speed (no
+claim of this spec changes).** A decision's deadline runs on the real clock and
+covers the journal's `reserve` write, so a write slower than the package's
+2,000 ms ended the probe as `probe-unreached` before the call was sent. The
+fixtures of `crates/rustev-cli/tests/eval_live.rs` now compile a plan with a
+deadline of 600,000 ms, and the case deadline of their binding is the same. The
+package's 2,000 ms and the runtime's rule are unchanged. A run that ends
+`probe_failed` writes its probe report to the test's output.
+
 ## Decisions at approval
 
 The owner ratified in advance every spec implementing a #76 child
