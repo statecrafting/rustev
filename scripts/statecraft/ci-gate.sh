@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rendered by Statecraft from profile github-actions-rust revision 54.
+# Rendered by Statecraft from profile github-actions-rust revision 55.
 # The aggregate gate. It passes only when every job the TRUSTED policy names
 # as required ended the way its event requires:
 #
@@ -165,16 +165,19 @@ approved_text() {
     echo "Resolved decisions" > "$work/record-names"
   fi
   git diff -z --no-renames --ignore-submodules=none --name-only "$1...$2" > "$work/changed-z"
+  : > "$work/approved-text-paths"
   while IFS= read -r -d '' path; do
     case "$path" in spec.md | */spec.md) ;; *) continue ;; esac
     if [ "$(status_at "$1" "$path")" != approved ]; then continue; fi
     shown="$(printf '%s' "$path" | LC_ALL=C tr '\001-\037\177`<>' '?')"
     if [ -z "$(git ls-tree --full-tree "$2" -- ":(literal)$path")" ]; then
       printf -- '- %s: the file is gone\n' "$shown"
+      printf '%s\n' "$shown" >> "$work/approved-text-paths"
       continue
     fi
     if ! plain_spec "$1" "$path" || ! plain_spec "$2" "$path"; then
       printf -- '- %s: its front matter is not in the plain form, or it is no regular file\n' "$shown"
+      printf '%s\n' "$shown" >> "$work/approved-text-paths"
       continue
     fi
     for side in "$1" "$2"; do
@@ -183,9 +186,11 @@ approved_text() {
     # awk stops reading a line at a NUL, so a text that holds one is not read.
     if [ "$(cat "$work/text-base" "$work/text-head" | LC_ALL=C tr -d '\000' | wc -c)" -ne "$(cat "$work/text-base" "$work/text-head" | wc -c)" ]; then
       printf -- '- %s: its text holds a NUL byte\n' "$shown"
+      printf '%s\n' "$shown" >> "$work/approved-text-paths"
       continue
     fi
     text_changes "$work/text-base" "$work/text-head" > "$work/text-parts"
+    if [ -s "$work/text-parts" ]; then printf '%s\n' "$shown" >> "$work/approved-text-paths"; fi
     while IFS= read -r side; do
       printf -- '- %s: %s\n' "$shown" "$side"
     done < "$work/text-parts"
@@ -304,6 +309,30 @@ if [ "${1:-}" = approved-text ]; then
   exit 0
 fi
 
+# Revision 55 (spec 215): `ci-gate.sh owner-acts <base> <head>` prints one line,
+# a kind and a path, for each change the two commits alone show to need the
+# owner exception, and nothing else. It is this gate's own decision: the same
+# code runs, up to the point where the event, another job or the pull request's
+# body would be read, and the list is printed there. What the gate says on the
+# way goes to standard error. A base without the policy is refused (2).
+owner_acts=no
+if [ "${1:-}" = owner-acts ]; then
+  if [ "$#" -ne 3 ] || [ -z "$2" ] || [ -z "$3" ]; then
+    echo "usage: ci-gate.sh owner-acts <base> <head>" >&2
+    exit 3
+  fi
+  for side in "$2^{commit}" "$3^{commit}" "$2:$POLICY"; do
+    if ! git cat-file -e "$side" 2> /dev/null; then
+      echo "ci-gate.sh owner-acts: cannot read ${side}" >&2
+      exit 2
+    fi
+  done
+  owner_acts=yes
+  NEEDS_JSON='{}' EVENT_NAME=owner-acts BASE_SHA="$2" HEAD_SHA="$3" HEAD_REF=""
+  unset GITHUB_STEP_SUMMARY
+  exec 3>&1 1>&2
+fi
+
 for input in NEEDS_JSON EVENT_NAME HEAD_SHA; do
   if [ -z "${!input:-}" ]; then
     echo "ci-gate.sh needs ${input}" >&2
@@ -366,7 +395,7 @@ if [ "$supply_chain" = none ]; then
   say "supply-chain: off (ci.supply_chain is none in the policy at the base); no dependency check judged this change"
 fi
 
-if ! jq -e --arg e "$EVENT_NAME" '.jobs | to_entries | all(.value | has($e))' "$work/policy.json" > /dev/null; then
+if [ "$owner_acts" = no ] && ! jq -e --arg e "$EVENT_NAME" '.jobs | to_entries | all(.value | has($e))' "$work/policy.json" > /dev/null; then
   stop "the policy states no rule for event '${EVENT_NAME}'"
 fi
 
@@ -392,6 +421,7 @@ waiver="$(printf '%s' "$NEEDS_JSON" | jq -r '.governance.outputs.waiver // ""')"
 # what the base changed after the branch was cut, which is not this
 # candidate's authority change.
 authority=no
+: > "$work/touched"
 if [ "$trusted" = yes ]; then
   {
     jq -r '.files[].path, (.parameters.authored_content // empty), (.parameters.code.script // empty), (.parameters.bumpLabels // empty)' "$work/policy.json"
@@ -418,6 +448,7 @@ fi
 # two trees without spec-spine and without any job's claim.
 ratification=no
 : > "$work/ratified"
+: > "$work/ratified-paths"
 case "$BASE_SHA" in
   "" | 0000000000000000000000000000000000000000) ;;
   *)
@@ -428,8 +459,10 @@ case "$BASE_SHA" in
       before="$(status_at "$BASE_SHA" "$path")"
       if [ "$after" = approved ] && [ "$before" != approved ]; then
         printf '%s (%s -> approved)\n' "$path" "${before:-absent}" >> "$work/ratified"
+        printf '%s\n' "$path" >> "$work/ratified-paths"
       elif ! plain_spec "$HEAD_SHA" "$path"; then
         printf '%s (its front matter is not in the plain form, so what it approves cannot be read)\n' "$path" >> "$work/ratified"
+        printf '%s\n' "$path" >> "$work/ratified-paths"
       fi
     done < "$work/changed-all"
     if [ -s "$work/ratified" ]; then
@@ -483,6 +516,7 @@ completion_policy=owner
 head_policy=owner
 policy_change=no
 : > "$work/completed"
+: > "$work/completed-paths"
 case "$BASE_SHA" in
   "" | 0000000000000000000000000000000000000000) ;;
   *)
@@ -493,6 +527,7 @@ case "$BASE_SHA" in
       before="$(implementation_at "$BASE_SHA" "$path")"
       if [ "$after" = complete ] && [ "$before" != complete ]; then
         printf '%s (%s -> complete)\n' "$path" "${before:-absent}" >> "$work/completed"
+        printf '%s\n' "$path" >> "$work/completed-paths"
       fi
     done < "$work/changed-all"
     # The policy itself (revision 47, spec 166 section 3.5): a head that
@@ -624,6 +659,30 @@ completion_line() {
   if ! grep -Eqx "Statecraft-Completion: delivery [^ ]+ commit $1" "$work/pr-body"; then return 1; fi
   shape_why=""
 }
+# Revision 55 (spec 215): the list ends here. A move to complete is on it where
+# the base's policy is `owner`, and under `delivery` where the commits do not
+# have the completion commit's shape; `review`, and the shape without its line
+# in the body, are settled by what the two commits do not say.
+if [ "$owner_acts" = yes ]; then
+  if [ -s "$work/completed-paths" ]; then
+    case "$completion_policy" in
+      owner) ;;
+      delivery)
+        fork="$(git merge-base "$BASE_SHA" "$HEAD_SHA")"
+        if completion_commit "$fork" "$HEAD_SHA"; then : > "$work/completed-paths"; fi ;;
+      *) : > "$work/completed-paths" ;;
+    esac
+  fi
+  {
+    sed 's/^/authority /' "$work/touched"
+    sed 's/^/ratification /' "$work/ratified-paths"
+    sed 's/^/approved-text /' "$work/approved-text-paths"
+    sed 's/^/completion /' "$work/completed-paths"
+    if [ "$policy_change" = yes ]; then echo "completion-policy ${DECLARATION}"; fi
+  } >&3
+  exit 0
+fi
+
 delivered=no
 shape_why=""
 if [ "$completion_policy" = delivery ] && [ "$policy_change" = no ] && [ -s "$work/completed" ]; then
