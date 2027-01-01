@@ -2,10 +2,24 @@
 mod common;
 use common::Scratch;
 use rustev_cli::{Context, Exit, execute};
+use rustev_contract::calibration::CalibrationArtifact;
+use rustev_contract::definition::Definition;
 use rustev_contract::{Document, Identified};
 use rustev_live::journal::{BudgetKind, SpendJournal, SystemClock};
 use serde_json::{Value, json};
 use std::sync::Arc;
+
+/// A decision's deadline runs on the real clock and covers the journal's disk
+/// writes before a call is sent. These tests are not about that deadline, so
+/// theirs is one a slow disk does not reach; the package's own is 2,000 ms.
+const DEADLINE_MS: u64 = 600_000;
+
+/// The support-routing definition with [`DEADLINE_MS`].
+fn live_definition() -> (Definition, CalibrationArtifact) {
+    let (mut definition, calibration) = common::support_definition();
+    definition.limits.deadline_ms = DEADLINE_MS;
+    (definition, calibration)
+}
 
 struct Fixture {
     s: Scratch,
@@ -14,7 +28,7 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let s = Scratch::new("eval-live");
-        let (definition, calibration) = common::support_definition();
+        let (definition, calibration) = live_definition();
         s.write("definition.json", &definition.canonical().unwrap());
         s.write(
             "candidates/a/rules/support.json",
@@ -56,7 +70,7 @@ impl Fixture {
         let config = json!({"schema":"rustev.live-config/1", "budget":"testing", "run_cap_units":1,
             "repeats":1, "evaluation_time":{"fixed":{"ms":common::NOW}},
             "bindings":[{"identity":identity,"cost_unit":"none","max_in_flight":1,"min_interval_ms":0,
-                "case_deadline_ms":10000,"rate_limit_pause_max_ms":0}], "acquisitions":{},
+                "case_deadline_ms":DEADLINE_MS,"rate_limit_pause_max_ms":0}], "acquisitions":{},
             "probe":{"calls":1,"interval_ms":0,"snapshot":path("probe.json"),"digest":probe.id().unwrap(),"provenance":"synthetic"},
             "authorize":[{"backend_id":"synthetic-rules-support","artifact":backend.artifact(),
                 "operations":["classify","proposition","rubric","rank"],"max_exposure_units":100000}]});
@@ -103,8 +117,14 @@ impl Fixture {
         }
         Self { s, args }.with_reporting()
     }
+    /// The command's exit says only that a probe failed, so its report goes to
+    /// the test's output, which is shown when the test fails.
     fn run(&self) -> Exit {
-        execute(&self.args, &Context::default())
+        let result = execute(&self.args, &Context::default());
+        if result.code == 15 {
+            eprintln!("probe: {}", self.json("out/live-run.json")["probe"]);
+        }
+        result
     }
     fn json(&self, file: &str) -> Value {
         serde_json::from_slice(&self.s.read(file)).unwrap()
@@ -623,7 +643,7 @@ fn captured_page_is_loaded_and_used_without_a_source_backend() {
             "item":[{"name":"id", "type":"integer", "provenance":"system-of-record", "max_grade":"cached", "reliability":"reliable", "freshness":"not_required"}],
             "max_page_items":4, "max_page_bytes":1024, "paging":"offset", "cost":{"bounded":{"max_units":3}}, "idempotent":true, "cache":"not_cacheable"
         }]})).unwrap();
-    let (mut definition, calibration) = common::support_definition();
+    let (mut definition, calibration) = live_definition();
     definition.schema = "rustev.definition/2".into();
     definition.limits.acquisition = Some(
         serde_json::from_value(json!({"max_calls":8,"max_items":20,"max_bytes":16384})).unwrap(),
