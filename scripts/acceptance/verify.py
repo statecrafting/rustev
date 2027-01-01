@@ -71,7 +71,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # 47051600424 (#613, a lockfile change), was cancelled the same way.
 # 075 joins integrations-plans beside 031, whose release tooling it
 # amends (two test targets, seconds once built). 076 joins it for the same
-# reason (three rustev-release test targets).
+# reason (three rustev-release test targets), and 083 (one of them, seconds).
 # 078 joins integrations-core beside 037, the generation spec it amends
 # (spec 078, section 2): three of its test targets 037 already builds in
 # that group, plus the rules crate's tests and the core's screening_compile.
@@ -97,7 +97,7 @@ GROUPS = {
     "integrations-base": "002 010 033 038 040 042 070".split(),
     "integrations-remote": "012 015 017 019 020 030 059".split(),
     "integrations-core": "021 036 037 045 060 078".split(),
-    "integrations-plans": "022 031 034 035 066 068 075 076".split(),
+    "integrations-plans": "022 031 034 035 066 068 075 076 083".split(),
     "runtime-evidence": "003 007 008 009 013 023 026 027 028 039 043 044 049 063 079 080 081 082".split(),
     "node-live": "067 069".split(),
 }
