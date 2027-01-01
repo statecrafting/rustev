@@ -19,7 +19,7 @@
       "contentHash": "01ba7b3e2b4c27e3456e86f2dd517f02721452936521f51888006813f6e47716"
     },
     ".github/workflows/statecraft-ai-review.yml": {
-      "contentHash": "055ee62851994750913fed6bc107b3722f73c4374a7a98539a634544584b1e8b"
+      "contentHash": "148171bea40325200713d0e26d79b8908a3ca2496a773be7ff8e39418cf912c9"
     },
     ".github/workflows/statecraft-ci.yml": {
       "contentHash": "91d6160f816c5371dddcc5a6f55c5afd2a3ee2a07cbbed4615098feed59f16fb"
@@ -31,7 +31,7 @@
       "contentHash": "218b76a5e1c09226bf9d0f4b5fd2f5ef13c7d8419386e4ca3907b422f50e1bef"
     },
     "AGENTS.md": {
-      "contentHash": "36b5fbb170deb8275767ef579c4937bc8bb69640006a3ee0ad152dc3b067667b"
+      "contentHash": "0504fb2477059c75684c9df60d5717859eed8e1abfeef8d2d064e8fa6ae68c96"
     },
     "Cargo.toml": {
       "contentHash": "7ab7235ac31608919d66e7e9c67d0d2d7ad0427de3969850cf5ca82b3b13ef87"

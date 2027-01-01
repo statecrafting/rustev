@@ -94,63 +94,63 @@
   },
   "files": [
     {
-      "digest": "fd5110f4723ad7a5de2851401188e78831e04d4101b02c7a8808789f2967767a",
+      "digest": "b1776abd8da8a4799d007f906a19b52e0c136d87195c05c889e7941e3bdb3ad3",
       "path": ".github/workflows/statecraft-ci.yml",
       "role": "workflow"
     },
     {
-      "digest": "68570cb7b756992ac28599fdffcb2dfaca2297e0e608a5b05dea1e07219d4fb2",
+      "digest": "02a0a4cbe61151741effcaf6571386500c647a6a68f099f427fe8f259362412d",
       "path": ".github/workflows/statecraft-ai-review.yml",
       "role": "workflow"
     },
     {
-      "digest": "30900fe31ed931522d53355ca0ddcbaeff125323675b73db64f20b32d0ad940d",
+      "digest": "fe240ee25d15f8aa97c8f2448ecd4c756b31187c2aeacb7281b56d6616a1ec34",
       "path": "scripts/statecraft/install-spec-spine.sh",
       "role": "script"
     },
     {
-      "digest": "a86139cf880cd5ee3e73eca6d9b3cf8b6c295a94cb22e38cac5911614a498872",
+      "digest": "d13114b73a7121a34b9c8434a7d12487aa69a22d7c2d8b4652cd8ee176385e4c",
       "path": "scripts/statecraft/gate.sh",
       "role": "script"
     },
     {
-      "digest": "55457578029d6b12aeafbae5a5a2c0224fa525fa9659b111ad5cc5ea2b2049e9",
+      "digest": "c0878d598bae58955e41439eb887441c3ac75a15fd264196b6a76f0f6015c846",
       "path": "scripts/statecraft/ci-gate.sh",
       "role": "script"
     },
     {
-      "digest": "9f8c450b43f98780953de0055ab98140281b3a8eb9f14ed9eaaec1cc2f3a0366",
+      "digest": "20cd3097f2cfc8eaf4e154619346373ab75bde105ac25150e5a9cdf4cfbb95b8",
       "path": "scripts/statecraft/ai-review.sh",
       "role": "script"
     },
     {
-      "digest": "5e2fef62f922c27ff62a8594e5ef02f1573630936eca1daf37df482a99327fc3",
+      "digest": "df13ff7f1e94948f2969acc0933ecd9d1d9cd271cff2809ddfd5a59a00f22eb4",
       "path": "scripts/statecraft/guard-policy-files.sh",
       "role": "script"
     },
     {
-      "digest": "f8067e95d0ab24d39f353b00ad4418ce87125796b9faea435acb287caa165b1f",
+      "digest": "ec23ba62ba2182f8e2dbf607eb0b60668037c48880c0115b3852fae892222ee6",
       "path": "scripts/statecraft/verify-action-pins.sh",
       "role": "script"
     },
     {
-      "digest": "a5375f6c1b4f03c3868e493a95dc17f4b317b94ae4155d9358d91a3f68d8bda8",
+      "digest": "7a354ba3ffcfb1d6282fc5592cd405758c6345c1d769f2f9cd4cf8b841fa864f",
       "path": ".statecraft/REVIEW.md",
       "role": "guide"
     },
     {
-      "digest": "fc8d78bbd5313fca95bd0e0ff3b6644fe198e71ea667f572bb8fcf0988a09262",
+      "digest": "77187dcaddb43bc12ba44709ff17e37d87297e754ae37c16f5507b1ce65be254",
       "path": ".github/CODEOWNERS",
       "role": "codeowners"
     },
     {
-      "digest": "9fda2c666effcd4d0c51a8c703f96f789b0ed142e98edc796fe567c88c7fb08d",
+      "digest": "47d201bbe344c461a5ef0acb36461a27ee994d44d4db0b0a5d124a373c845831",
       "path": ".statecraft/setup/github-actions-rust.remote.json",
       "role": "remote-state"
     }
   ],
   "id": "github-actions-rust",
-  "identity": "5f1da56ff5a7ea7e78a9d18e12bf344ea6416ed384b08ede08b0ab14ee44f75f",
+  "identity": "b2cba371f5e75faea4ec8010079b96014ce90a2cb127366d2bc56b6fe1d0159a",
   "jobs": {
     "ai-review": {
       "merge_group": "recorded-review",
@@ -393,6 +393,7 @@
     "revision 52: where review.bump_labels is set and a pull request changes the workspace version, the review's comment, the notice of a review skipped after the comparison and the summary of the statecraft-ai-review check each carry one line that names the two versions, the tool and its blob, the counts of labels and of notes, or why no file was left out; each value in it stands in a code span it cannot close; the evidence record keeps the tool's notes, each as one string of compact ASCII JSON, whole ones up to 4,000 characters, with their exact number; what is left out and what the reviewer is shown are unchanged; without the parameter, and where the version does not change, the comment, the notice and the summary are revision 51's; ai-review.sh is the only template whose text changes, and no required check and no branch-protection expectation changes (spec 205)",
     "revision 53: ci-gate reads each changed spec.md whose status at the base is approved, at the base and at the head, and requires the owner exception and the owner's signature, as for a ratification, when anything differs outside the front matter keys extends, establishes, depends_on and implementation, the front matter's comments and blank lines, the record sections and Verification, when the file is gone or does not read plainly, and when a command inside a verify block of Verification does not stand at the head in its order in a block of the same label; the gate names each file and what changed; no act taken in the cell admits it; the setup parameter governance.spec_records lists 1 to 8 record sections, is read from the policy at the base, and unset is the one section Resolved decisions, so a project whose record section has another name sets it when it upgrades, or its builds ask for a signature each time (spec 206)",
     "revision 54: on a runner, every spec-spine that gives a verdict is the released archive of the exact pinned version, accepted only with the build provenance revision 49 asks for, and is installed anew in each job; cargo no longer builds it there; the download is attempted at most five times, with pauses of 5, 10, 20 and 40 seconds, and a release or an archive that does not exist, or a verification that fails, is not retried; without a verified archive the job fails and one line names the version and the reason; with governance.gate_each_commit, the engine of a commit that pins another version is installed by the same rule, by the installer read at the base, and every one of them before the first commit is judged; a success names the version and the commit it was built from; so a self-hosted runner that runs these jobs must be Linux x86_64 or aarch64 with gh on PATH, and a workflow of the project's own that runs install-spec-spine.sh on a runner must give it GH_TOKEN; on a person's machine cargo installs it as before; gate.sh and install-spec-spine.sh are the only templates whose text changes, and no required check and no branch-protection expectation changes (spec 207)",
+    "revision 55: the AI review is told which changes need the owner exception whatever it reports, and that the absence of such an act is no finding; the list is worked out from Git alone by the ci-gate.sh at the base (`ci-gate.sh owner-acts <base> <head>`), each line a kind (authority, ratification, approved-text, completion, completion-policy) and a path; a path with a character outside letters, digits, `.`, `_`, `-` and `/`, and every line after the hundredth, is left off and counted; the evidence record holds the list, and where it could not be worked out, as on the pull request that brings this revision, the comment and the record say so and the review is what it was; a move to complete under the policy review, one that lacks only its line in the body, and a waiver are never on it; every other defect, a claim of the owner's act in the candidate, and an act that seems needed and is not on the list are reported as before; the gate never reads the list and asks for what it asked before; a REVIEW.md of the repository's own that calls a missing act a finding yields to the list, and may say so; ci-gate.sh, ai-review.sh and the managed review guide are the only templates whose text changes, and no parameter, no required check and no branch-protection expectation changes (spec 215)",
     "a repository that already runs these checks by hand keeps them by setting governance.enforce_coverage (index coverage --fail-on-untraced), governance.authored_content (the script's path; absent or not executable refuses), governance.authored_content_text (the title, the body and every commit message), governance.gate_each_commit (each commit's tree passes the gate and cargo fmt) and governance.require_signed_commits (each commit verified as signed by GitHub) (revision 4)"
   ],
   "review": {
@@ -426,5 +427,5 @@
     "tool": "claude-code",
     "tool_version": "2.1.116"
   },
-  "revision": 54
+  "revision": 55
 }
